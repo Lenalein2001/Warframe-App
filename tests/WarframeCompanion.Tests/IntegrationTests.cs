@@ -752,14 +752,62 @@ public static class IntegrationTests
                 Check(signals.Last().Kind == "rewards", "New reward screen was suppressed");
                 var count = signals.Count;
                 File.AppendAllText(path, "ProjectionRewardChoice.lua: Got rewards\n"); log.Poll(path);
-                Check(signals.Count == count, "One screen triggered duplicate reads");
+                Check(signals.Count == count + 1 && signals.Last().Value == "ready", "The opened screen lost its ready marker");
                 File.Move(path, path + ".old");
                 File.WriteAllText(path, "Sys [Info]: Logged in Replacement\nOpenVoidProjectionRewardScreen\n" + new string(' ', 400) + "\n");
                 log.Poll(path);
-                Check(signals.Count == count + 1 && signals.Last().Value == "Replacement", "Replacement file identity was missed or historical rewards replayed");
+                Check(signals.Count == count + 2 && signals.Last().Value == "Replacement", "Replacement file identity was missed or historical rewards replayed");
             }
             finally { Directory.Delete(directory, true); }
         });
+        test("Automatic reward scan waits for cards and reserves the scanner once per screen", () => InDirectory(directory =>
+        {
+            var runtime = new CompanionRuntime(directory, offline: true);
+            using var scanner = new SemaphoreSlim(1, 1);
+            try
+            {
+                var path = Path.Combine(directory, "EE.log");
+                var opened = 0;
+                runtime.RewardScreenOpened += () => opened++;
+                runtime.Log.Signal += runtime.LogSignal;
+                void Append(string lines)
+                {
+                    File.AppendAllText(path, lines + "\n");
+                    runtime.Log.Poll(path);
+                }
+                bool Scan(long now)
+                {
+                    if (!runtime.TryReserveRewardScan(now, scanner)) return false;
+                    scanner.Release();
+                    return true;
+                }
+                const string open = "OpenVoidProjectionRewardScreen";
+                const string ready = "ProjectionRewardChoice.lua: Got rewards";
+                const string closed = "Relic reward screen shut down";
+                Append(open + "\n" + ready);
+                Check(!Scan(long.MaxValue), "Historical reward markers scheduled a capture");
+                var before = Environment.TickCount64;
+                Append(open);
+                Append("ProjectionRewardChoice.lua: Pause countdown done\nVoidProjections: GetVoidProjectionRewards");
+                Check(!Scan(before + 5252), "OCR ran while Warframe was still fetching the choices");
+                Append(ready);
+                scanner.Wait();
+                Check(!Scan(before + 5252), "An overlapping scan acquired the busy scanner");
+                scanner.Release();
+                Check(Scan(before + 5252), "The ready screen was lost while the scanner was busy");
+                Append(ready + "\n" + open);
+                Check(!Scan(long.MaxValue) && opened == 1, "Repeated markers scheduled a second scan");
+                Append(closed + "\n" + open);
+                Check(Scan(Environment.TickCount64 + 6000), "Open-only log lost the timed fallback");
+                Append(ready);
+                Check(!Scan(long.MaxValue), "A late ready marker duplicated the fallback");
+                Append(closed + "\n" + open + "\n" + ready + "\n" + closed);
+                Check(!Scan(long.MaxValue), "A closed screen scheduled a stale capture");
+                Append(ready);
+                Check(Scan(Environment.TickCount64) && opened == 4, "Ready-only screen was missed");
+            }
+            finally { runtime.DisposeAsync().AsTask().GetAwaiter().GetResult(); }
+        }));
         test("Compositor geometry preserves negative monitor origins and nested Sway windows", () =>
         {
             var hypr = JsonNode.Parse("""[{"class":"steam_app_230410","title":"Game","at":[-1920,80],"size":[1920,1080]}]""")!;
@@ -927,28 +975,36 @@ public static class IntegrationTests
     }
     public static void RegisterRewardImage(Action<string, Action> test, string path, string cachePath, string[]? expected)
     {
-        test("External reward screenshot through native layout and OCR", () =>
+        test("External reward screenshot through automatic log trigger, OCR, history and overlay", () => InDirectory(directory =>
         {
             using var cache = new CachedJson(cachePath, true); var catalog = new CatalogLoader(cache).Load().GetAwaiter().GetResult();
-            using var bitmap = SkiaSharp.SKBitmap.Decode(path) ?? throw new Exception("Image could not be decoded");
-            var layout = NativeEngine.Layout(bitmap, null); Console.WriteLine("Screenshot layout: " + System.Text.Json.JsonSerializer.Serialize(layout));
-            Check(layout != null, "Reward layout was not detected");
-            var names = catalog.Relics.Values.SelectMany(r => r.Rewards.Values).Select(r => r.Name).Distinct().ToArray(); var recognized = new List<string?>();
-            for (var slot = 0; slot < layout!.Cards; slot++)
+            var log = Path.Combine(directory, "EE.log");
+            File.WriteAllText(log, "");
+            var settings = Settings.Defaults();
+            settings["ee_log_path"] = log;
+            new StateStore(Path.Combine(directory, "state.sqlite")).Write("settings", settings);
+            var frames = 0;
+            var runtime = new CompanionRuntime(directory, offline: true)
             {
-                var width = 242 * layout.Unit; var left = bitmap.Width / 2.0 - layout.Cards * width / 2 + slot * width;
-                var rect = new SkiaSharp.SKRectI((int)left, (int)(bitmap.Height / 2.0 - 150 * layout.Unit), (int)(left + width), (int)(bitmap.Height / 2.0 - 78 * layout.Unit));
-                (string? Name, double Score) best = (null, 0);
-                foreach (var variant in new[] { 2, 3, 4, 0 })
-                {
-                    var read = ScreenCapture.Text(bitmap, rect, 6, variant, CancellationToken.None).GetAwaiter().GetResult(); var match = OcrReader.Match(read, names);
-                    Console.WriteLine($"Card {slot + 1}, variant {variant}: {match.Name ?? "unknown"} ({match.Score:F3})");
-                    if (match.Score > best.Score) best = match; if (best.Score >= .98) break;
-                }
-                recognized.Add(best.Name);
+                FindGameProcess = () => 123,
+                CaptureRewardFrame = (_, _) => { Interlocked.Increment(ref frames); return Task.FromResult(ScreenCapture.ReadSaved(path)); }
+            };
+            try
+            {
+                foreach (var relic in catalog.Relics) runtime.Catalog.Relics.Add(relic.Key, relic.Value);
+                var shown = new TaskCompletionSource<OverlayRequest>(TaskCreationOptions.RunContinuationsAsynchronously);
+                runtime.OverlayRequested += request => shown.TrySetResult(request);
+                runtime.StartGameWatcher();
+                File.AppendAllText(log, "OpenVoidProjectionRewardScreen\nProjectionRewardChoice.lua: Got rewards\nProjectionRewardChoice.lua: Got rewards\n");
+                var overlay = shown.Task.WaitAsync(TimeSpan.FromSeconds(20)).GetAwaiter().GetResult();
+                var recognized = J.A(overlay.Result, "items").Select(item => J.S(item, "name")).ToArray();
+                Console.WriteLine("Overlay rewards: " + string.Join(" | ", recognized));
+                Check(overlay.Kind == "rewards" && overlay.Result["error"] == null, "Reward overlay requested with an error");
+                Check(runtime.History.Entries.Count == 1 && Volatile.Read(ref frames) == 1, "Duplicate capture or reward history entry");
+                if (expected != null) Check(recognized.SequenceEqual(expected), "Recognized rewards do not match expected slot order");
             }
-            if (expected != null) Check(recognized.SequenceEqual(expected), "Recognized rewards do not match expected slot order");
-        });
+            finally { runtime.DisposeAsync().AsTask().GetAwaiter().GetResult(); }
+        }));
     }
     public static void RegisterLiveMemory(Action<string, Action> test, string directory)
     {

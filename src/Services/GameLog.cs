@@ -57,7 +57,8 @@ public sealed class GameLog
         if (badge.Success && int.TryParse(badge.Groups[1].Value, out var rank) && (!badge.Groups[2].Success || int.TryParse(badge.Groups[2].Value, out _)))
             yield return new("badge", Rank: rank, RankMax: badge.Groups[2].Success ? int.Parse(badge.Groups[2].Value, CultureInfo.InvariantCulture) : null);
         if (line.Contains("OpenVoidProjectionRewardScreen", StringComparison.Ordinal)) yield return new("rewards", "open");
-        else if (new[] { "ProjectionRewardChoice.lua: Pause countdown done", "VoidProjections: GetVoidProjectionRewards", "ProjectionRewardChoice.lua: Got rewards" }.Any(s => line.Contains(s, StringComparison.Ordinal))) yield return new("rewards");
+        else if (line.Contains("ProjectionRewardChoice.lua: Got rewards", StringComparison.Ordinal)) yield return new("rewards", "ready");
+        else if (line.Contains("ProjectionRewardChoice.lua: Pause countdown done", StringComparison.Ordinal) || line.Contains("VoidProjections: GetVoidProjectionRewards", StringComparison.Ordinal)) yield return new("rewards");
         if (line.Contains("Relic reward screen shut down", StringComparison.Ordinal)) yield return new("rewards-closed");
         if (line.Contains("Inventory updated", StringComparison.OrdinalIgnoreCase)) yield return new("sync", "inventory");
         else if (new[] { "MissionSucceeded", "MissionFailed", "EndOfMatch.lua: Mission Succeeded", "EndOfMatch.lua: Mission Failed", "ExitLevel" }
@@ -173,7 +174,7 @@ public sealed class GameLog
             }
             foreach (var signal in Parse(line.TrimEnd('\r')))
             {
-                if (!lineHistorical && signal.Kind == "rewards") { if (rewardOpen && !line.Contains("OpenVoidProjectionRewardScreen", StringComparison.Ordinal)) continue; rewardOpen = true; }
+                if (!lineHistorical && signal.Kind == "rewards") { if (rewardOpen && signal.Value == null) continue; rewardOpen = true; }
                 if (!lineHistorical && signal.Kind == "rewards-closed") rewardOpen = false;
                 if (signal.Kind == "login")
                 {

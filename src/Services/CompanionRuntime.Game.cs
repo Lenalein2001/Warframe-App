@@ -104,8 +104,9 @@ public sealed partial class CompanionRuntime
         if (liveRequest is { } request && request.Session == previousSession && Active?.Key == playingKey)
             pendingMemory = request with { Session = gameSession };
     }
-    private void LogSignal(LogSignal signal)
+    internal void LogSignal(LogSignal signal)
     {
+        var opened = false;
         lock (sync)
         {
             if (signal.Kind == "login")
@@ -166,9 +167,17 @@ public sealed partial class CompanionRuntime
                     if (rewardScreenId != null) Interlocked.Increment(ref rewardGeneration);
                     rewardOpenedAt = at;
                     rewardScreenId = Guid.NewGuid().ToString("N");
+                    // Some game versions emit only the opening or countdown marker.
+                    rewardScanDue = Environment.TickCount64 + 6000;
+                    opened = true;
                 }
+                if (signal.Value == "ready" && rewardScanDue.HasValue) rewardScanDue = 0;
             }
-            else if (signal.Kind == "rewards-closed") rewardScreenId = null;
+            else if (signal.Kind == "rewards-closed")
+            {
+                rewardScreenId = null;
+                Interlocked.Increment(ref rewardGeneration);
+            }
             else if (signal.Kind == "duviri-start") duviri = playingKey == null ? null : [];
             else if (signal.Kind == "duviri-cached") duviri = null;
             else if (signal.Kind == "duviri-item" && duviri != null && signal.Value is { } uid)
@@ -188,8 +197,8 @@ public sealed partial class CompanionRuntime
                 }
             }
         }
-        if (signal.Kind == "rewards") RewardScreenOpened?.Invoke();
-        if (signal.Kind == "rewards-closed") RewardScreenClosed?.Invoke();
+        if (opened) RewardScreenOpened?.Invoke();
+        if (signal.Kind == "rewards-closed") { OverlayHidden?.Invoke(); RewardScreenClosed?.Invoke(); }
     }
     private void ResetLogSession()
     {
@@ -241,6 +250,7 @@ public sealed partial class CompanionRuntime
                 Log.PollPath(logPath, deferReplacement: awaitingRestart);
                 if (!Log.ReadingRestartHistory) StartPendingMemoryRead();
                 var now = Environment.TickCount64;
+                StartPendingRewardScan(now, J.B(config["ocr_enabled"]));
                 var inspect = inventoryChanged || inventoryPath != lastPath || now >= nextInventoryPoll;
                 lastPath = inventoryPath;
                 if (inspect) nextInventoryPoll = now + (long)GamePollInterval.TotalMilliseconds;

@@ -13,18 +13,33 @@ public sealed partial class CompanionRuntime
     private long rewardGeneration;
     private string? rewardScreenId;
     private double rewardOpenedAt;
+    private long? rewardScanDue;
     private Task? automaticOcr;
+    internal Func<string, CancellationToken, Task<CapturedScreen>> CaptureRewardFrame { get; set; } = ScreenCapture.Capture;
     public event Action<OverlayRequest>? OverlayRequested;
     public event Action<string, JsonNode>? OverlayUpdated;
     public event Action? OverlayHidden;
     public Func<JsonNode>? RegisterHotkeys { get; set; }
     public Func<JsonNode>? HotkeyStatus { get; set; }
-    private void StartAutomaticOcr()
+    private bool RewardScanPending(long now) => rewardScreenId != null && rewardScanDue <= now;
+
+    internal bool TryReserveRewardScan(long now, SemaphoreSlim scanner)
     {
-        if (Ocr.Executable == null || !J.B(GetSettings()["ocr_enabled"]) || automaticOcr is { IsCompleted: false }) return;
-        automaticOcr = ScanRewards(true, stop.Token);
+        if (!RewardScanPending(now) || !scanner.Wait(0)) return false;
+        rewardScanDue = null;
+        return true;
     }
-    private void CloseRewards() { Interlocked.Increment(ref rewardGeneration); OverlayHidden?.Invoke(); }
+
+    private void StartPendingRewardScan(long now, bool enabled)
+    {
+        lock (sync)
+        {
+            if (!RewardScanPending(now)) return;
+            if (!enabled || Ocr.Executable == null) { rewardScanDue = null; return; }
+            if (!TryReserveRewardScan(now, ocrGate)) return;
+        }
+        automaticOcr = ReadRewards(true, stop.Token, null, null);
+    }
     private GameView PlayingView()
     {
         lock (sync) return ViewOf(registry.Accounts.FirstOrDefault(a => a.Key == playingKey) ?? Active, false, out _);
@@ -32,6 +47,10 @@ public sealed partial class CompanionRuntime
     public async Task<JsonNode> ScanRewards(bool automatic, CancellationToken cancellation, string? savedImage = null, double? imageScale = null)
     {
         if (!await ocrGate.WaitAsync(0, cancellation)) { lock (sync) return rewards.DeepClone(); }
+        return await ReadRewards(automatic, cancellation, savedImage, imageScale);
+    }
+    private async Task<JsonNode> ReadRewards(bool automatic, CancellationToken cancellation, string? savedImage, double? imageScale)
+    {
         string? accountKey;
         string? screenId;
         lock (sync) { accountKey = playingKey ?? registry.Active; screenId = rewardScreenId; }
@@ -42,7 +61,7 @@ public sealed partial class CompanionRuntime
             OverlayHidden?.Invoke(); var config = GetSettings(); RewardLayout? layout;
             do
             {
-                screen?.Dispose(); screen = savedImage == null ? await ScreenCapture.Capture(J.S(config, "screenshot_tool") ?? "auto", cancellation) : ScreenCapture.ReadSaved(savedImage); layout = NativeEngine.Layout(screen.Bitmap, imageScale ?? Log.Scale);
+                screen?.Dispose(); screen = savedImage == null ? await CaptureRewardFrame(J.S(config, "screenshot_tool") ?? "auto", cancellation) : ScreenCapture.ReadSaved(savedImage); layout = NativeEngine.Layout(screen.Bitmap, imageScale ?? Log.Scale);
                 if (layout != null || savedImage != null || !automatic || J.Now - started > 12 || generation != Interlocked.Read(ref rewardGeneration)) break;
                 await Task.Delay(250, cancellation);
             } while (true);
@@ -69,6 +88,7 @@ public sealed partial class CompanionRuntime
             {
                 if (accountKey != (playingKey ?? registry.Active) || generation != Interlocked.Read(ref rewardGeneration)) return new JsonObject();
                 rewards = result.DeepClone();
+                if (automatic && items.Count == 0) Event("Automatic reward scan found no readable reward names.", "error");
                 if (record) History.Record(result, accountKey);
             }
             if (record && generation == Interlocked.Read(ref rewardGeneration))
@@ -92,8 +112,18 @@ public sealed partial class CompanionRuntime
             }
             return result;
         }
-        catch (Exception e) when (!cancellation.IsCancellationRequested && e is IOException or InventoryException or TaskCanceledException)
-        { var error = J.Node(new { t = J.Now, items = Array.Empty<object>(), error = e is InventoryException ? e.Message : "Screen capture/OCR failed or timed out." }); lock (sync) rewards = error; return error.DeepClone(); }
+        catch (Exception e) when (!cancellation.IsCancellationRequested && e is IOException or InventoryException or OperationCanceledException or System.ComponentModel.Win32Exception or UnauthorizedAccessException)
+        {
+            var message = e is InventoryException ? e.Message : "Screen capture/OCR failed or timed out.";
+            var error = J.Node(new { t = J.Now, items = Array.Empty<object>(), error = message });
+            lock (sync)
+            {
+                if (generation != Interlocked.Read(ref rewardGeneration) || accountKey != (playingKey ?? registry.Active)) return new JsonObject();
+                rewards = error;
+                if (automatic) Event("Automatic reward scan: " + message, "error");
+            }
+            return error.DeepClone();
+        }
         finally { screen?.Dispose(); ocrGate.Release(); }
     }
     public async Task<JsonNode> ScanRiven(CancellationToken cancellation, string? savedImage = null, double? imageScale = null)

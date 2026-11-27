@@ -79,7 +79,6 @@ public sealed partial class CompanionRuntime : IAsyncDisposable
     public JsonObject GetSettings() { lock (sync) return (JsonObject)settings.DeepClone(); }
     public void Start(bool watchGame = true)
     {
-        RewardScreenOpened += StartAutomaticOcr; RewardScreenClosed += CloseRewards;
         background ??= Task.Run(Background);
         // Cached catalog parsing and historical log replay can run synchronously
         // before their first await. Keep both off the desktop startup thread.
@@ -392,7 +391,6 @@ public sealed partial class CompanionRuntime : IAsyncDisposable
         if (automaticProfile != null) { try { await automaticProfile; } catch (OperationCanceledException) { } }
         if (memoryScan != null) { try { await memoryScan; } catch (OperationCanceledException) { } }
         if (automaticOcr != null) { try { await automaticOcr; } catch (OperationCanceledException) { } }
-        RewardScreenOpened -= StartAutomaticOcr; RewardScreenClosed -= CloseRewards;
         foreach (var market in platformMarkets.Values) await market.DisposeAsync();
         Ocr.Dispose(); Art.Dispose(); cache.Dispose(); profileClient.Dispose(); stop.Dispose(); reload.Dispose(); profileGate.Dispose();
     }
