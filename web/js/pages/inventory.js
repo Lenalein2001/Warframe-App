@@ -30,7 +30,7 @@ function tile(x) {
   return `<${open ? "button type=\"button\"" : "div"} class="inv-tile${open ? " click" : ""}" ${open ? `data-uid="${esc(open)}"` : ""} title="${esc(x.name)}">
     ${pic(x)}<span class="inv-body"><span class="inv-name">${esc(x.name)}</span>
       <span class="inv-meta"><span class="inv-kind">${esc(x.kind)}</span>${money}</span>
-      ${x.isWeapon || x.craftingUses ? `<span class="inv-meta">${x.mastered === true ? "Mastered Â· " : ""}${usage}</span>` : ""}</span>
+      ${x.isWeapon || x.craftingUses ? `<span class="inv-meta">${x.mastered === true ? "Mastered - " : ""}${usage}</span>` : ""}</span>
     <span class="inv-count">${x.count > 1 || !EQUIPMENT.has(x.kind) ? fmt(x.count) : ""}</span></${open ? "button" : "div"}>`;
 }
 
@@ -139,7 +139,7 @@ export default {
     for (const x of items) kinds.set(group(x.kind), (kinds.get(group(x.kind)) || 0) + 1);
     const chips = [...kinds].sort((a, b) => b[1] - a[1]);
     view.innerHTML = `<div class="page">
-      <div class="page-head"><div><h1>Inventory</h1><p>${fmt(items.length)} stacks Â· ${esc(data.source || "")} ${ago(data.imported)}</p></div></div>
+      <div class="page-head"><div><h1>Inventory</h1><p>${fmt(items.length)} stacks - ${esc(data.source || "")} ${ago(data.imported)}</p></div></div>
       ${navigation(tab)}${data.pending ? `<p class="muted">Includes ${fmt(data.pending)} recorded ${data.pending === 1 ? "pick or build" : "picks or builds"} awaiting inventory sync.</p>` : ""}<div class="tiles cur-row">${cur("platinum", c.platinum, "Platinum")}${cur("credits", c.credits, "Credits")}${cur("endo", c.endo, "Endo")}${cur("ducats", c.ducats, "Ducats")}</div>
       <div class="toolbar">
         <input type="search" id="q" placeholder="Search the inventory" value="${esc(st.q)}" aria-label="Search">

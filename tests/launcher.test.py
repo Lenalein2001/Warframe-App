@@ -12,7 +12,7 @@ binary = launcher.read_bytes()
 pe = struct.unpack_from('<I', binary, 0x3c)[0]
 assert struct.unpack_from('<H', binary, pe + 24 + 68)[0] == 2, 'Launcher opens a console'
 with tempfile.TemporaryDirectory(prefix='wfc-launch-') as temp:
-    root = pathlib.Path(temp) / 'Space and Unicode Ã©'
+    root = pathlib.Path(temp) / 'Space and Unicode \u00e9'
     (root / 'app').mkdir(parents=True)
     shutil.copy2(launcher, root / 'Start Warframe Companion.exe')
     shutil.copy2(build / 'launcher_probe.exe', root / 'app/WarframeCompanion.Desktop.exe')
