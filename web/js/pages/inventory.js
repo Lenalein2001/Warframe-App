@@ -2,6 +2,7 @@
 // relics, parts, fish, decorations, equipment - searchable, with the game's own icons.
 
 import { $, act, api, artUrl, debounce, esc, fmt, ago } from "../lib.js";
+import { changesPanel, defaultChangeFilters, goalLink } from "../inventory-changes.js";
 import * as drawer from "../drawer.js";
 
 const st = { q: "", kind: "", sort: "name", tradable: false, weapons: false, mastered: false, crafting: "", limit: 240 };
@@ -40,21 +41,7 @@ function navigation(tab) {
     `<a class="btn ghost" href="#inventory?tab=${id}" ${id === tab ? 'aria-current="page"' : ""}>${name}</a>`).join("")}</nav>`;
 }
 
-const goalLink = g => `<a href="#farming?item=${encodeURIComponent("task:" + g.uid)}">${esc(g.name)}</a>`;
-
-function changesPanel(data) {
-  if (data.from == null) return `<div class="empty">Changes appear after two consecutive confirmed inventories for this account.</div>`;
-  const date = t => esc(new Date(t * 1000).toLocaleString());
-  const rows = [...data.currencies, ...data.items.sort((a, b) => a.name.localeCompare(b.name))];
-  const table = rows.length ? `<div class="inventory-table"><table><thead><tr><th>Item or currency</th><th>Before</th><th>After</th><th>Change</th></tr></thead><tbody>
-    ${rows.map(r => `<tr><td>${esc(r.name)}${(r.goals || []).map(g => `<small>${goalLink(g)}</small>`).join("")}</td><td>${fmt(r.before)}</td><td>${fmt(r.after)}</td><td>${r.delta > 0 ? "+" : ""}${fmt(r.delta)}</td></tr>`).join("")}
-    </tbody></table></div>` : '<div class="empty">Item quantities and known currency balances stayed the same.</div>';
-  const goals = data.goals.length ? `<h2>Farming progress</h2><div class="list">${data.goals.map(g =>
-    `<a class="list-row" href="#farming?item=${encodeURIComponent("task:" + g.uid)}"><b>${esc(g.name)}</b>
-       <span>${esc(g.before)} &rarr; ${esc(g.after)}${g.before === g.after && g.beforeHave !== g.afterHave ? ` (${fmt(g.beforeHave)} &rarr; ${fmt(g.afterHave)})` : ""}</span></a>`).join("")}</div>` : "";
-  return `<p class="muted">${date(data.from)} &rarr; ${date(data.to)}</p>${data.limited ? '<p class="muted">Coverage differs or is unknown for part of this comparison.</p>' : ""}${table}${goals}`;
-}
-
+let changeFilters = defaultChangeFilters();
 const copyFilters = { query: "", surplus: false, limit: 80 };
 function copiesPanel(view, data, mastered) {
   const form = view.querySelector("[data-copies]");
@@ -116,14 +103,16 @@ export default {
     const route = location.hash;
     const tab = tabs.find(([id]) => id === params.get("tab"))?.[0] || "items";
     lastState = signature(app.state);
+    if (lastAccount !== app.state?.account?.key) changeFilters = defaultChangeFilters();
     lastAccount = app.state?.account?.key;
     refreshInventory = app.refresh;
     const data = await api(tab === "items" ? "inventory" : "inventory/" + tab);
     if (version !== renderVersion || location.hash !== route) return;
     if (tab !== "items") {
       view.innerHTML = `<div class="page"><div class="page-head"><h1>Inventory</h1></div>${navigation(tab)}
-        ${tab === "changes" ? changesPanel(data) : '<section data-copies></section>'}</div>`;
-      if (tab === "copies") copiesPanel(view, data, params.get("review") === "mastered");
+        ${tab === "changes" ? '<section data-changes></section>' : '<section data-copies></section>'}</div>`;
+      if (tab === "changes") changesPanel(view.querySelector("[data-changes]"), data, changeFilters);
+      else copiesPanel(view, data, params.get("review") === "mastered");
       return;
     }
     const items = data.items || [];

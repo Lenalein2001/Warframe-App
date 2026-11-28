@@ -10,15 +10,17 @@ In Inventory, combine **Weapons**, **Mastered** and **Crafting use** filters, or
 
 No known crafting uses means no consuming recipes were found in the loaded catalog. Missing recipe data is shown separately. Mastery is account-wide: a second copy may still be unranked. Check upgrades and loadouts before selling in-game. The companion never sells items for you.
 
-**Changes since last sync** compares the two most recent confirmed inventories for the selected account. It shows item and currency changes and links to affected farming goals. One interval can include several missions, trades or crafts. After upgrading, the existing confirmed inventory becomes the baseline for the next sync.
+**Changes since last sync** compares the two most recent confirmed inventories for the selected account. Filter by increases, decreases, or items linked to farming goals. The farming progress section shows all affected goals for the interval. One interval can include several missions, trades or crafts. After upgrading, the existing confirmed inventory becomes the baseline for the next sync.
 
 **Copies to keep** shows which equipment goals need each ingredient. Set a minimum to keep after those crafts. For example, if Afuris needs two Furis and you own three, a minimum of one leaves zero unreserved. The mastered weapons filter narrows the table to equipment you might want to review.
 
 ## Reward picks, finished builds and Duviri
 
-In **Overview â†’ Relic rewards**, use **Pick** beside the reward you took. Select a different reward to correct it, or click **Picked** to clear the choice. In **Foundry**, use **Mark collected** after collecting a finished job in Warframe. Equipment details also offer **Mark as built** for crafts missing from the last read. Inventory includes these marks until a confirmed sync covers their time. **Changes since last sync** continues to compare confirmed reads.
+In **Overview > Relic rewards**, use **Pick** beside the reward you took. Select a different reward to correct it, or click **Picked** to clear the choice. In **Foundry**, use **Mark collected** after collecting a finished job in Warframe. Equipment details also offer **Mark as built** for crafts missing from the last read. Inventory includes these marks until a confirmed sync covers their time. **Changes since last sync** continues to compare confirmed reads.
 
-In **Farming**, matching goals show whether equipment was offered in Teshin's Cave. **World â†’ Duviri** lists the saved offers and the weekly Circuit reset in your local time. An older or undated roll is labelled separately.
+On the farming board, **Review finished goals** lists the goals that **Remove from board** will remove.
+
+In **Farming**, matching goals show whether equipment was offered in Teshin's Cave. **World > Duviri** lists the saved offers and the weekly Circuit reset in your local time. An older or undated roll is labelled separately.
 
 ## Recognition
 

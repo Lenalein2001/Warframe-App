@@ -212,6 +212,45 @@ public static class IntegrationTests
             }
             finally { runtime.DisposeAsync().AsTask().GetAwaiter().GetResult(); }
         }));
+        test("Clearing finished goals requires the reviewed account and board", () => InDirectory(directory =>
+        {
+            AccountState Account(string key) => new() { Key = key, Manual = new() {
+                Tasks = [new("/Cell", 1, 1), new("/Other", 2, 2)], Counts = new() { ["/Cell"] = new(1, 1) } } };
+            new StateStore(Path.Combine(directory, "state.sqlite")).Write("registry",
+                new RegistryState { Active = "first", Accounts = [Account("first"), Account("second")] });
+            var runtime = new CompanionRuntime(directory, true);
+            try
+            {
+                runtime.Catalog.Resources["/Cell"] = "Cell";
+                runtime.Catalog.Resources["/Other"] = "Other";
+                JsonNode Board() => runtime.Get("tasks", new Dictionary<string, string>());
+                JsonNode Post(string route, object body) => runtime.Post(route, J.Node(body), default).GetAwaiter().GetResult();
+                void Reject(object body)
+                {
+                    try { Post("tasks/clear", body); }
+                    catch (InventoryException) { return; }
+                    throw new Exception("A stale or unbound request cleared the board");
+                }
+                var board = Board();
+                Check(J.S(board, "accountKey") == "first" && J.N(board, "done") == 1, "Wrong review snapshot");
+                var review = new { accountKey = "first", sig = J.S(board, "sig") };
+                Reject(new { });
+                Post("account/switch", new { key = "second" });
+                Check(J.S(Board(), "sig") == review.sig, "Fixture must have identical board signatures across accounts");
+                Reject(review);
+                Check(J.A(Board(), "tasks").Count() == 2, "Another account lost a goal");
+                Post("account/switch", new { key = "first" });
+                Post("manual/task", new { uid = "/Other", onBoard = true, target = 3 });
+                Reject(review);
+                board = Board();
+                Check(J.A(board, "tasks").Count() == 2, "Stale review removed a goal");
+                var latest = new { accountKey = "first", sig = J.S(board, "sig") };
+                Check(J.N(Post("tasks/clear", latest), "removed") == 1, "Finished goal was not removed");
+                Check(J.S(J.A(Board(), "tasks").Single(), "uid") == "/Other", "Unfinished goal was removed");
+                Reject(latest);
+            }
+            finally { runtime.DisposeAsync().AsTask().GetAwaiter().GetResult(); }
+        }));
         test("Account metadata follows confirmed snapshots without stale cached state", () => InDirectory(directory =>
         {
             var store = new SnapshotStore(Path.Combine(directory, "companion.sqlite"));

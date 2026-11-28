@@ -4,7 +4,7 @@ root = pathlib.Path(__file__).resolve().parents[1]
 manifest = json.loads((root / 'tests/ui-contracts.json').read_text(encoding='utf-8'))
 
 # Valid UTF-8 can still contain text that was decoded incorrectly and saved again.
-broken_text = re.compile(r'[\u0080-\u009f\ufffd]|[\u00c2\u00c3][\u00a0-\u00bf]|\u00e2\u20ac|\u00f0\u0178')
+broken_text = re.compile(r'[\u0080-\u009f\ufffd]|[\u00c2\u00c3][\u00a0-\u00bf]|\u00e2[\u20ac\u2020]|\u00f0\u0178')
 ui_text = [p for p in (root / 'web').rglob('*') if p.suffix in {'.html', '.js', '.css'}]
 ui_text.extend((root / 'src').glob('*/*.cs'))
 ui_text.extend((root / 'docs').rglob('*.md'))

@@ -9,7 +9,7 @@ let query = "";
 /** A task was added or taken off: main.js redraws the page and the sidebar's count. */
 const changed = () => window.dispatchEvent(new CustomEvent("wfp:changed"));
 /** The board's signature when it was drawn: /api/state carries the current one. */
-let shown = "";
+let shown = "", shownAccount;
 
 function card(t) {
   const pct = t.need ? Math.min(100, Math.round((100 * t.have) / t.need)) : 0;
@@ -41,15 +41,23 @@ function board(data) {
     <div class="task-board">${rows.map(card).join("")}</div>`;
 }
 
-const clearButton = (data) => (data.done ? `<button data-clear title="Take every finished task off the board">Clear done (${data.done})</button>` : "");
+function clearPreview(data) {
+  if (!data.done) return "";
+  return `<details class="finished-goals"><summary>Review finished goals (${data.done})</summary>
+    <ul>${data.tasks.filter(t => t.state === "done").map(t => `<li>${esc(t.name)} - ${esc(t.note)}</li>`).join("")}</ul>
+    <button type="button" data-clear data-account="${esc(data.accountKey)}" data-sig="${esc(data.sig)}">Remove from board (${data.done})</button></details>`;
+}
 
 /** Draws the board again when a task changed (after a mission, say); the search stays. */
 async function redraw() {
+  const boardElement = $("#board");
+  if (!boardElement) return;
   const data = await api("tasks").catch(() => null);
-  if (!data || data.loading || !$("#board")) return;
+  if (!data || data.loading || !boardElement.isConnected) return;
   shown = data.sig;
-  $("#board").innerHTML = board(data);
-  $("#clearSlot").innerHTML = clearButton(data);
+  shownAccount = data.accountKey;
+  boardElement.innerHTML = board(data);
+  $("#clearSlot").innerHTML = clearPreview(data);
 }
 
 export default {
@@ -67,9 +75,10 @@ export default {
       return;
     }
     shown = data.sig;
+    shownAccount = data.accountKey;
     view.innerHTML = `<div class="page"><div class="page-head"><div><h1>Farming</h1>
       <p>What you are farming, on one board and saved per account. Click a task for what it needs and where to get it.</p></div>
-      <span class="grow"></span><span id="clearSlot">${clearButton(data)}</span></div>
+      <span class="grow"></span></div><div id="clearSlot">${clearPreview(data)}</div>
       <div class="toolbar"><input id="taskSearch" type="search" aria-label="Add a task" placeholder="Add a task: equipment, mod, arcane or resource" value="${esc(query)}"></div>
       <div id="taskResults"></div>
       <div id="board">${board(data)}</div></div>`;
@@ -106,16 +115,18 @@ export default {
         if (add.dataset.kind === "resource") drawer.open("task:" + add.dataset.add, true, { focusTarget: true });
         return;
       }
-      if (e.target.closest("[data-clear]")) {
-        const r = await act("tasks/clear", {});
+      const clear = e.target.closest("[data-clear]");
+      if (clear) {
+        clear.disabled = true;
+        const r = await act("tasks/clear", { accountKey: clear.dataset.account, sig: clear.dataset.sig });
         if (r) {
           toast(`Took ${r.removed} finished task${r.removed === 1 ? "" : "s"} off the board`);
           changed();
-        }
+        } else { clear.disabled = false; await redraw(); }
       }
     };
   },
   onState(S) {
-    if (S.tasks && shown && S.tasks.sig !== shown) redraw();
+    if (S.tasks && shown && (S.tasks.sig !== shown || (S.account?.key ?? null) !== shownAccount)) redraw();
   },
 };

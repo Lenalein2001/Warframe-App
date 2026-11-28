@@ -82,6 +82,17 @@ public static class ServiceTests
             Equal(0, J.A(view.InventoryChanges(after), "items").Count());
             Equal(0, J.A(view.InventoryChanges(before with { AccountId = "elsewhere" }), "items").Count());
         }));
+        test("Inventory comparison reports incomplete coverage even with no comparable changes", () => WithView((fixture, manual) =>
+        {
+            var before = fixture.Inventory!;
+            JsonNode Compare(InventorySnapshot current) => new GameView(fixture.Catalog, current, null, manual, fixture.Market).InventoryChanges(before);
+            var omitted = Compare(before with { Currencies = before.Currencies with { Platinum = null } });
+            Equal(true, J.B(omitted["limited"]));
+            Equal(0, J.A(omitted, "currencies").Count());
+            var extra = new Dictionary<string, HashSet<string>>(before.OptionalQuantitySections!) { ["Pistols"] = [] };
+            Equal(true, J.B(Compare(before with { OptionalQuantitySections = extra })["limited"]));
+            Equal(false, J.B(Compare(before)["limited"]));
+        }));
         test("Inventory comparison distinguishes a missing weapon section from an empty one", () => WithView((fixture, manual) =>
         {
             InventorySnapshot Parse(string json) => InventoryParser.Parse(Encoding.UTF8.GetBytes(json), "fixture", true);

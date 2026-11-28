@@ -154,7 +154,8 @@ public sealed partial class GameView
         if (current != null && previous != null)
         {
             var missing = MissingQuantities(previous, current);
-            limited = missing.Count > 0 || previous.OptionalQuantitySections == null || current.OptionalQuantitySections == null;
+            limited = previous.OptionalQuantitySections is not { } oldSections || current.OptionalQuantitySections is not { } newSections ||
+                oldSections.Count != newSections.Count || oldSections.Keys.Any(key => !newSections.ContainsKey(key));
             var ids = previous.Counts.Keys.Concat(current.Counts.Keys).Concat(previous.Equipment.Keys).Concat(current.Equipment.Keys)
                 .Concat(previous.Upgrades?.Keys.AsEnumerable() ?? []).Concat(current.Upgrades?.Keys.AsEnumerable() ?? []).Distinct();
             var earlier = new GameView(Catalog, previous, null, Manual, Market);
@@ -174,6 +175,7 @@ public sealed partial class GameView
             }
             void Currency(string name, long? before, long? after)
             {
+                if (before.HasValue != after.HasValue) limited = true;
                 if (before.HasValue && after.HasValue && before != after)
                     currencies.Add(new { name, before, after, delta = (decimal)after.Value - before.Value });
             }

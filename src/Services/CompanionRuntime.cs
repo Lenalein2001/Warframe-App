@@ -335,7 +335,18 @@ public sealed partial class CompanionRuntime : IAsyncDisposable
                 EditAccount(a => { var existing = a.Manual.Tasks.FirstOrDefault(t => t.Uid == taskUid); var wanted = J.Get(body, "onBoard") == null ? existing != null : J.B(J.Get(body, "onBoard"));
                     var updated = new FarmingTask(taskUid, body is JsonObject obj && obj.ContainsKey("target") ? target == null ? null : J.N(target) : existing?.Target, existing?.Added ?? J.Now);
                     if (!wanted) a.Manual.Tasks.RemoveAll(t => t.Uid == taskUid); else if (existing == null) a.Manual.Tasks.Add(updated); else a.Manual.Tasks[a.Manual.Tasks.IndexOf(existing)] = updated; }); break;
-            case "tasks/clear": var view = View(); var planner = new FarmingPlanner(view); var done = view.Manual.Tasks.Where(t => J.S(planner.Row(t), "state") == "done").Select(t => t.Uid).ToHashSet(); EditAccount(a => a.Manual.Tasks.RemoveAll(t => done.Contains(t.Uid))); return J.Node(new { removed = done.Count });
+            case "tasks/clear":
+                lock (sync)
+                {
+                    if (Active == null || J.S(body, "accountKey") != Active.Key)
+                        throw new InventoryException("The selected account changed. Review its finished goals first.");
+                    var board = new FarmingPlanner(View()).Board();
+                    if (J.S(body, "sig") != J.S(board, "sig"))
+                        throw new InventoryException("The farming board changed. Review its finished goals again.");
+                    var done = J.A(board, "tasks").Where(t => J.S(t, "state") == "done").Select(t => J.S(t, "uid")).ToHashSet();
+                    if (done.Count > 0) EditAccount(a => a.Manual.Tasks.RemoveAll(t => done.Contains(t.Uid)));
+                    return J.Node(new { removed = done.Count });
+                }
             case "data/reload": await Reload(cancellation, true); if (Catalog.LoadedAt == null) throw new InventoryException(DataError ?? "Catalog is unavailable."); break;
             case "window/show":
                 var shown = Desktop && ShowRequested != null;

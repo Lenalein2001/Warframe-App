@@ -102,7 +102,7 @@ public sealed class FarmingPlanner(GameView view)
                 if (offered.Contains(J.S(row, "uid"))) row["cave"] = freshness;
         }
         var sig = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(J.Array(rows).ToJsonString())))[..16].ToLowerInvariant();
-        return summary ? J.Node(new { total = rows.Length, done, sig }) : J.Node(new { tasks = rows, done, sig, inventoryKnown = view.Inventory != null, ranksKnown = view.Inventory?.Upgrades != null });
+        return summary ? J.Node(new { total = rows.Length, done, sig }) : J.Node(new { accountKey = view.Owner, tasks = rows, done, sig, inventoryKnown = view.Inventory != null, ranksKnown = view.Inventory?.Upgrades != null });
     }
     public JsonNode? Detail(string uid, HashSet<string>? openEras = null)
     {
