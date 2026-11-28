@@ -196,6 +196,7 @@ public sealed partial class CompanionRuntime : IAsyncDisposable
             "foundry" => J.Node(new { accountKey, pending = view.PendingFoundry(), items = J.A(view.Craftable()).Concat(J.A(view.Crafts())) }),
             "relics" => view.Relics(Q("owned") == "1"), "trade" => J.Node(new { rows = view.Trade(), source = view.Inventory == null ? "manual" : "inventory" }),
             "find" => view.Find(Q("q")), "find-task" => farming.Find(Q("q")), "tasks" => farming.Board(),
+            "tasks/relics" => view.FarmingRelics(),
             "task" => farming.Detail(Q("uid"), World.OpenEras) ?? throw new InventoryException("Unknown farming task."),
             "item" => view.Detail(Q("key"), World.OpenEras) ?? throw new InventoryException("Unknown item."),
             "search" => Market.Search(Q("q")), "world" => WorldSummary(view), "fissures" => World.Fissures(view, GetSettings()["fissure_watch"]),

@@ -164,3 +164,71 @@ test("Foundry and Farming discard replies after navigation and retry a mismatche
     assert.equal(view.innerHTML, "World");
   }
 });
+
+test("relic planner re-ranks actual refinements for a target and distinguishes unowned vaulted sources", async t => {
+  t.mock.method(globalThis, "setInterval", () => 0);
+  const { relicPlan } = await import("../web/js/farming-relics.js");
+  const part = { uid: "/A&B", name: "<A>", need: 2, goals: ["Goal 1", "<Goal 2>"] };
+  const second = { uid: "/B", name: "B", need: 1, goals: ["Goal 1"] };
+  const parts = [part, second];
+  const drops = (a, b) => [{ ...part, chance: a }, { ...second, chance: b }];
+  const runs = [
+    { name: "Lith A1", refinement: "Intact", owned: 2, chance: 31, parts: drops(1, 30) },
+    { name: "Axi X2", refinement: "Radiant", owned: 1, chance: 12, parts: drops(10, 2) },
+    { name: "<Neo N3>", refinement: "Intact", owned: 0, vaulted: true, chance: null, parts: drops(null, 2) }
+  ];
+  const data = { status: "ready", parts, runs, foundryKnown: false, skipped: ["<Weapon>"] };
+  let rows = "";
+  const body = { insertAdjacentHTML: (_, html) => { rows += html; } };
+  const more = {}, select = {};
+  const view = { querySelector: q => q === "tbody" ? body : q === "[data-more]" ? more : select };
+  relicPlan(view, data, false, part.uid);
+  assert.match(view.innerHTML, /Unknown|unknown/);
+  assert.match(view.innerHTML, /&lt;Weapon&gt;.*excluded/);
+  assert.match(view.innerHTML, /&lt;Goal 2&gt;/);
+  assert.match(view.innerHTML, /show=sources&amp;part=%2FA%26B/);
+  assert.ok(rows.indexOf("Axi X2") < rows.indexOf("Lith A1"));
+  assert.match(rows, /Radiant<\/td><td>1<\/td>\s*<td>10%/);
+  assert.doesNotMatch(rows, /Neo N3|31%/);
+  assert.equal(more.hidden, true);
+  rows = "";
+  relicPlan(view, data, true, part.uid);
+  assert.match(rows, /&lt;Neo N3&gt;/); assert.match(rows, /Vaulted/); assert.match(rows, /Unknown/);
+  globalThis.location = { hash: "" };
+  select.onchange({ target: { value: second.uid } });
+  assert.equal(location.hash, "#farming?plan=relics&show=sources&part=%2FB");
+  rows = "";
+  relicPlan(view, { ...data, runs: Array(41).fill(runs[0]) }, false, "");
+  assert.equal(rows.match(/<tr>/g).length, 40); assert.equal(more.hidden, false);
+  more.onclick(); assert.equal(rows.match(/<tr>/g).length, 41); assert.equal(more.hidden, true);
+});
+
+test("relic planner drops stale replies during account switches and refreshes after a covering sync", async t => {
+  t.mock.method(globalThis, "setInterval", () => 0);
+  const { default: farming } = await import("../web/js/pages/farming.js");
+  globalThis.location = { hash: "#farming?plan=relics" };
+  const params = new URLSearchParams("plan=relics");
+  const state = { account: { key: "one" }, sources: { inventory: { baseline: 1, pendingSig: "pick" } }, tasks: { sig: "board" } };
+  let refreshes = 0, reply;
+  const app = { state, refresh: () => refreshes++ }, view = {};
+  globalThis.fetch = url => {
+    assert.equal(url, "/api/tasks/relics");
+    return new Promise(resolve => { reply = data => resolve({ ok: true, json: async () => data }); });
+  };
+  const previous = farming.render(view, params, app);
+  const oldReply = reply;
+  state.account.key = "two";
+  const current = farming.render(view, params, app);
+  reply({ accountKey: "two", status: "pending" });
+  await current;
+  oldReply({ accountKey: "one", status: "ready", parts: [] });
+  await previous;
+  assert.match(view.innerHTML, /Review pending records/);
+  farming.onState(state); assert.equal(refreshes, 0);
+  state.sources.inventory = { baseline: 2, pendingSig: "" };
+  farming.onState(state); assert.equal(refreshes, 1);
+  const mismatch = farming.render(view, params, app);
+  reply({ accountKey: "one", status: "goals" }); await mismatch;
+  assert.match(view.innerHTML, /Updating selected account/);
+  farming.onState(state); assert.equal(refreshes, 2);
+});

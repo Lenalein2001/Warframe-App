@@ -28,6 +28,8 @@ public sealed record InventorySnapshot(
     // Older snapshots predate this evidence.
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public Dictionary<string, HashSet<string>>? OptionalQuantitySections { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool FoundryCaptured { get; init; }
 }
 
 public static class SnapshotJson

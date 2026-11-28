@@ -4,6 +4,7 @@
 
 import { $, act, api, art, artUrl, debounce, esc, TASK_STATE, toast } from "../lib.js";
 import * as drawer from "../drawer.js";
+import { relicPlan } from "../farming-relics.js";
 
 let query = "";
 /** A task was added or taken off: main.js redraws the page and the sidebar's count. */
@@ -11,6 +12,8 @@ const changed = () => window.dispatchEvent(new CustomEvent("wfp:changed"));
 /** The board's signature when it was drawn: /api/state carries the current one. */
 let shown = "", shownAccount, refreshFarming;
 let renderVersion = 0;
+let planState;
+const planSignature = s => JSON.stringify([s?.account?.key, s?.sources?.inventory?.baseline, s?.sources?.inventory?.pendingSig, s?.tasks?.sig, s?.ready]);
 let goalFilter = "all", redrawVersion = 0;
 
 function card(t) {
@@ -91,12 +94,15 @@ export default {
     ++redrawVersion;
     const route = location.hash;
     refreshFarming = app.refresh;
+    const planning = params.get?.("plan") === "relics";
+    planState = planning ? planSignature(app.state) : null;
     const waiting = '<p class="muted" role="status">Updating selected account...</p>';
     if (shownAccount !== undefined && shownAccount !== (app.state?.account?.key ?? null)) view.innerHTML = waiting;
-    const data = await api("tasks");
+    const data = await api(planning ? "tasks/relics" : "tasks");
     if (version !== renderVersion || route !== location.hash) return;
     if (!data.loading && data.accountKey !== (app.state?.account?.key ?? null)) {
       shown = "";
+      if (planning) planState = "";
       view.innerHTML = waiting;
       return;
     }
@@ -105,9 +111,15 @@ export default {
       setTimeout(() => app.refresh(), 2500);
       return;
     }
+    if (planning) {
+      if (shownAccount !== data.accountKey) { query = ""; goalFilter = "all"; }
+      shownAccount = data.accountKey;
+      relicPlan(view, data, params.get("show") === "sources", params.get("part"));
+      return;
+    }
     view.innerHTML = `<div class="page"><div class="page-head"><div><h1>Farming</h1>
       <p>What you are farming, on one board and saved per account. Click a task for what it needs and where to get it.</p></div>
-      <span class="grow"></span></div><div id="clearSlot">${clearPreview(data)}</div>
+      <span class="grow"></span><a href="#farming?plan=relics">Plan relic runs</a></div><div id="clearSlot">${clearPreview(data)}</div>
       <div class="toolbar"><input id="taskSearch" type="search" aria-label="Add a task" placeholder="Add a task: equipment, mod, arcane or resource" value="${esc(query)}">
         <label>Show <select id="goalFilter"><option value="all">All goals</option><option value="unfinished">Unfinished goals</option><option value="cave">Current Cave offers</option></select></label></div>
       <div id="taskResults"></div>
@@ -162,6 +174,10 @@ export default {
   },
   onState(S) {
     if (!S.tasks || !refreshFarming) return;
+    if (planState != null) {
+      if (planState !== planSignature(S)) refreshFarming();
+      return;
+    }
     if (!shown || (S.account?.key ?? null) !== shownAccount) refreshFarming();
     else if (S.tasks.sig !== shown) redraw();
   },

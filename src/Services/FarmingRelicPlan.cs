@@ -1,0 +1,87 @@
+using System.Text.Json.Nodes;
+
+namespace WarframeCompanion.Services;
+
+public sealed partial class GameView
+{
+    private sealed record TargetDrop(string Uid, string Name, double? Chance);
+    private sealed record RelicRun(string Name, string Refinement, long Owned, bool Vaulted, double? Chance, TargetDrop[] Parts);
+
+    private static double? CombinedChance(IEnumerable<double?> entries)
+    {
+        double sum = 0;
+        foreach (var value in entries)
+        {
+            if (value is not (>= 0 and <= 100)) return null;
+            sum += value.Value;
+        }
+        // Published percentages can round slightly above 100.
+        return sum <= 100.05 ? Math.Min(100, sum) : null;
+    }
+
+    public JsonNode FarmingRelics()
+    {
+        var inventory = Inventory;
+        var status = inventory?.Complete != true ? "inventory" : Pending.Count > 0 ? "pending"
+            : Manual.Tasks.Count == 0 ? "goals" : Catalog.Relics.Count == 0 ? "catalog" : "ready";
+        if (status != "ready" || inventory == null) return J.Node(new { accountKey = Owner, status });
+
+        string Canonical(string uid) => Catalog.Aliases.GetValueOrDefault(uid) ?? uid;
+        var building = inventory.Foundry.Select(job => Catalog.Recipes.GetValueOrDefault(job.Recipe)?.Result)
+            .OfType<string>().ToHashSet(StringComparer.Ordinal);
+        var inFoundry = inventory.Foundry.ToLookup(job => Canonical(job.Recipe));
+        var demand = new Dictionary<string, long>();
+        var skipped = new List<string>();
+        var goals = new Dictionary<string, List<string>>();
+        foreach (var task in Manual.Tasks.DistinctBy(t => t.Uid))
+        {
+            if (!Catalog.Items.TryGetValue(task.Uid, out var item) || Owned(item.Uid) > 0 || building.Contains(item.Uid) || Status(item).Building) continue;
+            if (EquipmentSection(item.Category) is { } section && inventory.OptionalQuantitySections?.ContainsKey(section) != true)
+            {
+                skipped.Add(item.Name);
+                continue;
+            }
+            foreach (var component in item.Components.Where(c => c.Kind == "part"))
+            {
+                var uid = Canonical(component.Uid);
+                if (Catalog.Parts.GetValueOrDefault(uid) is not { Relics.Count: > 0 }) continue;
+                demand[uid] = checked(demand.GetValueOrDefault(uid) + component.Count);
+                if (!goals.TryGetValue(uid, out var list)) goals[uid] = list = [];
+                if (!list.Contains(item.Name)) list.Add(item.Name);
+            }
+        }
+
+        // Shared stock is consumed once across all goals. Only confirmed quantities are used.
+        var missing = new Dictionary<string, long>();
+        foreach (var (uid, need) in demand)
+        {
+            var alt = Catalog.Parts[uid].Alt;
+            var stock = HeldStack(uid) + (alt != null && alt != uid ? HeldStack(alt) : 0m);
+            foreach (var job in inFoundry[uid])
+                stock += Catalog.Recipes.GetValueOrDefault(job.Recipe)?.Quantity ?? 1;
+            if (stock < need) missing[uid] = (long)(need - stock);
+        }
+        var runs = new List<RelicRun>();
+        var sources = missing.Keys.SelectMany(uid => Catalog.Parts[uid].Relics).Select(r => r.Relic).Distinct(StringComparer.Ordinal);
+        foreach (var name in sources)
+        {
+            if (!Catalog.Relics.TryGetValue(name, out var relic)) continue;
+            var rewards = relic.Rewards.Values.Where(r => missing.ContainsKey(Canonical(r.Uid))).ToArray();
+            if (rewards.Length == 0) continue;
+            var held = relic.Uids.Where(p => HeldStack(p.Value) > 0).ToArray();
+            var refinements = held.Length > 0 ? held.Select(p => p.Key) : ["Intact"];
+            foreach (var refinement in refinements)
+            {
+                var parts = rewards.GroupBy(r => Canonical(r.Uid)).Select(g => new TargetDrop(g.Key, Catalog.Parts[g.Key].Name,
+                    CombinedChance(g.Select(r => r.Chance.GetValueOrDefault(refinement))))).OrderBy(p => p.Name, StringComparer.Ordinal).ToArray();
+                var chance = CombinedChance(parts.Select(p => p.Chance));
+                runs.Add(new(name, refinement, relic.Uids.TryGetValue(refinement, out var id) ? HeldStack(id) : 0, relic.Vaulted, chance, parts));
+            }
+        }
+        return J.Node(new { accountKey = Owner, status, skipped, foundryKnown = inventory.FoundryCaptured || inventory.Foundry.Length > 0,
+            parts = missing.Select(p => new { uid = p.Key, name = Catalog.Parts[p.Key].Name, need = p.Value, goals = goals[p.Key].Order(StringComparer.Ordinal) })
+                .OrderBy(p => p.name, StringComparer.Ordinal),
+            runs = runs.OrderByDescending(r => r.Chance).ThenBy(r => r.Name, StringComparer.Ordinal)
+                .ThenBy(r => Array.IndexOf(Services.Catalog.Refinements, r.Refinement)) });
+    }
+}

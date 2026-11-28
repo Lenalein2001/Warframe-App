@@ -97,6 +97,8 @@ internal static class PendingInventoryTests
             fixture.Pick(screen, "/Reward");
             fixture.Switch("second");
             fixture.Import(fixture.At - 10, reward: 10);
+            Check(J.S(fixture.Get("tasks/relics"), "accountKey") == "second" && J.S(fixture.Get("tasks/relics"), "status") == "goals",
+                "The first account's pending record blocked another account's relic plan");
             Check(J.S(fixture.Get("inventory"), "accountKey") == "second" && J.S(fixture.Get("inventory/changes"), "accountKey") == "second" &&
                 !J.A(fixture.Get("inventory"), "pendingGroups").Any(), "Switched account returned records from the first account");
             Reject(() => fixture.Pick(screen, "/Reward", "first"), "An action from the old page was accepted after switching accounts");
@@ -113,10 +115,12 @@ internal static class PendingInventoryTests
             fixture.Import(fixture.At - 70, reward: 0);
             Check(fixture.View.HeldStack("/Reward") == 4, "A delayed, partial or stale read prematurely settled a pick");
             Check(RewardCopies()["spare"] == null, "Partial sync released unconfirmed surplus");
+            Check(J.S(fixture.Get("tasks/relics"), "status") == "pending", "The relic plan used an unreconciled reward after restart and partial sync");
             Check(J.A(fixture.Get("inventory"), "pendingGroups").Count() == 1, "Partial sync removed the outstanding record");
             fixture.Import(fixture.At - 20, reward: 4);
             Check(fixture.View.HeldStack("/Reward") == 4 && fixture.Raw!.Counts["/Reward"] == 4, "The next confirmed inventory double-counted the picked reward");
             Check(J.N(RewardCopies(), "spare") == 4, "A covering sync did not release the confirmed surplus");
+            Check(J.S(fixture.Get("tasks/relics"), "status") == "goals", "The relic plan stayed blocked after a covering sync");
             Check(!J.A(fixture.Get("inventory"), "pendingGroups").Any(), "A confirmed pick remained in the review");
             fixture.Restart();
             fixture.Pick(screen, "/Reward");

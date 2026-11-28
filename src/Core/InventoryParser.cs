@@ -162,7 +162,9 @@ public static class InventoryParser
         return new(1, account, verified, "file-import", read, timestamp, complete, warnings.Distinct().ToArray(),
             counts, equipment, xp, upgrades, foundry,
             new(OptionalInteger(root, "PremiumCredits"), OptionalInteger(root, "RegularCredits"), OptionalInteger(root, "FusionPoints"), OptionalInteger(root, "PrimeTokens")),
-            mods, OptionalInteger(root, "PlayerLevel"), progress, standing) { OptionalQuantitySections = optionalSections };
+            mods, OptionalInteger(root, "PlayerLevel"), progress, standing) {
+                OptionalQuantitySections = optionalSections, FoundryCaptured = names.Contains("PendingRecipes")
+            };
     }
 
     private static JsonElement Field(JsonElement e, string key) => e.ValueKind == JsonValueKind.Object && e.TryGetProperty(key, out var v) ? v : default;

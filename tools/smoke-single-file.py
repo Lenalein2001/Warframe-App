@@ -57,6 +57,9 @@ with tempfile.TemporaryDirectory(prefix='wfc-single-file-') as temporary:
             assert state['sources']['inventory']['pendingSig'] == ''
             inventory = request('api/inventory')
             assert inventory['accountKey'] is None and inventory['pendingGroups'] == []
+            plan = request('api/tasks/relics')
+            assert plan['accountKey'] is None and plan['status'] == 'inventory'
+            assert request('js/farming-relics.js')
             changes = request('api/inventory/changes')
             assert changes['accountKey'] is None and changes['from'] is None and changes['to'] is None
             assert state['version'] == (Path(__file__).resolve().parents[1] / 'VERSION').read_text().strip()

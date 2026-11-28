@@ -9,6 +9,65 @@ public static class ServiceTests
     private static JsonNode Json(string value) => JsonNode.Parse(value)!;
     public static void Register(Action<string, Action> test)
     {
+        test("Board relic planner ranks held refinements and spends shared stock only once", () => WithView((view, manual) =>
+        {
+            var cat = view.Catalog;
+            var frame = cat.Items["/Frame"];
+            var part = frame.Components.Single(c => c.Kind == "part");
+            var shared = cat.Items["/Second"] = new() { Uid = "/Second", Name = "Second Prime", Kind = "Warframe", Category = "Warframes" };
+            shared.Components.Add(part with { Count = 2 });
+            manual.Tasks.AddRange([new("/Frame", null, 0), new("/Second", null, 0), new("/Frame", null, 0)]);
+            manual.Counts[part.Uid] = new(100, 200); // Only synced stock is used.
+            var inventory = view.Inventory!;
+            inventory.Counts["/RelicRadiant"] = 3;
+            var radiant = cat.Relics["Lith T1"];
+            var extra = cat.Parts["/Extra"] = new("/Extra", "Extra part", null, null);
+            extra.Relics.Add(new("Lith T1", "Common", 20, false));
+            frame.Components.Add(new("/Extra", 1, "part", extra.Name));
+            var reward = radiant.Rewards["/Extra"] = new("/Extra", extra.Name, null, "Common");
+            reward.Chance["Radiant"] = 17; reward.Chance["Intact"] = 20;
+            var other = cat.Relics["Axi V1"] = new("Axi V1");
+            other.Uids["Intact"] = "/OtherRelic";
+            other.Rewards[part.Uid] = new(part.Uid, part.Name, null, "Rare");
+            cat.Parts[part.Uid].Relics.Add(new(other.Name, null, null, true));
+            var plan = view.FarmingRelics();
+            var runs = J.A(plan, "runs").ToArray();
+            Equal(3, runs.Length);
+            Equal("Radiant", J.S(runs[0], "refinement")); Equal(27d, J.D(runs[0]["chance"]));
+            Equal(3L, J.N(runs[0], "owned")); Equal(2, J.A(runs[0], "parts").Count());
+            Equal(22d, J.D(runs[1]["chance"]));
+            Equal("Axi V1", J.S(runs[2], "name")); Equal(0L, J.N(runs[2], "owned"));
+            Equal(true, J.B(runs[2]["vaulted"])); Equal<JsonNode?>(null, runs[2]["chance"]);
+            var shortage = J.A(plan, "parts").Single(p => J.S(p, "uid") == part.Uid);
+            Equal(1L, J.N(shortage, "need")); Equal(2, J.A(shortage, "goals").Count());
+            inventory.Equipment["/Second"] = new(1, 0);
+            Equal("/Extra", J.S(J.A(view.FarmingRelics(), "parts").Single(), "uid"));
+        }));
+        test("Board relic planner respects foundry output, unknown ownership and incomplete accounts", () => WithView((view, manual) =>
+        {
+            var item = view.Catalog.Items["/Frame"];
+            var part = item.Components.Single(c => c.Kind == "part");
+            manual.Tasks.Add(new("/Frame", null, 0));
+            item.Components = [part with { Count = 4 }];
+            var recipe = view.Catalog.Recipes[part.Uid];
+            view.Catalog.Recipes[part.Uid] = recipe with { Quantity = 2 };
+            var inv = view.Inventory! with { Foundry = [new(part.Uid, null)] };
+            GameView Make(InventorySnapshot? snapshot) => new(view.Catalog, snapshot, null, manual, view.Market) { Owner = "one" };
+            Equal(0, J.A(Make(inv).FarmingRelics(), "parts").Count());
+            view.Catalog.Items["/Gun"] = new() { Uid = "/Gun", Name = "Gun Prime", Category = "Primary", Kind = "Rifle", Components = [part] };
+            manual.Tasks.Add(new("/Gun", null, 0));
+            Equal("Gun Prime", J.S(J.A(Make(inv).FarmingRelics(), "skipped").Single()));
+            view.Catalog.Recipes["/Final"] = recipe with { Result = "/Frame" };
+            Equal(0, J.A(Make(inv with { Foundry = [new("/Final", null)] }).FarmingRelics(), "parts").Count());
+            Equal("one", J.S(Make(null).FarmingRelics(), "accountKey"));
+            Equal("inventory", J.S(Make(inv with { Complete = false }).FarmingRelics(), "status"));
+            var pending = new GameView(view.Catalog, inv, null, manual, view.Market) { Pending = [new("pick:screen", 1, part.Uid, [])] };
+            Equal("pending", J.S(pending.FarmingRelics(), "status")); Equal<JsonNode?>(null, pending.FarmingRelics()["runs"]);
+            var second = new GameView(view.Catalog, inv, null, new(), view.Market) { Owner = "two" };
+            Equal("goals", J.S(second.FarmingRelics(), "status")); Equal("two", J.S(second.FarmingRelics(), "accountKey"));
+            bool Coverage(string json) => InventoryParser.Parse(Encoding.UTF8.GetBytes(json), "one").FoundryCaptured;
+            Equal(false, Coverage("""{"Suits":[]}""")); Equal(true, Coverage("""{"Suits":[],"PendingRecipes":[]}"""));
+        }));
         test("Inventory crafting uses retain consumed weapons, counts, chains and unknown data", () => WithView((baseView, manual) =>
         {
             var raw = new Dictionary<string, JsonNode> {
