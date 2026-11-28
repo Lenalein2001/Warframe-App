@@ -85,7 +85,7 @@ export default {
       if (!b) return;
       e.stopPropagation();
       const row = d.items.find((r) => r.uid === b.dataset.pin);
-      if (row && await act("manual/pin", { uid: row.uid, pinned: !row.pinned }, row.pinned ? "Unpinned" : "Pinned to the Overview")) { row.pinned = !row.pinned; draw(); }
+      if (row && await act("manual/pin", { accountKey: d.accountKey, uid: row.uid, pinned: !row.pinned }, row.pinned ? "Unpinned" : "Pinned to the Overview")) { row.pinned = !row.pinned; draw(); }
     });
     view.querySelector(".page").onclick = async (e) => {
       const button = e.target.closest("[data-claim]");

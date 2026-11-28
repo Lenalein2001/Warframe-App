@@ -193,7 +193,7 @@ public sealed partial class CompanionRuntime : IAsyncDisposable
             "mastery" => view.Mastery(), "primes" => view.Primes(), "inventory" => view.InventoryRows(),
             "inventory/copies" => view.CopiesToKeep(accountKey),
             "inventory/changes" => view.InventoryChanges(previous),
-            "foundry" => J.Node(new { pending = view.PendingFoundry(), items = J.A(view.Craftable()).Concat(J.A(view.Crafts())) }),
+            "foundry" => J.Node(new { accountKey, pending = view.PendingFoundry(), items = J.A(view.Craftable()).Concat(J.A(view.Crafts())) }),
             "relics" => view.Relics(Q("owned") == "1"), "trade" => J.Node(new { rows = view.Trade(), source = view.Inventory == null ? "manual" : "inventory" }),
             "find" => view.Find(Q("q")), "find-task" => farming.Find(Q("q")), "tasks" => farming.Board(),
             "task" => farming.Detail(Q("uid"), World.OpenEras) ?? throw new InventoryException("Unknown farming task."),
@@ -231,6 +231,17 @@ public sealed partial class CompanionRuntime : IAsyncDisposable
     }
     public async Task<JsonNode> Post(string path, JsonNode body, CancellationToken cancellation)
     {
+        void EditReviewedAccount(Action<AccountState> edit)
+        {
+            lock (sync)
+            {
+                // An explicitly empty profile may create the first local account.
+                if (body is not JsonObject request || !request.TryGetPropertyValue("accountKey", out var reviewed) ||
+                    !JsonNode.DeepEquals(reviewed, JsonValue.Create(Active?.Key)))
+                    throw new InventoryException("The selected account changed. Reopen this item before saving.");
+                EditAccount(edit);
+            }
+        }
         string Uid() => J.S(body, "uid") ?? throw new InventoryException("uid is required.");
         switch (path)
         {
@@ -314,7 +325,7 @@ public sealed partial class CompanionRuntime : IAsyncDisposable
             case "hotkeys/register": return RegisterHotkeys?.Invoke() ?? throw new InventoryException("Open the desktop app to register hotkeys.");
             case "manual/count":
                 var uid = Uid(); var count = J.Get(body, "count"); if (count != null && J.N(count, -1) < 0) throw new InventoryException("Count must be a nonnegative integer.");
-                EditAccount(a => { if (count == null) a.Manual.Counts.Remove(uid); else a.Manual.Counts[uid] = new(J.N(count), J.Now); }); break;
+                EditReviewedAccount(a => { if (count == null) a.Manual.Counts.Remove(uid); else a.Manual.Counts[uid] = new(J.N(count), J.Now); }); break;
             case "inventory/keep":
                 var keepUid = Uid();
                 if (keepUid.Length is 0 or > 1024 || string.IsNullOrWhiteSpace(keepUid) ||
@@ -327,12 +338,15 @@ public sealed partial class CompanionRuntime : IAsyncDisposable
                     EditAccount(a => { if (keep == 0) a.Manual.KeepCopies.Remove(keepUid); else a.Manual.KeepCopies[keepUid] = keep; });
                 }
                 break;
-            case "manual/mastered": var masteredUid = Uid(); EditAccount(a => { if (J.B(J.Get(body, "mastered"))) a.Manual.Mastered[masteredUid] = J.Now; else a.Manual.Mastered.Remove(masteredUid); }); break;
-            case "manual/pin": var pinUid = Uid(); EditAccount(a => { a.Manual.Pinned.Remove(pinUid); if (J.B(J.Get(body, "pinned"))) a.Manual.Pinned.Add(pinUid); }); break;
+            case "manual/mastered": var masteredUid = Uid(); EditReviewedAccount(a => { if (J.B(J.Get(body, "mastered"))) a.Manual.Mastered[masteredUid] = J.Now; else a.Manual.Mastered.Remove(masteredUid); }); break;
+            case "manual/pin": var pinUid = Uid(); EditReviewedAccount(a => { a.Manual.Pinned.Remove(pinUid); if (J.B(J.Get(body, "pinned"))) a.Manual.Pinned.Add(pinUid); }); break;
             case "manual/task":
                 var taskUid = Uid(); if (new FarmingPlanner(View()).Thing(taskUid) == null) throw new InventoryException("This item cannot be added to the farming board.");
                 var target = J.Get(body, "target"); if (target != null && J.N(target, -1) < 1) throw new InventoryException("Target must be a positive integer.");
-                EditAccount(a => { var existing = a.Manual.Tasks.FirstOrDefault(t => t.Uid == taskUid); var wanted = J.Get(body, "onBoard") == null ? existing != null : J.B(J.Get(body, "onBoard"));
+                EditReviewedAccount(a => { var existing = a.Manual.Tasks.FirstOrDefault(t => t.Uid == taskUid);
+                    if (existing == null && J.Get(body, "onBoard") == null)
+                        throw new InventoryException("This goal is no longer on the farming board.");
+                    var wanted = J.Get(body, "onBoard") == null ? existing != null : J.B(J.Get(body, "onBoard"));
                     var updated = new FarmingTask(taskUid, body is JsonObject obj && obj.ContainsKey("target") ? target == null ? null : J.N(target) : existing?.Target, existing?.Added ?? J.Now);
                     if (!wanted) a.Manual.Tasks.RemoveAll(t => t.Uid == taskUid); else if (existing == null) a.Manual.Tasks.Add(updated); else a.Manual.Tasks[a.Manual.Tasks.IndexOf(existing)] = updated; }); break;
             case "tasks/clear":

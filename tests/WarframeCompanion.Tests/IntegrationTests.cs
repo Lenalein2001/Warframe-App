@@ -240,7 +240,7 @@ public static class IntegrationTests
                 Reject(review);
                 Check(J.A(Board(), "tasks").Count() == 2, "Another account lost a goal");
                 Post("account/switch", new { key = "first" });
-                Post("manual/task", new { uid = "/Other", onBoard = true, target = 3 });
+                Post("manual/task", new { accountKey = "first", uid = "/Other", onBoard = true, target = 3 });
                 Reject(review);
                 board = Board();
                 Check(J.A(board, "tasks").Count() == 2, "Stale review removed a goal");

@@ -108,6 +108,7 @@ public sealed class FarmingPlanner(GameView view)
     {
         var thing = Thing(uid); if (thing == null) return null;
         var saved = view.Manual.Tasks.FirstOrDefault(t => t.Uid == uid); var task = saved ?? new(uid, null, 0); var row = Row(task);
+        row["accountKey"] = view.Owner;
         row["onBoard"] = saved != null; row["inventoryKnown"] = view.Inventory != null;
         if (thing.Kind == "item" && view.Catalog.Items.GetValueOrDefault(uid) is { } item)
         {
@@ -135,6 +136,6 @@ public sealed class FarmingPlanner(GameView view)
         bool Variant(string uid) => new[] { "/Beginner/", "/Intermediate/", "/Expert/" }.Any(s => uid.Contains(s, StringComparison.Ordinal));
         return J.Array(candidates.OrderBy(p => Variant(p.Uid)).ThenBy(p => p.Uid, StringComparer.Ordinal).GroupBy(p => p.Thing!.Kind is "mod" or "arcane" ? p.Thing.Name.ToLowerInvariant() : p.Uid).Select(g => g.First())
             .OrderBy(p => GameView.MatchRank(p.Thing!.Name, query)).ThenBy(p => p.Thing!.Name.Length).ThenBy(p => p.Thing!.Name, StringComparer.Ordinal).Take(30)
-            .Select(p => new { key = p.Uid, kind = p.Thing!.Kind, name = p.Thing.Name, sub = p.Thing.Sub, image = p.Thing.Image, added = view.Manual.Tasks.Any(t => t.Uid == p.Uid) }));
+            .Select(p => new { accountKey = view.Owner, key = p.Uid, kind = p.Thing!.Kind, name = p.Thing.Name, sub = p.Thing.Sub, image = p.Thing.Image, added = view.Manual.Tasks.Any(t => t.Uid == p.Uid) }));
     }
 }

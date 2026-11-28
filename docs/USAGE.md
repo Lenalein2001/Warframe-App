@@ -12,13 +12,13 @@ No known crafting uses means no consuming recipes were found in the loaded catal
 
 **Changes since last sync** compares the two most recent confirmed inventories for the selected account. Filter by increases, decreases, or items linked to farming goals. The farming progress section shows all affected goals for the interval. One interval can include several missions, trades or crafts. After upgrading, the existing confirmed inventory becomes the baseline for the next sync.
 
-**Copies to keep** shows which equipment goals need each ingredient. Set a minimum to keep after those crafts. For example, if Afuris needs two Furis and you own three, a minimum of one leaves zero unreserved. The mastered weapons filter narrows the table to equipment you might want to review.
+**Copies to keep** shows which equipment goals need each ingredient. Set a minimum to keep after those crafts. For example, if Afuris needs two Furis and you own three, a minimum of one leaves zero unreserved. Filter the table by crafting reservations, personal minimums, unreserved copies, or unknown balances. Combine these with the mastered weapons filter. Pending reward picks and builds keep unreserved quantities unknown until the next covering inventory sync.
 
 ## Reward picks, finished builds and Duviri
 
 In **Overview > Relic rewards**, use **Pick** beside the reward you took. Select a different reward to correct it, or click **Picked** to clear the choice. In **Foundry**, use **Mark collected** after collecting a finished job in Warframe. Equipment details also offer **Mark as built** for crafts missing from the last read. Inventory includes these marks until a confirmed sync covers their time. **Changes since last sync** continues to compare confirmed reads.
 
-On the farming board, **Review finished goals** lists the goals that **Remove from board** will remove.
+Use **Show** on the farming board to see unfinished goals or current Cave offers. Older rolls stay available under **All goals**. **Review finished goals** lists the goals that **Remove from board** will remove.
 
 In **Farming**, matching goals show whether equipment was offered in Teshin's Cave. **World > Duviri** lists the saved offers and the weekly Circuit reset in your local time. An older or undated roll is labelled separately.
 

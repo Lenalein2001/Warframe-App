@@ -21,6 +21,7 @@ public sealed partial class GameView
         }).OrderBy(r => !r.open).ThenBy(r => r.vaulted).ThenByDescending(r => r.owned).ThenByDescending(r => r.chance ?? 0));
         JsonObject WithCommon(JsonObject row)
         {
+            row["accountKey"] = Owner;
             row["pinned"] = Manual.Pinned.Contains(J.S(row, "key") ?? key);
             var uid = J.S(row, "uid") ?? (key.StartsWith("lookup:", StringComparison.Ordinal) ? key[7..] : null);
             if (uid != null)

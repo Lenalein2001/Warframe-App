@@ -32,6 +32,35 @@ internal static class PendingInventoryTests
             Check(fixture.View.HeldStack("/Reward") == 5, "Two distinct screens selecting the same item should add two copies");
         });
 
+        test("Manual edits stay with the profile that supplied the farming search and drawers", () =>
+        {
+            using var fixture = new Fixture();
+            var item = fixture.Get("item", "/Gun");
+            var task = fixture.Query("task", "uid", "/Metal");
+            var result = J.A(fixture.Query("find-task", "q", "Metal")).Single();
+            var foundry = fixture.Get("foundry");
+            foreach (var row in new[] { item, task, result, foundry }) Check(J.S(row, "accountKey") == "first", "Missing reviewed account");
+            var edits = new[] {
+                ("manual/count", J.Node(new { accountKey = task["accountKey"], uid = "/Metal", count = 7 })),
+                ("manual/task", J.Node(new { accountKey = result["accountKey"], uid = "/Metal", onBoard = true })),
+                ("manual/task", J.Node(new { accountKey = task["accountKey"], uid = "/Metal", target = 5 })),
+                ("manual/mastered", J.Node(new { accountKey = item["accountKey"], uid = "/Gun", mastered = true })),
+                ("manual/pin", J.Node(new { accountKey = foundry["accountKey"], uid = "/Gun", pinned = true }))
+            };
+            fixture.Switch("second");
+            foreach (var (path, body) in edits) Reject(() => fixture.Send(path, body), "A stale edit succeeded: " + path);
+            Reject(() => fixture.Send("manual/task", J.Node(new { uid = "/Metal", onBoard = true })), "An unbound farming edit succeeded");
+            Check(fixture.View.Manual.Counts.Count + fixture.View.Manual.Tasks.Count + fixture.View.Manual.Pinned.Count +
+                fixture.View.Manual.Mastered.Count == 0, "Rejected edits changed the second profile");
+            fixture.Switch("first");
+            foreach (var (path, body) in edits) fixture.Send(path, body);
+            fixture.Restart();
+            var manual = fixture.View.Manual;
+            Check(manual.Counts["/Metal"].Count == 7 && manual.Tasks.Single().Target == 5 &&
+                manual.Pinned.Contains("/Gun") && manual.Mastered.ContainsKey("/Gun"), "Reviewed edits did not survive restart");
+            fixture.Send("manual/task", J.Node(new { accountKey = "first", uid = "/Metal", onBoard = false }));
+            Reject(() => fixture.Send("manual/task", edits[2].Item2), "A target edit reported success after the goal was removed");
+        });
         test("Pending inventory picks survive restart and delayed sync while staying with the original account", () =>
         {
             using var fixture = new Fixture();
@@ -47,12 +76,16 @@ internal static class PendingInventoryTests
             Check(fixture.View.HeldStack("/Reward") == 10, "Restart moved the pending reward onto the selected account");
             fixture.Switch("first");
             Check(fixture.View.HeldStack("/Reward") == 4 && J.S(fixture.History.Single(), "picked") == "/Reward", "Restart lost the pending pick");
+            JsonNode RewardCopies() => J.A(fixture.Get("inventory/copies"), "copies").Single(r => J.S(r, "uid") == "/Reward");
+            Check(RewardCopies()["spare"] == null, "Pending reward was presented as confirmed surplus");
             fixture.Import(fixture.At - 60, reward: 3);
             fixture.Import(fixture.At - 30, reward: 0, complete: false);
             fixture.Import(fixture.At - 70, reward: 0);
             Check(fixture.View.HeldStack("/Reward") == 4, "A delayed, partial or stale read prematurely settled a pick");
+            Check(RewardCopies()["spare"] == null, "Partial sync released unconfirmed surplus");
             fixture.Import(fixture.At - 20, reward: 4);
             Check(fixture.View.HeldStack("/Reward") == 4 && fixture.Raw!.Counts["/Reward"] == 4, "The next confirmed inventory double-counted the picked reward");
+            Check(J.N(RewardCopies(), "spare") == 4, "A covering sync did not release the confirmed surplus");
             fixture.Restart();
             fixture.Pick(screen, "/Reward");
             Check(fixture.View.HeldStack("/Reward") == 4, "Restart or repeated action applied an already reconciled pick");
@@ -253,6 +286,7 @@ internal static class PendingInventoryTests
         internal long At { get; } = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
         internal GameView View => runtime.View();
         internal JsonNode Get(string route, string key = "") => runtime.Get(route, new Dictionary<string,string> { ["key"] = key });
+        internal JsonNode Query(string route, string name, string value) => runtime.Get(route, new Dictionary<string,string> { [name] = value });
         internal void Send(string route, JsonNode body) => Post(route, body);
         internal InventorySnapshot? Raw => snapshots.Current(account);
         internal JsonNode[] History => J.A(runtime.Get("history", new Dictionary<string, string>()), "entries").ToArray();

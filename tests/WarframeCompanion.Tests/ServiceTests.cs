@@ -62,6 +62,7 @@ public static class ServiceTests
             Equal(null, Row(null, "/A")["owned"]);
             var absent = inventory with { Equipment = [], OptionalQuantitySections = [] };
             Equal(null, Row(absent, "/A")["owned"]);
+            Equal(null, Row(absent with { OptionalQuantitySections = null }, "/A")["owned"]);
             Equal(0L, J.N(Row(absent with { OptionalQuantitySections = new() { ["Pistols"] = [] } }, "/A"), "owned", -1));
         }));
         test("Inventory comparison reports gains, losses, zero balances and affected goals", () => WithView((fixture, manual) =>

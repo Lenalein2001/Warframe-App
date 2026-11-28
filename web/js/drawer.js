@@ -155,8 +155,8 @@ const taskButton = (t) => `<button data-board="${t.onBoard ? 0 : 1}" data-uid="$
 const TASK_PILL = { missing: "bad", resources: "amber", done: "good" };
 
 /** Puts a task on the farming board or takes it off; true when that worked. */
-async function setOnBoard(uid, on) {
-  const ok = await act("manual/task", { uid, onBoard: on }, on ? "Added to the farming board" : "Taken off the farming board");
+async function setOnBoard(uid, on, accountKey) {
+  const ok = await act("manual/task", { accountKey, uid, onBoard: on }, on ? "Added to the farming board" : "Taken off the farming board");
   return !!ok;
 }
 
@@ -299,21 +299,22 @@ function wireTask(d, t, key, version) {
   for (const b of d.querySelectorAll("[data-count]")) {
     b.onclick = async (e) => {
       e.stopPropagation();
-      if (await act("manual/count", { uid: b.dataset.count, count: Math.max(0, +b.dataset.c) })) reload();
+      if (await act("manual/count", { accountKey: t.accountKey, uid: b.dataset.count, count: Math.max(0, +b.dataset.c) })) reload();
     };
   }
   const goal = d.querySelector("[data-target]");
   if (goal) goal.onchange = async () => {
     const text = goal.value.trim();
     // Cleared: back to the default (one copy, or an arcane's top rank).
-    const target = text === "" ? null : Math.max(1, Math.round(+text) || 1);
+    if (!goal.reportValidity()) return;
+    const target = text === "" ? null : goal.valueAsNumber;
     if (!t.onBoard) { toast("Add it to the farming board first.", true); return; }
-    if (await act("manual/task", { uid: t.uid, target })) reload();
+    if (await act("manual/task", { accountKey: t.accountKey, uid: t.uid, target })) reload();
   };
   const board = d.querySelector("[data-board]");
   if (board) board.onclick = async () => {
     const on = board.dataset.board === "1";
-    if (!(await setOnBoard(t.uid, on))) return;
+    if (!(await setOnBoard(t.uid, on, t.accountKey))) return;
     if (on) reload();
     else { changed(); close(); }
   };
@@ -463,7 +464,7 @@ function wire(d, x, version) {
     b.onclick = async (e) => {
       e.stopPropagation();
       const count = Math.max(0, +b.dataset.c);
-      if (await act("manual/count", { uid: b.dataset.count, count })) refresh();
+      if (await act("manual/count", { accountKey: x.accountKey, uid: b.dataset.count, count })) refresh();
     };
   }
   for (const button of d.querySelectorAll("[data-copy-relic]")) button.onclick = () => copyRelic(button.dataset.copyRelic);
@@ -475,14 +476,14 @@ function wire(d, x, version) {
   };
   const pin = d.querySelector("[data-pin]");
   if (pin) pin.onclick = async () => {
-    if (await act("manual/pin", { uid: x.key, pinned: !x.pinned }, x.pinned ? "Unpinned" : "Pinned to the Overview")) refresh();
+    if (await act("manual/pin", { accountKey: x.accountKey, uid: x.key, pinned: !x.pinned }, x.pinned ? "Unpinned" : "Pinned to the Overview")) refresh();
   };
   const board = d.querySelector("[data-board]");
   if (board) board.onclick = async () => {
-    if (await setOnBoard(board.dataset.uid, board.dataset.board === "1")) refresh();
+    if (await setOnBoard(board.dataset.uid, board.dataset.board === "1", x.accountKey)) refresh();
   };
   const m = d.querySelector("[data-mastered]");
   if (m) m.onclick = async () => {
-    if (await act("manual/mastered", { uid: x.uid, mastered: m.dataset.mastered === "1" }, "Saved")) refresh();
+    if (await act("manual/mastered", { accountKey: x.accountKey, uid: x.uid, mastered: m.dataset.mastered === "1" }, "Saved")) refresh();
   };
 }

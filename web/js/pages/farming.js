@@ -10,6 +10,7 @@ let query = "";
 const changed = () => window.dispatchEvent(new CustomEvent("wfp:changed"));
 /** The board's signature when it was drawn: /api/state carries the current one. */
 let shown = "", shownAccount;
+let goalFilter = "all", redrawVersion = 0;
 
 function card(t) {
   const pct = t.need ? Math.min(100, Math.round((100 * t.have) / t.need)) : 0;
@@ -24,7 +25,7 @@ function card(t) {
     </span></button>`;
 }
 
-function board(data) {
+function board(data, filter) {
   const rows = data.tasks;
   if (!rows.length) {
     return `<div class="empty"><b>No tasks yet</b>Search above for equipment, a mod, an arcane or a resource,
@@ -32,13 +33,14 @@ function board(data) {
   }
   const n = (state) => rows.filter((t) => t.state === state).length;
   const ranked = rows.some((t) => t.kind === "mod" || t.kind === "arcane");
+  const visible = rows.filter(t => filter === "unfinished" ? t.state !== "done" : filter === "cave" ? t.cave === "current" : true);
   return `<div class="task-legend">
       <span class="missing"><i></i>Missing parts or copies <b>${n("missing")}</b></span>
       <span class="resources"><i></i>Parts there, resources short <b>${n("resources")}</b></span>
       <span class="done"><i></i>Done <b>${n("done")}</b></span></div>
     ${!data.inventoryKnown ? `<p class="callout">No inventory loaded: the colours only use counts you set by hand.</p>` : ""}
     ${data.inventoryKnown && !data.ranksKnown && ranked ? `<p class="callout info">Ranked mods and arcanes are counted from the next inventory read; until then only unranked copies count.</p>` : ""}
-    <div class="task-board">${rows.map(card).join("")}</div>`;
+    ${visible.length ? `<div class="task-board">${visible.map(card).join("")}</div>` : '<p role="status">No farming goals match this filter.</p>'}`;
 }
 
 function clearPreview(data) {
@@ -48,15 +50,29 @@ function clearPreview(data) {
     <button type="button" data-clear data-account="${esc(data.accountKey)}" data-sig="${esc(data.sig)}">Remove from board (${data.done})</button></details>`;
 }
 
+function bindBoard(data, element) {
+  if (shownAccount !== data.accountKey) {
+    goalFilter = "all";
+    query = "";
+    $("#taskSearch").value = "";
+    $("#taskResults").innerHTML = "";
+  }
+  shownAccount = data.accountKey;
+  shown = data.sig;
+  const filter = $("#goalFilter");
+  filter.value = goalFilter;
+  filter.onchange = () => { goalFilter = filter.value; element.innerHTML = board(data, goalFilter); };
+  element.innerHTML = board(data, goalFilter);
+}
+
 /** Draws the board again when a task changed (after a mission, say); the search stays. */
 async function redraw() {
+  const version = ++redrawVersion;
   const boardElement = $("#board");
   if (!boardElement) return;
   const data = await api("tasks").catch(() => null);
-  if (!data || data.loading || !boardElement.isConnected) return;
-  shown = data.sig;
-  shownAccount = data.accountKey;
-  boardElement.innerHTML = board(data);
+  if (!data || data.loading || !boardElement.isConnected || version !== redrawVersion) return;
+  bindBoard(data, boardElement);
   $("#clearSlot").innerHTML = clearPreview(data);
 }
 
@@ -74,27 +90,30 @@ export default {
       setTimeout(() => app.refresh(), 2500);
       return;
     }
-    shown = data.sig;
-    shownAccount = data.accountKey;
     view.innerHTML = `<div class="page"><div class="page-head"><div><h1>Farming</h1>
       <p>What you are farming, on one board and saved per account. Click a task for what it needs and where to get it.</p></div>
       <span class="grow"></span></div><div id="clearSlot">${clearPreview(data)}</div>
-      <div class="toolbar"><input id="taskSearch" type="search" aria-label="Add a task" placeholder="Add a task: equipment, mod, arcane or resource" value="${esc(query)}"></div>
+      <div class="toolbar"><input id="taskSearch" type="search" aria-label="Add a task" placeholder="Add a task: equipment, mod, arcane or resource" value="${esc(query)}">
+        <label>Show <select id="goalFilter"><option value="all">All goals</option><option value="unfinished">Unfinished goals</option><option value="cave">Current Cave offers</option></select></label></div>
       <div id="taskResults"></div>
-      <div id="board">${board(data)}</div></div>`;
+      <div id="board"></div></div>`;
+    bindBoard(data, $("#board"));
+    const searchInput = $("#taskSearch");
     const search = async () => {
       const current = query;
+      if ($("#taskSearch") !== searchInput) return;
       if (current.trim().length < 2) { $("#taskResults").innerHTML = ""; return; }
       try {
         const found = await api("find-task?q=" + encodeURIComponent(current));
-        if (!view.isConnected || $("#taskSearch")?.value !== current) return;
+        if ($("#taskSearch") !== searchInput || searchInput.value !== current) return;
         if (found.loading) throw new Error(found.error || "Game data is still loading.");
+        if (found.some(r => r.accountKey !== shownAccount)) { $("#taskResults").innerHTML = ""; return; }
         $("#taskResults").innerHTML = found.length ? `<div class="list task-results">${found.map((r) =>
           `<div class="list-row">${art(r.image, "sm")}<div class="main"><div class="t">${esc(r.name)}</div><div class="s">${esc(r.sub)}</div></div>
-          <button data-add="${esc(r.key)}" data-kind="${esc(r.kind)}" ${r.added ? "disabled" : ""}>${r.added ? "On the board" : "Add"}</button></div>`).join("")}</div>`
+          <button data-add="${esc(r.key)}" data-account="${esc(r.accountKey)}" data-kind="${esc(r.kind)}" ${r.added ? "disabled" : ""}>${r.added ? "On the board" : "Add"}</button></div>`).join("")}</div>`
           : `<div class="muted">Nothing to farm by that name. Parts are farmed for their equipment, and Ctrl+K finds everything else.</div>`;
       } catch (e) {
-        if ($("#taskSearch")?.value === current) $("#taskResults").innerHTML = `<div class="callout">${esc(e.message)}</div>`;
+        if ($("#taskSearch") === searchInput && searchInput.value === current) $("#taskResults").innerHTML = `<div class="callout">${esc(e.message)}</div>`;
       }
     };
     const searchLater = debounce(search, 150);
@@ -106,7 +125,7 @@ export default {
       const add = e.target.closest("[data-add]");
       if (add) {
         add.disabled = true;
-        if (!(await act("manual/task", { uid: add.dataset.add, onBoard: true }, "Added to the farming board"))) {
+        if (!(await act("manual/task", { accountKey: add.dataset.account || null, uid: add.dataset.add, onBoard: true }, "Added to the farming board"))) {
           add.disabled = false;
           return;
         }

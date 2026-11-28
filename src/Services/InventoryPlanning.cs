@@ -101,7 +101,7 @@ public sealed partial class GameView
                 required = recipe.ConsumeOnUse switch { true => uses, false => 1, null => null };
             var item = Catalog.Items.GetValueOrDefault(uid);
             var owned = Inventory == null || RankedQuantityUnknown(Inventory, uid) ? (decimal?)null : Quantity(Inventory, uid);
-            if (owned == 0 && Inventory?.OptionalQuantitySections is { } sections)
+            if (owned == 0)
             {
                 var section = item?.Category switch
                 {
@@ -109,14 +109,14 @@ public sealed partial class GameView
                     "Arch-Gun" => "SpaceGuns", "Arch-Melee" => "SpaceMelee", "Sentinels" => "Sentinels",
                     "SentinelWeapons" => "SentinelWeapons", _ => null
                 };
-                if (section != null && !sections.ContainsKey(section)) owned = null;
+                if (section != null && Inventory?.OptionalQuantitySections?.ContainsKey(section) != true) owned = null;
             }
             var masteredWeapon = IsWeapon(item) && Status(item!).Status == "mastered";
             return new { uid, name = InventoryEntry(uid).Name, minimum, required, owned, goals, masteredWeapon,
-                spare = owned.HasValue && complete && required.HasValue ? (decimal?)Math.Max(0, owned.Value - required.Value - minimum) : null };
+                spare = Inventory?.Complete == true && Pending.Count == 0 && owned.HasValue && complete && required.HasValue ? (decimal?)Math.Max(0, owned.Value - required.Value - minimum) : null };
         }
         var copies = entries.Union(Manual.KeepCopies.Keys).Union(reservations.Keys).Select(Copies);
-        return J.Node(new { accountKey, copies, complete, hasInventory = Inventory != null });
+        return J.Node(new { accountKey, copies, complete, pending = Pending.Count, hasInventory = Inventory != null });
     }
 
     private static decimal Quantity(InventorySnapshot? snapshot, string uid) =>

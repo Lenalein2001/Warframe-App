@@ -42,32 +42,39 @@ function navigation(tab) {
 }
 
 let changeFilters = defaultChangeFilters();
-const copyFilters = { query: "", surplus: false, limit: 80 };
+const copyFilters = { query: "", balance: "all", limit: 80 };
 function copiesPanel(view, data, mastered) {
   const form = view.querySelector("[data-copies]");
   form.innerHTML = `<p class="muted">The minimum is how many to keep after crafting your equipment goals.</p>
     ${!data.hasInventory ? '<p class="muted">Owned and unreserved quantities appear after the first confirmed inventory.</p>' : ""}
+    ${data.pending ? '<p class="callout">Recorded picks or builds are awaiting sync. Unreserved quantities will appear after confirmation.</p>' : ""}
     ${!data.complete ? '<p class="callout">Some planned recipes are incomplete. Unreserved quantities are unknown.</p>' : ""}
     <div class="toolbar"><input type="search" aria-label="Find an item" placeholder="Find an item" value="${esc(copyFilters.query)}">
-    <label class="check"><input type="checkbox" data-surplus ${copyFilters.surplus ? "checked" : ""}>Unreserved copies only</label>
+    <label>Show <select data-balance><option value="all">All items</option><option value="crafting">Reserved for crafting goals</option>
+      <option value="minimum">Personal minimum set</option><option value="unreserved">Unreserved copies</option><option value="unknown">Unknown balance</option></select></label>
     <label class="check"><input type="checkbox" data-mastered ${mastered ? "checked" : ""}>Mastered weapons only</label></div>
     <div class="inventory-table"><table><thead><tr><th>Item</th><th>Owned</th><th>For crafting</th><th>Keep after crafting</th><th>Unreserved</th></tr></thead>
     <tbody></tbody></table></div><p data-empty hidden>No matching items.</p><button type="button" data-more hidden>Show more</button>`;
   const items = data.copies.sort((a, b) => Number(b.goals.length > 0 || b.minimum > 0) - Number(a.goals.length > 0 || a.minimum > 0) || a.name.localeCompare(b.name));
   function draw() {
     const query = copyFilters.query.trim().toLowerCase();
-    const rows = items.filter(r => r.name.toLowerCase().includes(query) && (!copyFilters.surplus || r.spare > 0) && (!mastered || r.masteredWeapon));
+    const rows = items.filter(r => r.name.toLowerCase().includes(query) && (!mastered || r.masteredWeapon)
+      && (copyFilters.balance === "all" || (copyFilters.balance === "crafting" && r.goals.length > 0)
+        || (copyFilters.balance === "minimum" && r.minimum > 0) || (copyFilters.balance === "unreserved" && r.spare > 0)
+        || (copyFilters.balance === "unknown" && r.spare == null)));
     form.querySelector("tbody").innerHTML = rows.slice(0, copyFilters.limit).map(r => `<tr>
       <td>${esc(r.name)}${r.goals.map(g => `<small>${goalLink(g)} &times; ${fmt(g.count)}</small>`).join("")}</td>
-      <td>${fmt(r.owned)}</td><td>${r.required == null ? '<span title="Blueprint reusability is unknown">Unknown</span>' : fmt(r.required)}</td><td><form data-uid="${esc(r.uid)}">
+      <td>${r.owned == null ? "Unknown" : fmt(r.owned)}</td><td>${r.required == null ? '<span title="Blueprint reusability is unknown">Unknown</span>' : fmt(r.required)}</td><td><form data-uid="${esc(r.uid)}">
       <input type="number" required min="0" max="2147483647" step="1" value="${r.minimum}" aria-label="Copies of ${esc(r.name)} to keep">
-      <button type="submit" class="ghost" disabled>Save</button></form></td><td>${fmt(r.spare)}</td></tr>`).join("");
+      <button type="submit" class="ghost" disabled>Save</button></form></td><td>${r.spare == null ? "Unknown" : fmt(r.spare)}</td></tr>`).join("");
     form.querySelector("[data-empty]").hidden = rows.length > 0;
     form.querySelector("[data-more]").hidden = rows.length <= copyFilters.limit;
   }
   form.querySelector("[type=search]").oninput = e => { copyFilters.query = e.target.value; copyFilters.limit = 80; draw(); };
   form.querySelector("[data-mastered]").onchange = e => { location.hash = "inventory?tab=copies" + (e.target.checked ? "&review=mastered" : ""); };
-  form.querySelector("[data-surplus]").onchange = e => { copyFilters.surplus = e.target.checked; copyFilters.limit = 80; draw(); };
+  const balance = form.querySelector("[data-balance]");
+  balance.value = copyFilters.balance;
+  balance.onchange = () => { copyFilters.balance = balance.value; copyFilters.limit = 80; draw(); };
   form.querySelector("[data-more]").onclick = () => { copyFilters.limit += 80; draw(); };
   form.addEventListener("input", e => {
     if (e.target.type === "number") e.target.form.querySelector("button").disabled = !e.target.validity.valid || e.target.value === e.target.defaultValue;
@@ -103,11 +110,20 @@ export default {
     const route = location.hash;
     const tab = tabs.find(([id]) => id === params.get("tab"))?.[0] || "items";
     lastState = signature(app.state);
-    if (lastAccount !== app.state?.account?.key) changeFilters = defaultChangeFilters();
+    if (lastAccount !== app.state?.account?.key) {
+      changeFilters = defaultChangeFilters();
+      Object.assign(copyFilters, { query: "", balance: "all", limit: 80 });
+    }
     lastAccount = app.state?.account?.key;
     refreshInventory = app.refresh;
     const data = await api(tab === "items" ? "inventory" : "inventory/" + tab);
     if (version !== renderVersion || location.hash !== route) return;
+    if (tab === "copies" && data.accountKey !== (app.state?.account?.key ?? null)) {
+      // Polling retries after the sidebar and the inventory agree on the account.
+      lastState = "";
+      view.innerHTML = '<p class="muted" role="status">Updating selected account...</p>';
+      return;
+    }
     if (tab !== "items") {
       view.innerHTML = `<div class="page"><div class="page-head"><h1>Inventory</h1></div>${navigation(tab)}
         ${tab === "changes" ? '<section data-changes></section>' : '<section data-copies></section>'}</div>`;
