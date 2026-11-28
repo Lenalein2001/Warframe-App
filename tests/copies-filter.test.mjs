@@ -41,3 +41,41 @@ test("copies filters distinguish reservations, minimums and unknown balances acr
   assert.match(view.innerHTML, /Updating selected account/);
   assert.doesNotMatch(view.innerHTML, /data-copies/);
 });
+
+test("pending review follows corrected picks and suppresses stale account responses", async t => {
+  globalThis.document = { querySelector: () => null };
+  globalThis.location = { hash: "#inventory?pending=1" };
+  t.mock.method(globalThis, "setInterval", () => 0);
+  const { default: inventory } = await import("../web/js/pages/inventory.js");
+  const data = { accountKey: "one", pending: 3, pendingGroups: [
+    { uid: "/A&B", name: "<Goal>", kind: "pick", records: 2, onBoard: true },
+    { uid: "/Other", name: "<Other>", kind: "claim", records: 1, onBoard: false }
+  ] };
+  globalThis.fetch = async () => ({ ok: true, json: async () => data });
+  const view = { querySelector: () => null };
+  let refreshes = 0;
+  const state = { account: { key: "one" }, sources: { inventory: { pendingSig: "first", baseline: 0 } } };
+  const app = { state, refresh: () => refreshes++ };
+  const params = new URLSearchParams("pending=1");
+  await inventory.render(view, params, app);
+  assert.match(view.innerHTML, /class="pending-records" open/);
+  assert.match(view.innerHTML, /3 records awaiting inventory sync/);
+  assert.match(view.innerHTML, /task%3A%2FA%26B">&lt;Goal&gt;<\/a> - Relic pick\s+\(2 records\)/);
+  assert.match(view.innerHTML, /&lt;Other&gt; - Foundry collection/);
+  inventory.onState(state);
+  assert.equal(refreshes, 0);
+  state.sources.inventory.pendingSig = "corrected";
+  inventory.onState(state);
+  assert.equal(refreshes, 1);
+  view.querySelector = () => ({ open: false });
+  await inventory.render(view, params, app);
+  assert.doesNotMatch(view.innerHTML, /class="pending-records" open/);
+  inventory.onState(state);
+  assert.equal(refreshes, 1);
+  state.account.key = "two";
+  for (const tab of ["items", "changes"]) {
+    await inventory.render(view, new URLSearchParams({ tab }), app);
+    assert.match(view.innerHTML, /Updating selected account/);
+    assert.doesNotMatch(view.innerHTML, /Goal|Other/);
+  }
+});

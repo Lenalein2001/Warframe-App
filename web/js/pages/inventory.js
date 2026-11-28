@@ -94,7 +94,15 @@ function copiesPanel(view, data, mastered) {
 
 let renderVersion = 0;
 let lastState, lastAccount, refreshInventory;
-const signature = state => JSON.stringify([state?.account?.key, state?.sources?.inventory?.synced, state?.sources?.inventory?.imported, state?.sources?.inventory?.pending, state?.tasks?.sig, state?.ready]);
+const signature = state => JSON.stringify([state?.account?.key, state?.sources?.inventory?.baseline, state?.sources?.inventory?.pendingSig, state?.tasks?.sig, state?.ready]);
+
+function pendingRecords(data, open) {
+  if (!data.pending) return "";
+  const labels = { pick: "Relic pick", claim: "Foundry collection", build: "Recorded build" };
+  return `<details class="pending-records"${open ? " open" : ""}><summary>${fmt(data.pending)} ${data.pending === 1 ? "record" : "records"} awaiting inventory sync</summary>
+    <ul>${data.pendingGroups.map(g => `<li>${g.onBoard ? goalLink(g) : esc(g.name)} - ${labels[g.kind]}
+      ${g.records > 1 ? `(${fmt(g.records)} records)` : ""}</li>`).join("")}</ul></details>`;
+}
 
 export default {
   id: "inventory",
@@ -111,6 +119,7 @@ export default {
     const tab = tabs.find(([id]) => id === params.get("tab"))?.[0] || "items";
     lastState = signature(app.state);
     if (lastAccount !== app.state?.account?.key) {
+      if (lastAccount != null) view.innerHTML = '<p class="muted" role="status">Updating selected account...</p>';
       changeFilters = defaultChangeFilters();
       Object.assign(copyFilters, { query: "", balance: "all", limit: 80 });
     }
@@ -118,7 +127,7 @@ export default {
     refreshInventory = app.refresh;
     const data = await api(tab === "items" ? "inventory" : "inventory/" + tab);
     if (version !== renderVersion || location.hash !== route) return;
-    if (tab === "copies" && data.accountKey !== (app.state?.account?.key ?? null)) {
+    if (data.accountKey !== (app.state?.account?.key ?? null)) {
       // Polling retries after the sidebar and the inventory agree on the account.
       lastState = "";
       view.innerHTML = '<p class="muted" role="status">Updating selected account...</p>';
@@ -132,9 +141,11 @@ export default {
       return;
     }
     const items = data.items || [];
+    const expanded = view.querySelector(".pending-records")?.open ?? (params.get("pending") === "1");
+    const pending = pendingRecords(data, expanded);
     if (!data.source) {
       view.innerHTML = `<div class="page"><div class="page-head"><div><h1>Inventory</h1></div></div>
-        ${navigation(tab)}<div class="empty"><b>No inventory loaded yet</b>${data.pending ? `<p>${fmt(data.pending)} recorded reward pick(s) await the first confirmed inventory.</p>` : ""}Import an inventory JSON file in <a href="#settings">Settings</a>,
+        ${navigation(tab)}${pending}<div class="empty"><b>No inventory loaded yet</b>Import an inventory JSON file in <a href="#settings">Settings</a>,
         or enable memory reads for automatic updates after mission syncs.</div></div>`;
       return;
     }
@@ -145,7 +156,7 @@ export default {
     const chips = [...kinds].sort((a, b) => b[1] - a[1]);
     view.innerHTML = `<div class="page">
       <div class="page-head"><div><h1>Inventory</h1><p>${fmt(items.length)} stacks - ${esc(data.source || "")} ${ago(data.imported)}</p></div></div>
-      ${navigation(tab)}${data.pending ? `<p class="muted">Includes ${fmt(data.pending)} recorded ${data.pending === 1 ? "pick or build" : "picks or builds"} awaiting inventory sync.</p>` : ""}<div class="tiles cur-row">${cur("platinum", c.platinum, "Platinum")}${cur("credits", c.credits, "Credits")}${cur("endo", c.endo, "Endo")}${cur("ducats", c.ducats, "Ducats")}</div>
+      ${navigation(tab)}${pending}<div class="tiles cur-row">${cur("platinum", c.platinum, "Platinum")}${cur("credits", c.credits, "Credits")}${cur("endo", c.endo, "Endo")}${cur("ducats", c.ducats, "Ducats")}</div>
       <div class="toolbar">
         <input type="search" id="q" placeholder="Search the inventory" value="${esc(st.q)}" aria-label="Search">
         <div class="seg" id="sort">${SORTS.map(([v, l]) => `<button data-v="${v}" class="${st.sort === v ? "on" : ""}">${l}</button>`).join("")}</div>

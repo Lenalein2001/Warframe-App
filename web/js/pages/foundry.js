@@ -7,8 +7,9 @@ import * as drawer from "../drawer.js";
 const st = { q: "", cat: "", show: "buildable", kind: "", myMr: false };
 const KINDS = [["", "All"], ["gear", "Equipment"], ["craft", "Parts and gear"]];
 const SHOW = [["buildable", "Requirements collected"], ["started", "Started"], ["missing", "Not built yet"], ["", "Everything"]];
-const inventoryState = s => JSON.stringify([s?.account?.key, s?.sources?.inventory?.imported, s?.sources?.inventory?.pending, s?.ready]);
-let shownInventory, refreshFoundry;
+const inventoryState = s => JSON.stringify([s?.account?.key, s?.sources?.inventory?.baseline, s?.sources?.inventory?.pendingSig, s?.ready]);
+let shownInventory, shownAccount, refreshFoundry;
+let renderVersion = 0;
 
 export default {
   id: "foundry",
@@ -18,16 +19,28 @@ export default {
     if (refreshFoundry && shownInventory !== inventoryState(state)) refreshFoundry();
   },
   async render(view, params, app) {
+    const version = ++renderVersion;
+    const route = location.hash;
+    const account = app.state?.account?.key ?? null;
+    const waiting = '<p class="muted" role="status">Updating selected account...</p>';
+    if (shownAccount !== undefined && shownAccount !== account) view.innerHTML = waiting;
+    shownAccount = account;
     shownInventory = inventoryState(app.state);
     refreshFoundry = app.refresh;
     const d = await api("foundry");
+    if (version !== renderVersion || route !== location.hash) return;
+    if (!d.loading && d.accountKey !== (app.state?.account?.key ?? null)) {
+      shownInventory = "";
+      view.innerHTML = waiting;
+      return;
+    }
     if (d.loading) { setTimeout(() => app.refresh(), 2500); throw new Error("Downloading game data…"); }
     const cats = [...new Set(d.items.map((r) => r.category))].sort();
     const ready = d.items.filter((r) => r.buildable && r.status !== "mastered").length;
     // The low end of a badge band ("16-18") is the rank that is certain.
     const mr = app.state.masteryRank;
     view.innerHTML = `<div class="page">
-      <div class="page-head"><div><h1>Foundry</h1><p>${d.pending.length} building · ${ready} with listed requirements collected. Equipment counts may include unbuilt blueprints; check resources and the foundry.</p></div></div>
+      <div class="page-head"><div><h1>Foundry</h1><p>${d.pending.length} building - ${ready} with listed requirements collected. Equipment counts may include unbuilt blueprints; check resources and the foundry.</p></div></div>
       ${d.pending.length ? `<div class="card" style="margin-bottom:16px"><div class="card-head"><h2>Building</h2></div>
         <div class="cards">${d.pending.map((f, index) => `<div class="icard" ${f.known ? `data-uid="${esc(f.uid)}"` : `style="cursor:default"`}>${art(f.image)}
           <div class="body"><span class="name">${esc(f.name)}</span>

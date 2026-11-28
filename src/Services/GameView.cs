@@ -137,7 +137,7 @@ public sealed partial class GameView(Catalog catalog, InventorySnapshot? invento
 
     public JsonNode InventoryRows()
     {
-        if (Inventory == null) return J.Node(new { items = Array.Empty<object>(), source = (string?)null, pending = Pending.Count });
+        if (Inventory == null) return J.Node(new { accountKey = Owner, items = Array.Empty<object>(), source = (string?)null, pending = Pending.Count, pendingGroups = PendingGroups() });
         var entries = Inventory.Equipment.Select(p => (p.Key, p.Value.Count)).Concat(Inventory.Counts.Where(p => p.Value > 0 && !Inventory.Equipment.ContainsKey(p.Key)).Select(p => (p.Key, p.Value)));
         var rows = entries.Select(p => { var (name, kind, image) = InventoryEntry(p.Key); var slug = Market.Slug(p.Key, null, name); if (Market.Item(slug) == null) slug = null;
             var item = Catalog.Items.GetValueOrDefault(p.Key);
@@ -148,7 +148,7 @@ public sealed partial class GameView(Catalog catalog, InventorySnapshot? invento
                 craftingKnown = Catalog.RecipesAvailable,
                 hasDetail = item != null || Catalog.Aliases.ContainsKey(p.Key) || Catalog.RelicUids.ContainsKey(p.Key) || Catalog.Inventory.ContainsKey(p.Key) || Catalog.Lookup.ContainsKey(p.Key),
                 lookupDetail = item == null && !Catalog.Aliases.ContainsKey(p.Key) && !Catalog.RelicUids.ContainsKey(p.Key) && !Catalog.Inventory.ContainsKey(p.Key) && Catalog.Lookup.ContainsKey(p.Key) }; });
-        return J.Node(new { items = rows, source = Inventory.Provider, pending = Pending.Count,
+        return J.Node(new { accountKey = Owner, items = rows, source = Inventory.Provider, pending = Pending.Count, pendingGroups = PendingGroups(),
             imported = Inventory.ReadAt.ToUnixTimeMilliseconds() / 1000.0, currencies = Inventory.Currencies, recipesAvailable = Catalog.RecipesAvailable });
     }
     private (string Name, string Kind, string? Image) InventoryEntry(string uid, HashSet<string>? visiting = null)

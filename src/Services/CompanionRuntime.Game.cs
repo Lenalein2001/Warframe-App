@@ -361,7 +361,7 @@ public sealed partial class CompanionRuntime
         {
             pendingMemory = trigger > pending.Trigger
                 ? new(gameSession, ready, now + 60000, trigger, now)
-                : pending with { LastSignal = now };
+                : pending with { LastSignal = now, Expires = trigger == pending.Trigger ? now + 60000 : pending.Expires };
             return;
         }
         pendingMemory = new(gameSession, ready, now + 60000, trigger, now);

@@ -15,12 +15,18 @@ internal static class PendingInventoryTests
             var first = fixture.Screen(fixture.At - 50);
             Check(first == fixture.Screen(fixture.At - 50), "OCR refresh changed the reward screen identity");
             fixture.Pick(first, "/Reward");
+            string? Signature() => J.S(fixture.Get("state")["sources"]?["inventory"], "pendingSig");
+            var signature = Signature();
             fixture.Pick(first, "/Reward");
+            Check(signature != null && Signature() == signature, "Replayed reward changed the pending signature");
             Check(fixture.View.HeldStack("/Reward") == 4, "Replayed pick incremented the count again");
             Check(fixture.Raw!.Counts["/Reward"] == 3, "A pending pick rewrote the confirmed inventory");
             fixture.Screen(fixture.At - 50);
             Check(J.S(fixture.History.Single(), "picked") == "/Reward", "Refreshing the same screen erased the selected reward");
             fixture.Pick(first, "/Alt");
+            var corrected = J.A(fixture.Get("inventory"), "pendingGroups").Single();
+            Check(Signature() != signature && J.S(corrected, "uid") == "/Alt" && J.S(corrected, "kind") == "pick",
+                "The review did not reflect a corrected pick with the same record count");
             Check(fixture.View.HeldStack("/Reward") == 3 && fixture.View.HeldStack("/Alt") == 3, "Correction left both picks applied");
             fixture.Pick(first, null);
             Check(fixture.View.HeldStack("/Alt") == 2 && J.S(fixture.History.Single(), "picked") == null, "Undo left a pending reward");
@@ -29,7 +35,29 @@ internal static class PendingInventoryTests
             Check(first != second, "Distinct screens with the same drops were combined");
             fixture.Pick(first, "/Reward");
             fixture.Pick(second, "/Reward");
+            Check(J.N(J.A(fixture.Get("inventory"), "pendingGroups").Single(), "records") == 2, "Distinct records were lost in the grouped review");
             Check(fixture.View.HeldStack("/Reward") == 5, "Two distinct screens selecting the same item should add two copies");
+        });
+
+        test("Inventory review and farming status follow pending records without a confirmed baseline", () =>
+        {
+            using var fixture = new Fixture();
+            string? BoardSignature() => J.S(fixture.Get("tasks"), "sig");
+            var empty = BoardSignature();
+            var screen = fixture.Screen(fixture.At - 50);
+            fixture.Pick(screen, "/Reward");
+            var pending = BoardSignature();
+            var inventory = fixture.Get("inventory");
+            Check(J.S(inventory, "source") == null && J.S(inventory, "accountKey") == "first" &&
+                J.S(J.A(inventory, "pendingGroups").Single(), "uid") == "/Reward", "Pending review required a confirmed inventory");
+            Check(empty != pending && J.N(fixture.Get("tasks"), "pending") == 1 &&
+                J.S(fixture.Get("state")["tasks"], "sig") == pending, "Board polling missed the pending record");
+            fixture.Pick(screen, "/Reward");
+            Check(BoardSignature() == pending, "Replayed reward caused a second board update");
+            fixture.Pick(screen, null);
+            Check(BoardSignature() == empty, "Undo left the board awaiting confirmation");
+            fixture.Import(fixture.At, reward: 2);
+            Check(BoardSignature() != empty && J.N(fixture.Get("tasks"), "pending") == 0, "Board polling missed new inventory coverage");
         });
 
         test("Manual edits stay with the profile that supplied the farming search and drawers", () =>
@@ -69,6 +97,8 @@ internal static class PendingInventoryTests
             fixture.Pick(screen, "/Reward");
             fixture.Switch("second");
             fixture.Import(fixture.At - 10, reward: 10);
+            Check(J.S(fixture.Get("inventory"), "accountKey") == "second" && J.S(fixture.Get("inventory/changes"), "accountKey") == "second" &&
+                !J.A(fixture.Get("inventory"), "pendingGroups").Any(), "Switched account returned records from the first account");
             Reject(() => fixture.Pick(screen, "/Reward", "first"), "An action from the old page was accepted after switching accounts");
             Reject(() => fixture.Pick(screen, "/Reward", "second"), "A different account selected another account's reward");
             Check(fixture.View.HeldStack("/Reward") == 10, "The first account's reward leaked into the second account");
@@ -83,9 +113,11 @@ internal static class PendingInventoryTests
             fixture.Import(fixture.At - 70, reward: 0);
             Check(fixture.View.HeldStack("/Reward") == 4, "A delayed, partial or stale read prematurely settled a pick");
             Check(RewardCopies()["spare"] == null, "Partial sync released unconfirmed surplus");
+            Check(J.A(fixture.Get("inventory"), "pendingGroups").Count() == 1, "Partial sync removed the outstanding record");
             fixture.Import(fixture.At - 20, reward: 4);
             Check(fixture.View.HeldStack("/Reward") == 4 && fixture.Raw!.Counts["/Reward"] == 4, "The next confirmed inventory double-counted the picked reward");
             Check(J.N(RewardCopies(), "spare") == 4, "A covering sync did not release the confirmed surplus");
+            Check(!J.A(fixture.Get("inventory"), "pendingGroups").Any(), "A confirmed pick remained in the review");
             fixture.Restart();
             fixture.Pick(screen, "/Reward");
             Check(fixture.View.HeldStack("/Reward") == 4, "Restart or repeated action applied an already reconciled pick");
@@ -105,6 +137,7 @@ internal static class PendingInventoryTests
             fixture.Built(build);
             fixture.Built(build);
             Check(J.B(fixture.Build["pending"]), "The item did not reflect its pending build");
+            Check(J.S(J.A(fixture.Get("inventory"), "pendingGroups").Single(), "kind") == "claim", "Repeated foundry collection was misclassified or duplicated");
             Check(fixture.View.Owned("/Gun") == 1 && fixture.View.Inventory!.Foundry.Length == 0, "A repeated claim was counted twice or left the old job visible");
             Check(fixture.View.HeldStack("/Metal") == 4, "Claiming a finished foundry job consumed the ingredients again");
             Check(fixture.Raw!.Equipment.Count == 0 && fixture.Raw.Foundry.Length == 1, "Claiming a job rewrote confirmed inventory");
@@ -133,6 +166,7 @@ internal static class PendingInventoryTests
             fixture.Built(build);
             Check(fixture.View.Owned("/Gun") == 1 && fixture.View.HeldStack("/Metal") == 2, "Marking a build failed to project its output and ingredients once");
             Check(fixture.Raw!.Counts["/Metal"] == 4, "Projected consumption modified confirmed quantities");
+            Check(J.S(J.A(fixture.Get("inventory"), "pendingGroups").Single(), "kind") == "build", "Repeated manual build was misclassified or duplicated");
             Check(fixture.View.HeldStack("/Blueprint") == 0 && fixture.Raw.Counts["/Blueprint"] == 1, "Single-use blueprint was not projected once");
             fixture.Import(fixture.At + 30, material: 2, guns: 1);
             Check(fixture.View.Owned("/Gun") == 1 && fixture.View.HeldStack("/Metal") == 2, "Reconciliation consumed ingredients twice");

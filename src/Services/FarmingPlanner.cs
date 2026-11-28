@@ -1,6 +1,6 @@
 using System.Globalization;
 using System.Security.Cryptography;
-using System.Text;
+using System.Text.Json;
 using System.Text.Json.Nodes;
 
 namespace WarframeCompanion.Services;
@@ -101,8 +101,11 @@ public sealed class FarmingPlanner(GameView view)
             foreach (var row in rows)
                 if (offered.Contains(J.S(row, "uid"))) row["cave"] = freshness;
         }
-        var sig = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(J.Array(rows).ToJsonString())))[..16].ToLowerInvariant();
-        return summary ? J.Node(new { total = rows.Length, done, sig }) : J.Node(new { accountKey = view.Owner, tasks = rows, done, sig, inventoryKnown = view.Inventory != null, ranksKnown = view.Inventory?.Upgrades != null });
+        var inventoryKnown = view.Inventory != null;
+        var ranksKnown = view.Inventory?.Upgrades != null;
+        var pending = view.Pending.Count;
+        var sig = Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(new { rows, inventoryKnown, ranksKnown, pending })))[..16].ToLowerInvariant();
+        return summary ? J.Node(new { total = rows.Length, done, sig }) : J.Node(new { accountKey = view.Owner, tasks = rows, done, sig, inventoryKnown, ranksKnown, pending });
     }
     public JsonNode? Detail(string uid, HashSet<string>? openEras = null)
     {

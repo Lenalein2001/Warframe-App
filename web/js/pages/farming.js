@@ -9,7 +9,8 @@ let query = "";
 /** A task was added or taken off: main.js redraws the page and the sidebar's count. */
 const changed = () => window.dispatchEvent(new CustomEvent("wfp:changed"));
 /** The board's signature when it was drawn: /api/state carries the current one. */
-let shown = "", shownAccount;
+let shown = "", shownAccount, refreshFarming;
+let renderVersion = 0;
 let goalFilter = "all", redrawVersion = 0;
 
 function card(t) {
@@ -27,9 +28,10 @@ function card(t) {
 
 function board(data, filter) {
   const rows = data.tasks;
+  const review = data.pending ? `<p class="callout info"><a href="#inventory?pending=1">Review ${data.pending} ${data.pending === 1 ? "record" : "records"} awaiting inventory sync</a></p>` : "";
   if (!rows.length) {
-    return `<div class="empty"><b>No tasks yet</b>Search above for equipment, a mod, an arcane or a resource,
-      or choose “Add to farming” in any item’s details.</div>`;
+    return `${review}<div class="empty"><b>No tasks yet</b>Search above for equipment, a mod, an arcane or a resource,
+      or choose "Add to farming" in an item's details.</div>`;
   }
   const n = (state) => rows.filter((t) => t.state === state).length;
   const ranked = rows.some((t) => t.kind === "mod" || t.kind === "arcane");
@@ -38,6 +40,7 @@ function board(data, filter) {
       <span class="missing"><i></i>Missing parts or copies <b>${n("missing")}</b></span>
       <span class="resources"><i></i>Parts there, resources short <b>${n("resources")}</b></span>
       <span class="done"><i></i>Done <b>${n("done")}</b></span></div>
+    ${review}
     ${!data.inventoryKnown ? `<p class="callout">No inventory loaded: the colours only use counts you set by hand.</p>` : ""}
     ${data.inventoryKnown && !data.ranksKnown && ranked ? `<p class="callout info">Ranked mods and arcanes are counted from the next inventory read; until then only unranked copies count.</p>` : ""}
     ${visible.length ? `<div class="task-board">${visible.map(card).join("")}</div>` : '<p role="status">No farming goals match this filter.</p>'}`;
@@ -71,7 +74,7 @@ async function redraw() {
   const boardElement = $("#board");
   if (!boardElement) return;
   const data = await api("tasks").catch(() => null);
-  if (!data || data.loading || !boardElement.isConnected || version !== redrawVersion) return;
+  if (!data || data.loading || !boardElement.isConnected || version !== redrawVersion || data.accountKey !== shownAccount) return;
   bindBoard(data, boardElement);
   $("#clearSlot").innerHTML = clearPreview(data);
 }
@@ -84,7 +87,19 @@ export default {
   badge: (S) => S.tasks?.done || 0,
   badgeTitle: (n) => `${n} farming task${n === 1 ? "" : "s"} done`,
   async render(view, params, app) {
+    const version = ++renderVersion;
+    ++redrawVersion;
+    const route = location.hash;
+    refreshFarming = app.refresh;
+    const waiting = '<p class="muted" role="status">Updating selected account...</p>';
+    if (shownAccount !== undefined && shownAccount !== (app.state?.account?.key ?? null)) view.innerHTML = waiting;
     const data = await api("tasks");
+    if (version !== renderVersion || route !== location.hash) return;
+    if (!data.loading && data.accountKey !== (app.state?.account?.key ?? null)) {
+      shown = "";
+      view.innerHTML = waiting;
+      return;
+    }
     if (data.loading) {
       view.innerHTML = `<div class="page"><div class="empty"><b>Loading game data…</b>${esc(data.error || "")}</div></div>`;
       setTimeout(() => app.refresh(), 2500);
@@ -146,6 +161,8 @@ export default {
     };
   },
   onState(S) {
-    if (S.tasks && shown && (S.tasks.sig !== shown || (S.account?.key ?? null) !== shownAccount)) redraw();
+    if (!S.tasks || !refreshFarming) return;
+    if (!shown || (S.account?.key ?? null) !== shownAccount) refreshFarming();
+    else if (S.tasks.sig !== shown) redraw();
   },
 };

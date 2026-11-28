@@ -12,7 +12,7 @@ test("finished-goal preview lists the reviewed goals and submits their account a
   t.mock.method(globalThis, "setInterval", () => 0);
   t.mock.method(globalThis, "setTimeout", () => 0);
   const { default: farming } = await import("../web/js/pages/farming.js");
-  const board = { accountKey: "example", sig: "board-version", done: 1, inventoryKnown: true, ranksKnown: true,
+  const board = { accountKey: "example", sig: "board-version", done: 1, inventoryKnown: true, ranksKnown: true, pending: 1,
     tasks: [
       { uid: "a", name: "<Zephyr>", note: "Owned", state: "done" },
       { uid: "b", name: "Cell", note: "One more needed", state: "missing", cave: "current" },
@@ -25,7 +25,10 @@ test("finished-goal preview lists the reviewed goals and submits their account a
   };
   control("#toasts").append = () => {};
   const view = { querySelector: control };
-  await farming.render(view, {}, {});
+  globalThis.location = { hash: "#farming" };
+  const app = { state: { account: { key: "example" } } };
+  await farming.render(view, {}, app);
+  assert.match(control("#board").innerHTML, /href="#inventory\?pending=1">Review 1 record awaiting inventory sync/);
   const filter = control("#goalFilter");
   filter.value = "unfinished"; filter.onchange();
   assert.doesNotMatch(control("#board").innerHTML, /data-task="a"/);
@@ -33,7 +36,7 @@ test("finished-goal preview lists the reviewed goals and submits their account a
   filter.value = "cave"; filter.onchange();
   assert.match(control("#board").innerHTML, /data-task="b"/);
   assert.doesNotMatch(control("#board").innerHTML, /data-task="[ac]"/);
-  await farming.render(view, {}, {});
+  await farming.render(view, {}, app);
   assert.equal(filter.value, "cave");
   const preview = view.innerHTML.match(/<details class="finished-goals">([\s\S]*?)<\/details>/)[1];
   assert.match(preview, /&lt;Zephyr&gt; - Owned/);
@@ -47,7 +50,8 @@ test("finished-goal preview lists the reviewed goals and submits their account a
   assert.equal(button.disabled, true);
   assert.deepEqual(requests.at(-1), ["/api/tasks/clear", JSON.stringify({ accountKey: "example", sig: "board-version" })]);
   board.accountKey = "another";
-  await farming.render(view, {}, {});
+  app.state.account.key = "another";
+  await farming.render(view, {}, app);
   assert.equal(filter.value, "all");
 });
 
@@ -119,7 +123,8 @@ test("farming search discards results for a different account and binds Add to t
       : url.startsWith("/api/find-task?") ? [{ key: "/Gun", accountKey: resultOwner, kind: "item", name: "Gun" }] : {};
     return { ok: true, json: async () => data };
   };
-  await farming.render({ querySelector: control }, {}, {});
+  globalThis.location = { hash: "#farming" };
+  await farming.render({ querySelector: control }, {}, { state: { account: { key: "shown" } } });
   const input = control("#taskSearch");
   input.value = "Gun"; input.oninput({ target: input });
   await search();
@@ -131,4 +136,31 @@ test("farming search discards results for a different account and binds Add to t
   const button = { dataset: { add: match[1], account: match[2], kind: match[3] } };
   await control(".page").onclick({ target: { closest: key => key === "[data-add]" ? button : null } });
   assert.deepEqual(saved, { accountKey: "shown", uid: "/Gun", onBoard: true });
+});
+
+test("Foundry and Farming discard replies after navigation and retry a mismatched account", async t => {
+  t.mock.method(globalThis, "setInterval", () => 0);
+  for (const id of ["foundry", "farming"]) {
+    const { default: page } = await import(`../web/js/pages/${id}.js`);
+    globalThis.location = { hash: "#" + id };
+    let reply, refreshes = 0;
+    const app = { state: { account: { key: "before" }, tasks: { sig: "test" } }, refresh: () => refreshes++ };
+    const view = { innerHTML: "" };
+    globalThis.fetch = () => new Promise(resolve => { reply = () => resolve({ ok: true, json: async () => ({ accountKey: "before" }) }); });
+    const old = page.render(view, {}, app);
+    const finishFirst = reply;
+    app.state.account.key = "after";
+    const newer = page.render(view, {}, app);
+    // The second request also sees old server state while the account is switching.
+    reply();
+    await newer;
+    assert.match(view.innerHTML, /Updating selected account/);
+    page.onState(app.state);
+    assert.equal(refreshes, 1);
+    location.hash = "#world";
+    view.innerHTML = "World";
+    finishFirst();
+    await old;
+    assert.equal(view.innerHTML, "World");
+  }
 });

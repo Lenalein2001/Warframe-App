@@ -18,6 +18,8 @@ No known crafting uses means no consuming recipes were found in the loaded catal
 
 In **Overview > Relic rewards**, use **Pick** beside the reward you took. Select a different reward to correct it, or click **Picked** to clear the choice. In **Foundry**, use **Mark collected** after collecting a finished job in Warframe. Equipment details also offer **Mark as built** for crafts missing from the last read. Inventory includes these marks until a confirmed sync covers their time. **Changes since last sync** continues to compare confirmed reads.
 
+Open **records awaiting inventory sync** in Inventory to review relic picks, foundry collections and manually recorded builds for the selected account. Repeated records for the same item appear together. The farming board links to this list while records are pending, and items on the board link back to their goals.
+
 Use **Show** on the farming board to see unfinished goals or current Cave offers. Older rolls stay available under **All goals**. **Review finished goals** lists the goals that **Remove from board** will remove.
 
 In **Farming**, matching goals show whether equipment was offered in Teshin's Cave. **World > Duviri** lists the saved offers and the weekly Circuit reset in your local time. An older or undated roll is labelled separately.

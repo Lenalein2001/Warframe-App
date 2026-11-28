@@ -1,4 +1,6 @@
 using System.Globalization;
+using System.Security.Cryptography;
+using System.Text.Json;
 using System.Text.Json.Nodes;
 using WarframeCompanion.Core;
 using WarframeCompanion.Persistence;
@@ -14,6 +16,20 @@ public sealed partial class GameView
     internal FoundryJob[] ConfirmedJobs { get; init; } = [];
     private Dictionary<FoundryJob, int>? jobSlots;
     internal IReadOnlyList<InventoryAction> Pending { get; init; } = [];
+    internal string PendingSignature() => Pending.Count == 0 ? "" : Convert.ToHexString(SHA256.HashData(
+        JsonSerializer.SerializeToUtf8Bytes(Pending.Select(a => new { a.Token, a.Uid }))));
+
+    private sealed record PendingGroup(string Kind, string Uid, string Name, int Records, double Latest, bool OnBoard);
+    private IEnumerable<PendingGroup> PendingGroups()
+    {
+        if (Pending.Count == 0) return [];
+        var goals = Manual.Tasks.Select(t => t.Uid).ToHashSet();
+        return Pending.GroupBy(a => (Kind: a.Token.StartsWith("pick:", StringComparison.Ordinal) ? "pick" :
+            a.Token.StartsWith("claim:", StringComparison.Ordinal) ? "claim" : "build", a.Uid))
+            .Select(g => new PendingGroup(g.Key.Kind, g.Key.Uid, InventoryEntry(g.Key.Uid).Name,
+                g.Count(), g.Max(a => a.Time), goals.Contains(g.Key.Uid)))
+            .OrderByDescending(g => g.Latest).ThenBy(g => g.Name, StringComparer.Ordinal);
+    }
     internal JsonNode? CaveRoll { get; init; }
     internal double? SpiralStart { get; init; }
     internal double? SpiralEnd { get; init; }

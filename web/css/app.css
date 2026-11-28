@@ -541,9 +541,9 @@ details.more summary:hover { color: var(--text); }
 .inventory-table small { display: block; color: var(--faint); }
 .inventory-table form { display: inline-flex; gap: 6px; }
 .inventory-table input { width: 6em; }
-.finished-goals { margin-bottom: 14px; }
-.finished-goals summary { width: fit-content; cursor: pointer; }
-.finished-goals ul { max-height: 12em; overflow: auto; padding-left: 24px; }
+:is(.finished-goals, .pending-records) { margin-bottom: 14px; }
+:is(.finished-goals, .pending-records) summary { width: fit-content; cursor: pointer; }
+:is(.finished-goals, .pending-records) ul { max-height: 12em; overflow: auto; padding-left: 24px; }
 .reward-choice { display: inline-flex; align-items: center; gap: 3px; }
 .reward-choice [aria-pressed="true"] { color: var(--gold-2); border-color: var(--gold); }
 

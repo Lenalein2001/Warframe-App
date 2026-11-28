@@ -196,6 +196,6 @@ public sealed partial class GameView
                         beforeHave = J.N(before, "have"), afterHave = J.N(after, "have") });
             }
         }
-        return J.Node(new { from = SyncTime(previous), to = SyncTime(current), items, currencies, goals, limited });
+        return J.Node(new { accountKey = Owner, from = SyncTime(previous), to = SyncTime(current), items, currencies, goals, limited });
     }
 }

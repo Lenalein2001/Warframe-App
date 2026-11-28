@@ -145,7 +145,7 @@ public sealed partial class CompanionRuntime : IAsyncDisposable
         {
             var pair = snapshots.ConfirmedPair(identity);
             previous = pair.Previous;
-            return new(Catalog, pair.Current, copy.Profile, copy.Manual, Market);
+            return new(Catalog, pair.Current, copy.Profile, copy.Manual, Market) { Owner = copy.Key };
         }
         var working = snapshots.Working(copy.Key, identity);
         return new(Catalog, GameView.ApplyPending(working, copy.Manual), copy.Profile, copy.Manual, Market) {
@@ -165,7 +165,7 @@ public sealed partial class CompanionRuntime : IAsyncDisposable
             var sources = new {
                 eeLog = new { path = Log.Path, active = GameProcess != null, searching = Log.Path == null },
                 profile = new { fetched = profile?.Fetched, source = profile?.Source, error = account?.ProfileError, items = profile?.Xp.Count ?? 0 },
-                inventory = new { source = inv?.Provider, imported = inv?.ReadAt.ToUnixTimeMilliseconds() / 1000.0, synced = inv?.SourceTimestamp, pending = view.Pending.Count, stacks = inv?.Counts.Count ?? 0 },
+                inventory = new { source = inv?.Provider, imported = inv?.ReadAt.ToUnixTimeMilliseconds() / 1000.0, synced = inv?.SourceTimestamp, baseline = view.Baseline, pending = view.Pending.Count, pendingSig = view.PendingSignature(), stacks = inv?.Counts.Count ?? 0 },
                 manual = new { counts = view.Manual.Counts.Count, mastered = view.Manual.Mastered.Count },
                 memscan = new { enabled = J.B(settings["memory_scan_enabled"]), running = ScanRunning, error = ScanError, state = !J.B(settings["memory_scan_enabled"]) ? "off" : ScanRunning ? "scanning" : ScanError != null ? "error" : lastSuccessfulScan != null ? "ok" : "idle", detail = ScanError, last = lastSuccessfulScan, canRead = GameProcess != null && account?.Id != null && account.Key == playingKey },
                 tools = new Dictionary<string, object?> { ["tesseract"] = Ocr.Executable != null, ["ocr"] = Ocr.Status(), ["screenshot"] = ScreenCapture.ScreenshotTool(J.S(settings, "screenshot_tool") ?? "auto"), ["notify-send"] = OperatingSystem.IsWindows() || ScreenCapture.Which("notify-send") != null }, market = new { error = Market.Error, queued = Market.Pending }

@@ -205,6 +205,22 @@ internal static class MissionRefreshTests
             Wait(() => fixture.Store.CurrentMetadata(Account)?.SourceTimestamp == 300, "New inventory signal expired on the older mission deadline");
         });
 
+        test("Mission refresh retains a repeated inventory update until the delayed login ID arrives", () =>
+        {
+            using var fixture = new Fixture(linked: false);
+            var reads = 0;
+            fixture.Runtime.ReadMemory = (_, _, _, _) => { Interlocked.Increment(ref reads); return Capture(300); };
+            fixture.Append(1000, "Inventory updated");
+            fixture.Append(60000, "Inventory updated");
+            fixture.Append(62000, "AccountId: " + Account);
+            Wait(() => fixture.Store.CurrentMetadata(Account)?.SourceTimestamp == 300, "The first deadline discarded the later update");
+            fixture.Append(63000, "Inventory updated", "MissionSucceeded");
+            fixture.Append(74000, "AccountId: " + Account);
+            fixture.Append(75000, "AccountId: " + Account);
+            if (reads != 1 || fixture.Store.History(Account).Count != 1)
+                throw new Exception("Trailing mission markers repeated a confirmed update");
+        });
+
         test("Mission refresh reports a stale capture and accepts the next inventory signal", () =>
         {
             using var fixture = new Fixture();
