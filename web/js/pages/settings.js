@@ -73,8 +73,9 @@ function sources(S) {
     ${row(src.profile.fetched ? "on" : src.profile.error ? "warn" : "", `Public profile${acc.name ? ` <span class="muted" style="font-weight:400">· ${esc(acc.name)}</span>` : ""}`,
       (src.profile.fetched ? `${fmt(src.profile.items)} items with mastery · ${ago(src.profile.fetched)}` : "Not loaded") + (src.profile.error ? `<br><span class="warn-text">${esc(src.profile.error)}</span>` : ""),
       `<button data-act="profile" ${acc.id ? "" : "disabled"}>Refresh</button><button data-act="profileFile">Import file</button>`)}
-    ${row(src.inventory.source ? "on" : "", "Inventory",
-      src.inventory.source ? `${fmt(src.inventory.stacks)} stacks · ${esc(src.inventory.source)} · ${ago(src.inventory.imported)}` : "None - parts, relics, currencies and medallions need one (memory scan or an inventory.json).",
+    ${row(src.inventory.pending ? "warn" : src.inventory.source ? "on" : "", "Inventory",
+      (src.inventory.pending ? `${fmt(src.inventory.pending)} pending ${src.inventory.pending === 1 ? "change" : "changes"}. ` : "") +
+      (src.inventory.source ? `${src.inventory.pending ? "Last snapshot" : fmt(src.inventory.stacks) + " stacks"} / ${esc(src.inventory.source)} / ${ago(src.inventory.imported)}` : "Waiting for the first complete inventory sync."),
       `<button data-act="inventory">Import file</button>${src.inventory.source ? `<button data-act="forget" class="ghost">${pendingClear === sourceReview(S) ? "Confirm clear" : "Clear snapshot"}</button>` : ""}`)}
     ${row(tools.tesseract && tools.screenshot ? "on" : "warn", "Screen reader",
       `${tools.tesseract ? "tesseract" : `<span class="warn-text">OCR not installed</span>`} · ${tools.screenshot ? esc(tools.screenshot) : `<span class="warn-text">no screenshot tool</span>`}`)}
@@ -157,9 +158,12 @@ export default {
     ${sectionNav("settings", "section", groups, selected, "Settings sections")}
     <div class="settings">
       ${section("appearance", "Companion appearance", appearanceChoices("ui_theme", "Colour theme", [
-        ["orbiter", "Orbiter", "Charcoal blue and muted bronze"], ["lotus", "Lotus", "Deep plum and soft mauve"], ["orokin", "Orokin", "Ivory and bronze"]]) +
+        ["orbiter", "Orbiter", "Charcoal and bronze"], ["lotus", "Lotus", "Deep plum and mauve"],
+        ["abyssal", "Abyssal", "Ink blue and slate"], ["verdigris", "Verdigris", "Pine and weathered copper"],
+        ["orokin", "Orokin", "Ivory and bronze"]]) +
         appearanceChoices("ui_layout", "Navigation layout", [
-        ["sidebar", "Sidebar", "Sections down the left"], ["deck", "Navigation deck", "Sections across the top"]]))}
+        ["sidebar", "Sidebar", "Sections down the left"], ["compact", "Compact sidebar", "Slim rail with labels"],
+        ["deck", "Navigation deck", "Sections across the top"], ["dock", "Bottom dock", "Sections along the bottom"]]))}
       ${section("accounts", "Accounts", `<div id="accounts">${accounts(S)}</div>`)}
 
       ${section("accounts", "Sources", `<div id="sources">${sources(S)}</div>`)}

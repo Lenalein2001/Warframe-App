@@ -6,7 +6,7 @@ The Windows single-file portable is `WarframeCompanion-win-x64.exe`. Launch it d
 
 ## Appearance and reward display
 
-Open **Settings > Appearance** to choose Orbiter (midnight blue), Lotus (amethyst), or Orokin (ivory). Keep the sidebar or choose **Navigation deck** to put the sections across the top and give tables the full window width. These preferences apply across accounts.
+In **Settings > Appearance**, choose Orbiter (charcoal), Lotus (plum), Abyssal (ink blue), Verdigris (pine), or Orokin (ivory). Use the sidebar or compact sidebar for left-hand navigation. The navigation deck and bottom dock give tables the full window width. Your choices apply across accounts.
 
 In **Settings > Overlays and hotkeys**, **Reward display** switches between detailed cards and a shorter compact strip. The preview uses sample rewards and works with the game closed. Existing profiles start with Orbiter, the sidebar and detailed reward cards.
 

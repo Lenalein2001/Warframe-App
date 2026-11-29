@@ -74,6 +74,7 @@ window.fetch = async (path, options = {}) => {
   if (route === "state") {
     data.ready = catalogReady; data.dataError = catalogError;
     Object.assign(data.sources.inventory, { source: "fixture", imported: Date.now() / 1000 - 90 });
+    if (key === accountWithoutTrade) Object.assign(data.sources.inventory, { source: null, imported: null, synced: null, pending: 2 });
     data.appearance = { theme: fixtures.settings.ui_theme, layout: fixtures.settings.ui_layout };
     data.account = { ...data.account, key, name: key };
     const known = key !== accountWithoutMastery;
@@ -307,8 +308,8 @@ async function run() {
   $('#view input[value="lotus"]').click();
   await until(() => !rejectNextSetting && $('#view input[value="orbiter"]').checked, "Refused theme did not roll back");
   check(root.dataset.theme === "orbiter", "Applied a refused theme");
-  for (const theme of ["orbiter", "lotus", "orokin"]) {
-    for (const layout of ["sidebar", "deck"]) {
+  for (const theme of ["orbiter", "lotus", "abyssal", "verdigris", "orokin"]) {
+    for (const layout of ["sidebar", "compact", "deck", "dock"]) {
       await settingsSection("appearance");
       await choose("theme", theme); await choose("layout", layout);
       for (const token of ["--text", "--muted", "--faint", "--gold", "--lotus"]) {
@@ -316,9 +317,14 @@ async function run() {
         check((Math.max(a, b) + .05) / (Math.min(a, b) + .05) >= 4.5, theme + " panel contrast: " + token);
       }
       const nav = $("#nav").getBoundingClientRect(), view = $("#view").getBoundingClientRect();
-      check(layout === "deck" ? nav.bottom <= view.top + 1 : nav.right <= view.left + 1, "Navigation position: " + layout);
-      for (const page of Object.keys(views)) await visit(page);
+      check(layout === "dock" ? nav.top >= view.bottom - 1 : layout === "deck" ? nav.bottom <= view.top + 1 : nav.right <= view.left + 1, "Navigation position: " + layout);
+      if (layout === "compact") check(view.left <= 160 && $("#nav a span").getBoundingClientRect().width > 0, "Compact rail lost its labels or width");
+      // Page geometry depends on layout. Check all pages once per layout, and
+      // check palette contrast, menu placement and account switching in every combination.
+      if (theme === "orbiter") for (const page of Object.keys(views)) await visit(page);
       $("#acctBtn").click();
+      const menu = $("#acctMenu").getBoundingClientRect();
+      check(menu.top >= 0 && menu.bottom <= innerHeight && menu.right <= innerWidth, "Account menu outside viewport: " + layout);
       const next = owner === "Alpha" ? "Beta" : "Alpha";
       $("#acctMenu [data-acct=" + next + "]").click();
       await until(() => ready("settings") && $("#acctBtn").textContent.includes(next), "Account switch using " + layout);
@@ -437,8 +443,8 @@ async function run() {
   await until(() => frame.contentWindow.getComputedStyle(waiting).backgroundColor === "rgb(21, 25, 30)", "Packaged farming HUD stylesheet missing");
   frame.remove();
   await settingsSection("appearance");
-  await choose("theme", innerWidth >= 1000 ? "orbiter" : "lotus");
-  await choose("layout", innerWidth >= 1000 ? "deck" : "sidebar");
+  await choose("theme", innerWidth >= 1000 ? "abyssal" : "verdigris");
+  await choose("layout", innerWidth >= 1000 ? "dock" : "compact");
   await settingsSection("overlays");
   await until(custom, "Final preview failed to load");
   goalInputs()[0].click(); goalInputs()[1].click(); apply();
@@ -607,14 +613,16 @@ async function run() {
   accountWithoutTrade = owner === "Alpha" ? "Beta" : "Alpha";
   $("#acctBtn").click(); $("#acctMenu [data-acct=" + accountWithoutTrade + "]").click();
   await until(() => ready("market") && $("#view").textContent.includes("complete inventory sync is needed"), "Trade kept the previous account's totals");
+  check($("#railStatus").textContent.includes("2 inventory changes awaiting sync"), "Pending changes presented as synced");
   check([...document.querySelectorAll(".trade-summary b")].every(el => el.textContent === "Unknown"), "Partial holdings acquired a value");
   accountWithoutTrade = null; window.dispatchEvent(new Event("wfp:changed"));
   await until(() => $("#view").textContent.includes("1/2 stacks priced"), "Trade lost partial market coverage");
+  await until(() => !$("#railStatus").textContent.includes("changes awaiting sync"), "Settled changes remained in the rail");
   const filter = $("[data-filter]");
   filter.value = "review"; filter.dispatchEvent(new Event("change"));
   check($("#view tbody").textContent.includes("Lex Prime Receiver") && !$("#view tbody").textContent.includes("Paris Prime String"), "Unverified filter included confirmed holdings");
   filter.value = "all"; filter.dispatchEvent(new Event("change"));
-  if (innerWidth < 1000) await settingsSection("accounts");
+  if (innerWidth < 1000) await settingsSection("appearance");
   await pause(200);
   check(issues.length === 0, issues.join("; "));
 }

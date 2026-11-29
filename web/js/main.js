@@ -1,6 +1,6 @@
 // The app shell: navigation, routing, state polling and keyboard shortcuts.
 
-import { $, act, api, esc, hydrateIcons, icon, ago } from "./lib.js";
+import { $, act, api, esc, fmt, hydrateIcons, icon, ago } from "./lib.js";
 import * as drawer from "./drawer.js";
 import * as palette from "./palette.js";
 import { gimg, ICON, mrBadge } from "./game.js";
@@ -123,13 +123,16 @@ function renderRail() {
     return;
   }
   const src = S.sources, ms = src.memscan || {};
-  const inv = src.inventory.synced ? `Inventory synced ${ago(src.inventory.synced)}` : src.inventory.source ? `Inventory read ${ago(src.inventory.imported)}` : "No inventory";
+  const inventory = src.inventory;
+  const pending = inventory.pending || 0;
+  const inv = pending ? `${fmt(pending)} inventory ${pending === 1 ? "change" : "changes"} awaiting sync`
+    : inventory.synced ? `Inventory synced ${ago(inventory.synced)}` : inventory.source ? `Inventory read ${ago(inventory.imported)}` : "Awaiting first inventory sync";
   renderAccounts();
   const playing = S.account.logName && !S.account.playing ? ` <span class="faint">(${esc(S.account.logName)})</span>` : "";
   $("#railStatus").innerHTML = `
     <div><span class="dot ${src.eeLog.active ? "on" : ""}"></span>${src.eeLog.active ? "Game running" : "Game not running"}${src.eeLog.active ? playing : ""}</div>
     <div><span class="dot ${S.account.id ? "on" : "warn"}"></span>${S.account.id ? "Profile linked" : "Account not linked"}</div>
-    <div><span class="dot ${src.inventory.source ? "on" : ""}"></span>${inv}</div>
+    <div><span class="dot ${pending ? "warn" : inventory.source ? "on" : ""}"></span>${inv}</div>
     ${ms.state === "scanning" ? `<div><span class="dot gold"></span>Reading inventory ${Math.round((ms.progress || 0) * 100)}%</div>` : ""}`;
 }
 

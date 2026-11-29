@@ -915,6 +915,9 @@ public static class IntegrationTests
                 Check(JsonNode.DeepEquals(saved, store.Read<JsonObject>("settings")), "Opening a profile rewrote its preferences");
                 Check(J.S(initial, "farming_overlay_display") == "primary" && J.S(initial, "farming_overlay_anchor") == "top-right", "Legacy HUD placement changed");
                 Send("settings", J.Node(new { ui_theme = "lotus", ui_layout = "deck", reward_overlay_style = "compact", farming_overlay_anchor = "bottom-center", farming_overlay_display = "companion" }));
+                Send("settings", J.Node(new { ui_theme = "abyssal", ui_layout = "compact" }));
+                Check(J.S(Read("state")["appearance"], "theme") == "abyssal" && J.S(Read("settings"), "ui_layout") == "compact", "Compact appearance did not reach the shell");
+                Send("settings", J.Node(new { ui_theme = "verdigris", ui_layout = "dock" }));
                 foreach (var key in new[] { "ui_theme", "ui_layout", "reward_overlay_style", "farming_overlay_anchor", "farming_overlay_display" })
                 {
                     try { Send("settings", new JsonObject { ["hotkey_rewards"] = "F8", [key] = "unknown" }); throw new Exception("Invalid appearance accepted"); }
@@ -924,7 +927,7 @@ public static class IntegrationTests
                 runtime.DisposeAsync().AsTask().GetAwaiter().GetResult();
                 runtime = new CompanionRuntime(directory, offline: true);
                 var state = Read("state"); var settings = Read("settings");
-                Check(J.S(state["account"], "key") == "second" && J.S(state["appearance"], "theme") == "lotus" && J.S(state["appearance"], "layout") == "deck", "Shell preferences did not follow the selected account after restart");
+                Check(J.S(state["account"], "key") == "second" && J.S(state["appearance"], "theme") == "verdigris" && J.S(state["appearance"], "layout") == "dock", "Shell preferences did not survive an account switch and restart");
                 Check(J.S(settings, "hotkey_rewards") == "F12" && J.S(settings, "reward_overlay_style") == "compact", "Refused or unrelated preferences were applied");
                 Check(J.S(settings, "farming_overlay_anchor") == "bottom-center" && J.S(settings, "farming_overlay_display") == "companion", "Global placement failed to persist");
             }

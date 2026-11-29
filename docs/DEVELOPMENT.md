@@ -84,6 +84,8 @@ The separate `src/App` CLI remains available for inventory validation, explicit 
 
 Run the regression and package smoke tests before distributing a build. Headless checks do not establish visual or live-game behavior.
 
+On Windows, run `python tools/measure-first-window.py "<packaged EXE>" --report timing.json` to time native window visibility and UI script startup on a private desktop. The tool uses offline disposable profiles with hotkeys disabled. Run it before other launch tests to capture the first execution of a new binary. Repeat profiles show how much cache reuse affects the result.
+
 ## Inspecting the application
 
 Windows packages contain ordinary managed assemblies inside the executable. Open the executable in ILSpy to inspect the bundled assemblies and Host's embedded `web/` resources. The single-file portable extracts only native libraries; managed assemblies load from the bundle. The installed Windows edition keeps native libraries beside its executable.
