@@ -9,6 +9,9 @@ const hudChoices = new Map(["Alpha", "Beta"].map(key => [key, {
   goals: ["Forma", "Orokin Cell", "Argon Crystal", "Plastids", "Tellurium"].map(name => ({ key: key + "/" + name, name: key + " " + name }))
 }]));
 let rejectAppearance = false;
+let ownedCells = 4;
+let cellsOwner;
+let unavailableQueue, emptyQueue;
 window.addEventListener("error", e => { if (e.message) issues.push(e.message); });
 window.addEventListener("unhandledrejection", e => issues.push(String(e.reason)));
 
@@ -58,6 +61,7 @@ window.fetch = async (path, options = {}) => {
   let data = structuredClone(fixtures[route]);
   if (route === "state") {
     data.ready = catalogReady; data.dataError = catalogError;
+    Object.assign(data.sources.inventory, { source: "fixture", imported: Date.now() / 1000 - 90 });
     data.appearance = { theme: fixtures.settings.ui_theme, layout: fixtures.settings.ui_layout };
     data.account = { ...data.account, key, name: key };
     data.accounts = ["Alpha", "Beta"].map(k => ({ key: k, name: k, active: key === k, masteryRank: 10 }));
@@ -70,7 +74,7 @@ window.fetch = async (path, options = {}) => {
     const id = new URL(path, location.origin).searchParams.get("key");
     if (id === "fixture-rifle") data = { accountKey: key, key: id, uid: id, kind: "item", name: "Braton Prime",
       rank: 12, maxRank: 30, points: 1200, maxPoints: 3000, status: "leveling", category: "Primary", isPrime: true,
-      setPrice: 17, resources: [], requires: [], drops: [], task: { uid: id, onBoard: true },
+      setPrice: 17, resources: [], requires: [], drops: [], build: { pending: false }, task: { uid: id, onBoard: true },
       parts: ["Blueprint", "Barrel", "Receiver", "Stock"].map((name, i) => ({ uid: "fixture-part", name: "Braton Prime " + name,
         exactHeld: i === 1 ? 1 : 0, have: i === 1 ? 2 : 0, need: 1, price: 3, ducats: 15, relics: [] })) };
     if (id === "fixture-part") data = { accountKey: key, key: id, uid: id, kind: "part", name: "Braton Prime Barrel",
@@ -84,6 +88,20 @@ window.fetch = async (path, options = {}) => {
   if (route === "inventory") {
     data.source = "fixture";
     data.items = [{ name: key + " resource", uid: "/Fixture", kind: "Resource", count: 4 }];
+  }
+  const cells = key === cellsOwner ? ownedCells : 7;
+  if (route === "inventory/copies") Object.assign(data, { complete: true, hasInventory: true, pending: 0,
+    copies: [{ uid: "/Cell", name: "Orokin Cell", minimum: 1, owned: cells, spare: cells - 3, required: 2,
+      goals: [{ uid: "/Forma", name: "Forma", count: 2 }] },
+      { uid: "/Blade", name: "Dual Skana", minimum: 0, owned: 1, spare: 1, required: 0, goals: [] }] });
+  if (route === "foundry") Object.assign(data, { loading: false, foundryKnown: true, synced: Date.now() / 1000 - 90,
+    pending: [["Forma", -10], ["Orokin Catalyst", 3600], ["Harrow Chassis", null]].map(([name, seconds]) =>
+      ({ name, uid: name, done: seconds === null ? null : Date.now() / 1000 + seconds, known: true, build: {} })),
+    items: [{ name: "Braton Prime", uid: "fixture-rifle", category: "Primary", have: 4, need: 4, buildable: true,
+      status: "leveling", parts: ["Blueprint", "Receiver", "Barrel", "Stock"].map(name => ({ name, have: 1, need: 1 })) }] });
+  if (route === "foundry" && (key === unavailableQueue || key === emptyQueue)) {
+    data.foundryKnown = key !== unavailableQueue;
+    data.pending = [];
   }
   if (route === "trade/review") {
     Object.assign(data, { complete: true, recipesKnown: true, rows: [{ name: key + " Prime Grip", uid: "/Grip", have: 2, reserve: 1, spare: 1, price: 12, ducats: 15 }] });
@@ -345,7 +363,7 @@ async function run() {
   const metricValues = () => [...document.querySelectorAll("#drawer .kv > div > b")].map(el => el.textContent);
   for (const id of ["fixture-rifle", "fixture-part", "fixture-relic", "task:/Cell"]) {
     await drawer.open(id);
-    check(!$("#drawer [data-count], #drawer [data-mastered], #drawer [data-clear-mastery]"), "Unexpected inventory editor for " + id);
+    check(!$("#drawer [data-count], #drawer [data-mastered], #drawer [data-clear-mastery], #drawer [data-built]"), "Unexpected inventory editor for " + id);
     if (id === "fixture-rifle") check($("#drawer [data-board]") && $("#drawer .part-stock").textContent.includes("0 / 1"), "Missing recipe count or board action");
     if (id === "fixture-part") check(metricValues().includes("Unknown"), "Unobserved exact part count became zero");
     if (id === "fixture-relic") check(sameOrder(metricValues().slice(-4), ["2", "0", "Unknown", "Unknown"]), "Refinement quantities lost their coverage");
@@ -361,6 +379,43 @@ async function run() {
   await drawer.open("fixture-rifle");
   finishOldDetail(); await obsoleteDetail;
   check($("#drawer h2").textContent === "Braton Prime" && !$("#drawer [data-count]"), "Late item detail replaced the new account's drawer");
+  drawer.close();
+  await visit("foundry");
+  check($("#jobs").querySelectorAll(".queue-group").length === 3 && !$("#jobs [data-claim]"), "Foundry timer groups or read-only queue missing");
+  $("#readyOnly").click();
+  check($("#jobs").textContent.includes("Forma") && !$("#jobs").textContent.includes("Harrow"), "Ready filter included untimed jobs");
+  $("#readyOnly").click();
+  holdNext("foundry"); window.dispatchEvent(new Event("wfp:changed")); await requested;
+  const lateQueue = release;
+  unavailableQueue = owner === "Alpha" ? "Beta" : "Alpha";
+  $("#acctBtn").click(); $("#acctMenu [data-acct=" + unavailableQueue + "]").click();
+  await until(() => ready("foundry") && $("#jobs").textContent.includes("unavailable"), "Unobserved account queue reported as empty");
+  lateQueue(); await pause(15);
+  check(!$("#jobs").textContent.includes("Forma") && $("#jobs").textContent.includes("unavailable"), "Late queue leaked previous account jobs");
+  emptyQueue = owner; unavailableQueue = null;
+  window.dispatchEvent(new Event("wfp:changed"));
+  await until(() => $("#jobs")?.textContent.includes("No queued builds"), "Confirmed empty queue still reported unavailable");
+  emptyQueue = null;
+  await visit("inventory");
+  cellsOwner = owner;
+  location.hash = "#inventory?tab=copies";
+  const reserve = () => $('[data-uid="/Cell"] input');
+  await until(reserve, "Personal reserve table did not open");
+  reserve().closest("details").open = true;
+  reserve().focus(); reserve().value = "3"; reserve().dispatchEvent(new Event("input", { bubbles: true }));
+  ownedCells = 12;
+  fixtures.state.sources.inventory.baseline = 123;
+  document.dispatchEvent(new Event("visibilitychange"));
+  await until(() => reserve()?.closest("tr").cells[1].textContent === "12", "Sync froze while editing a reserve");
+  check(reserve().value === "3" && reserve().closest("details").open && document.activeElement === reserve(), "Same-account sync lost the draft or focus");
+  holdNext("inventory/copies"); window.dispatchEvent(new Event("wfp:changed")); await requested;
+  const lateCopies = release;
+  const targetOwner = owner === "Alpha" ? "Beta" : "Alpha";
+  $("#acctBtn").click(); $("#acctMenu [data-acct=" + targetOwner + "]").click();
+  await until(() => $("#acctBtn")?.textContent.includes(targetOwner) && reserve()?.value === "1", "Reserve draft followed account switch");
+  lateCopies(); await pause(15);
+  check(!reserve().closest("details").open && reserve().value === "1" && reserve().closest("tr").cells[1].textContent === "7", "Late reserve response exposed previous account data");
+  if (innerWidth >= 1000) await visit("foundry");
   await pause(200);
   check(issues.length === 0, issues.join("; "));
 }
@@ -369,5 +424,5 @@ try {
   document.body.dataset.checks = checks;
   document.body.dataset.result = "passed";
 } catch (e) {
-  document.body.dataset.result = e.message;
+  document.body.dataset.result = e.stack || e.message;
 }

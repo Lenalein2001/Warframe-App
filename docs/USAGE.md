@@ -34,9 +34,9 @@ Overview links directly to **Owned gear to level** and any finished Foundry jobs
 
 In Foundry, **Ready only** shows jobs with a recorded finish time that has passed. Jobs without a timer appear separately in the full queue. Search and filters apply to the recipe catalog below the queue.
 
-In **Overview > Recent relic rewards**, use **Pick** beside the reward you took. Select a different reward to correct it, or click **Picked** to clear the choice. In **Foundry**, use **Mark collected** after collecting a finished job in Warframe. Equipment details also offer **Mark as built** for crafts missing from the last read. Inventory includes these marks until a confirmed sync covers their time. **Changes since last sync** continues to compare confirmed reads.
+In **Overview > Recent relic rewards**, use **Pick** beside the reward you took. Select a different reward to correct it, or click **Picked** to clear the choice. Collect finished jobs in Warframe. The next confirmed inventory updates your queue and owned items. A finished timer alone does not change ownership. **Changes since last sync** continues to compare confirmed reads.
 
-Open **records awaiting inventory sync** in Inventory to review relic picks, foundry collections and manually recorded builds for the selected account. Repeated records for the same item appear together. The farming board links to this list while records are pending, and items on the board link back to their goals.
+Open **records awaiting inventory sync** in Inventory to review relic picks and any outstanding build records saved by earlier versions for the selected account. Repeated records for the same item appear together. The farming board links to this list while records are pending, and items on the board link back to their goals.
 
 In **Prime sets**, choose **One copy away** to find sets missing exactly one blueprint or component copy. Select a missing part for its sources, or **Add to farming** to track the whole set. In **Inventory**, **On farming board** shows held items you track directly. Open **Weapons and crafting** for the mastered-weapon review.
 

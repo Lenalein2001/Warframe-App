@@ -1,6 +1,6 @@
 // Foundry: what is building, and everything you could build with the parts you hold.
 
-import { $, act, artUrl, api, art, countdown, esc, fmt, icon, statusPill } from "../lib.js";
+import { $, act, ago, artUrl, api, art, countdown, esc, fmt, icon, statusPill } from "../lib.js";
 import { ICON, gimg } from "../game.js";
 import * as drawer from "../drawer.js";
 
@@ -33,7 +33,7 @@ export default {
     shownAccount = account;
     shownInventory = inventoryState(app.state);
     refreshFoundry = app.refresh;
-    const d = await api("foundry");
+    const d = await api("foundry?actions=0");
     if (app.active === false || version !== renderVersion || route !== location.hash) return;
     if (!d.loading && (d.accountKey !== account || account !== (app.state?.account?.key ?? null))) {
       shownInventory = "";
@@ -54,7 +54,9 @@ export default {
       <div class="page-head"><div><h1>Foundry</h1></div></div>
       <section class="card foundry-queue">
         <div class="card-head"><h2>Build queue</h2><span class="grow"></span><label class="check"><input id="readyOnly" type="checkbox" ${readyOnly ? "checked" : ""}>Ready only</label></div>
+        <p class="queue-note">Collect finished builds in Warframe. The next inventory sync updates this queue.</p>
         <div id="jobs"></div>
+        ${d.synced ? `<small class="queue-sync">Inventory synced ${ago(d.synced)}</small>` : ""}
       </section>
       <div class="page-head"><div><h2>Recipe catalog</h2><p>Equipment part counts can include unbuilt blueprints. Check the in-game recipe for resource costs.</p></div></div>
       <div class="toolbar">
@@ -74,11 +76,10 @@ export default {
       $("#jobs").innerHTML = sections.map(([key, title]) => {
         const group = jobs.filter(entry => entry.state === key);
         if (!group.length || readyOnly && key !== "ready") return "";
-        return `<section class="queue-group"><h3>${title} (${group.length})</h3><div class="list">${group.map(({ job, index }) =>
-          `<div class="list-row">${art(job.image, "sm")}<div class="main">${job.known
+        return `<section class="queue-group"><h3>${title} (${group.length})</h3><div class="list">${group.map(({ job }) =>
+          `<div class="list-row">${job.image ? art(job.image, "sm") : ""}<div class="main">${job.known
             ? `<button type="button" class="item-link" data-uid="${esc(job.uid)}">${esc(job.name)}</button>`
-            : esc(job.name)}</div>${key === "building" ? countdown(job.done, "Ready to collect") : ""}
-            ${job.build && key !== "building" ? `<button type="button" data-claim="${index}">Mark collected</button>` : ""}</div>`).join("")}</div></section>`;
+            : esc(job.name)}</div>${key === "building" ? countdown(job.done, "Ready to collect") : ""}</div>`).join("")}</div></section>`;
       }).join("") || `<p class="muted">${!d.foundryKnown && !jobs.length ? "Foundry queue unavailable in the current inventory." : readyOnly && jobs.length ? "No builds with a confirmed finish time are ready." : "No queued builds."}</p>`;
     };
     drawQueue();
@@ -102,10 +103,10 @@ export default {
       $("#cnt").textContent = `${fmt(rows.length)} ${rows.length === 1 ? "item" : "items"}`;
       $("#grid").innerHTML = rows.slice(0, limit).map((r) => `<div class="icard ${r.buildable ? "done" : ""}" ${r.craft ? `style="cursor:default"` : `data-uid="${esc(r.uid)}"`}>
           ${art(r.image, "lg")}
-          <div class="body"><div class="row"><span class="name grow">${esc(r.name)}</span>${r.craft ? `<button class="ghost icon pin ${r.pinned ? "on" : ""}" data-pin="${esc(r.uid)}" title="${r.pinned ? "Unpin from the Overview" : "Pin to the Overview"}" style="padding:2px">${icon("star")}</button>` : ""}${r.masteryReq ? `<span class="mrreq" title="Needs mastery rank ${r.masteryReq}">${gimg(ICON.mastery, 14)}${r.masteryReq}</span>` : ""}</div>
+          <div class="body"><div class="row"><span class="name grow">${r.craft ? esc(r.name) : `<button type="button" class="item-link" data-uid="${esc(r.uid)}">${esc(r.name)}</button>`}</span>${r.craft ? `<button class="ghost icon pin ${r.pinned ? "on" : ""}" data-pin="${esc(r.uid)}" title="${r.pinned ? "Unpin from the Overview" : "Pin to the Overview"}" style="padding:2px">${icon("star")}</button>` : ""}${r.masteryReq ? `<span class="mrreq" title="Needs mastery rank ${r.masteryReq}">${gimg(ICON.mastery, 14)}${r.masteryReq}</span>` : ""}</div>
             <div class="pips">${r.parts.map((p) => `<span class="pip ${p.have >= p.need ? "ok" : ""}" title="${esc(p.name)} - own ${fmt(p.have)} of ${fmt(p.need)}">
               ${p.image ? `<img alt="" src="${esc(artUrl(p.image, 24))}" onerror="this.remove()">` : p.have >= p.need ? icon("check") : ""}${!r.craft && p.have > 1 ? `<b>${p.have}</b>` : ""}</span>`).join("")}</div>
-            <div class="meta"><span>${r.have}/${r.need} ${r.craft ? "needs met" : "parts"}</span>${r.craft
+            <div class="meta"><span>${r.need ? `${r.have}/${r.need} ${r.craft ? "needs met" : "parts"}` : "Requirements unavailable"}</span>${r.craft
                 ? `<span class="pill">${esc(r.category)}</span>${r.held ? `<span class="pill lotus">have ${fmt(r.held)}</span>` : ""}${r.quantity > 1 ? `<span class="faint">makes ${r.quantity}</span>` : ""}`
                 : statusPill(r.status)}
               ${r.buildable && r.status !== "mastered" ? `<span class="pill good">${r.craft ? "needs met" : "parts collected"}</span>` : ""}${r.vaulted ? `<span class="pill vaulted">vaulted</span>` : ""}${r.craft ? `<a href="https://wiki.warframe.com/w/${encodeURIComponent(r.name.replace(/ /g, "_"))}" target="_blank" rel="noopener">Where to get</a>` : ""}</div>
@@ -140,15 +141,7 @@ export default {
         draw();
       }
     });
-    view.querySelector(".page").onclick = async (e) => {
-      const button = e.target.closest("[data-claim]");
-      if (button) {
-        button.disabled = true;
-        if (await act("foundry/built", d.pending[Number(button.dataset.claim)].build, "Collection recorded"))
-          window.dispatchEvent(new CustomEvent("wfp:changed"));
-        else button.disabled = false;
-        return;
-      }
+    view.querySelector(".page").onclick = (e) => {
       const card = e.target.closest("[data-uid]");
       if (card?.dataset.uid) drawer.open(card.dataset.uid);
     };

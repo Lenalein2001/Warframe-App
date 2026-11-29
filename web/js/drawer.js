@@ -58,7 +58,7 @@ export async function open(key, push = true, opts = {}) {
   if (key.startsWith("task:")) return openTask(key, version, opts);
   let x;
   try {
-    x = await api("item?key=" + encodeURIComponent(key));
+    x = await api("item?key=" + encodeURIComponent(key) + "&actions=0");
   } catch (e) {
     if (version !== requestVersion) return;
     d.querySelector(".stack").innerHTML = `<div class="callout">${esc(e.message)}</div>`;
@@ -425,8 +425,7 @@ function item(x) {
     </div>
     <div class="bar lotus" style="margin-top:10px"><i style="width:${pct}%"></i></div>
     <div class="row wrap item-actions">
-      ${x.build?.pending ? '<span class="pill">Build recorded · awaiting sync</span>' : ""}
-      ${x.build && (!x.build.pending || x.anotherBuild) ? `<button type="button" data-built>${x.build.pending ? "Record another build" : "Mark as built"}</button>` : ""}
+      ${x.pendingBuild ? '<span class="pill">Build awaiting inventory sync</span>' : ""}
       ${x.task ? taskButton(x.task) : ""}
       ${x.manual ? '<button class="ghost" data-clear-mastery title="Remove this saved manual mastery mark">Clear manual mastery mark</button>' : ""}
       ${x.disposition > 0 ? `<a href="#rivens?weapon=${encodeURIComponent(x.name)}" data-leave>Riven ranges</a>` : ""}
@@ -491,12 +490,6 @@ function wire(d, x, version) {
     el.onclick = (e) => { e.stopPropagation(); if (el.dataset.relic) openRelic(el.dataset.relic); else open(el.dataset.open); };
   }
   for (const button of d.querySelectorAll("[data-copy-relic]")) button.onclick = () => copyRelic(button.dataset.copyRelic);
-  const built = d.querySelector("[data-built]");
-  if (built) built.onclick = async () => {
-    built.disabled = true;
-    if (await act("foundry/built", x.build.pending ? x.anotherBuild : x.build, "Build recorded")) refresh();
-    else built.disabled = false;
-  };
   const pin = d.querySelector("[data-pin]");
   if (pin) pin.onclick = async () => {
     if (await act("manual/pin", { accountKey: x.accountKey, uid: x.key, pinned: !x.pinned }, x.pinned ? "Unpinned" : "Pinned to the Overview")) refresh();

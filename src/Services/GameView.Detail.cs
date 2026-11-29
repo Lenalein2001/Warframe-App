@@ -29,7 +29,7 @@ public sealed partial class GameView
         return J.Node(new { quantity = recipe.Quantity, credits = recipe.Credits, seconds = recipe.Seconds, ingredients = recipe.Ingredients.Select(n => new {
             uid = n.Uid, name = n.Name, count = n.Count, image = IconOf(n.Uid, n.Name), have = IngredientCount(n.Uid), drops = Catalog.Drops.ForName(n.Name) }) });
     }
-    public JsonObject? Detail(string key, HashSet<string>? openEras = null)
+    public JsonObject? Detail(string key, HashSet<string>? openEras = null, bool includeBuildOffers = true)
     {
         openEras ??= [];
         bool Open(string era) => openEras.Contains(era);
@@ -44,7 +44,9 @@ public sealed partial class GameView
             var uid = J.S(row, "uid") ?? (key.StartsWith("lookup:", StringComparison.Ordinal) ? key[7..] : null);
             if (uid != null)
             {
-                if (J.S(row, "kind") == "item" && BuildOffer(uid) is { } build)
+                if (Pending.Any(a => a.Uid == uid && !a.Token.StartsWith("pick:", StringComparison.Ordinal)))
+                    row["pendingBuild"] = true;
+                if (includeBuildOffers && J.S(row, "kind") == "item" && BuildOffer(uid) is { } build)
                 {
                     row["build"] = J.Node(build);
                     if (build.Pending && BuildOffer(uid, another: true) is { } another) row["anotherBuild"] = J.Node(another);

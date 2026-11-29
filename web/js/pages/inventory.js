@@ -44,7 +44,18 @@ function navigation(tab) {
 
 let changeFilters = defaultChangeFilters();
 const copyFilters = { query: "", balance: "all", limit: 80 };
-function copiesPanel(view, data, mastered) {
+function reserveDrafts(panel) {
+  const drafts = new Map();
+  for (const editor of panel?.querySelectorAll?.("details[open] form") ?? []) {
+    const input = editor.querySelector("input");
+    if (!input.disabled) drafts.set(editor.dataset.uid, {
+      saved: input.defaultValue, value: input.value,
+      focus: editor.contains(document.activeElement) ? document.activeElement.tagName : null
+    });
+  }
+  return drafts;
+}
+function copiesPanel(view, data, mastered, initialDrafts) {
   const form = view.querySelector("[data-copies]");
   form.innerHTML = `<p class="muted">The minimum is how many to keep after crafting your equipment goals.</p>
     ${!data.hasInventory ? '<p class="muted">Owned and unreserved quantities appear after the first confirmed inventory.</p>' : ""}
@@ -57,7 +68,7 @@ function copiesPanel(view, data, mastered) {
     <div class="inventory-table"><table><thead><tr><th>Item</th><th>Owned</th><th>For crafting</th><th>Keep after crafting</th><th>Unreserved</th></tr></thead>
     <tbody></tbody></table></div><p data-empty hidden>No matching items.</p><button type="button" data-more hidden>Show more</button>`;
   const items = data.copies.sort((a, b) => Number(b.goals.length > 0 || b.minimum > 0) - Number(a.goals.length > 0 || a.minimum > 0) || a.name.localeCompare(b.name));
-  function draw() {
+  function draw(drafts = reserveDrafts(form)) {
     const query = copyFilters.query.trim().toLowerCase();
     const rows = items.filter(r => r.name.toLowerCase().includes(query) && (!mastered || r.masteredWeapon)
       && (copyFilters.balance === "all" || (copyFilters.balance === "crafting" && r.goals.length > 0)
@@ -65,9 +76,19 @@ function copiesPanel(view, data, mastered) {
         || (copyFilters.balance === "unknown" && r.spare == null)));
     form.querySelector("tbody").innerHTML = rows.slice(0, copyFilters.limit).map(r => `<tr>
       <td>${esc(r.name)}${r.goals.map(g => `<small>${goalLink(g)} &times; ${fmt(g.count)}</small>`).join("")}</td>
-      <td>${r.owned == null ? "Unknown" : fmt(r.owned)}</td><td>${r.required == null ? '<span title="Blueprint reusability is unknown">Unknown</span>' : fmt(r.required)}</td><td><form data-uid="${esc(r.uid)}">
+      <td>${r.owned == null ? "Unknown" : fmt(r.owned)}</td><td>${r.required == null ? '<span title="Blueprint reusability is unknown">Unknown</span>' : fmt(r.required)}</td><td><details class="reserve-editor">
+      <summary aria-label="Edit personal minimum for ${esc(r.name)}, currently ${fmt(r.minimum)}">${fmt(r.minimum)} <span>Edit</span></summary><form data-uid="${esc(r.uid)}">
       <input type="number" required min="0" max="2147483647" step="1" value="${r.minimum}" aria-label="Copies of ${esc(r.name)} to keep">
-      <button type="submit" class="ghost" disabled>Save</button></form></td><td>${r.spare == null ? "Unknown" : fmt(r.spare)}</td></tr>`).join("");
+      <button type="submit" class="ghost" disabled>Save</button></form></details></td><td>${r.spare == null ? "Unknown" : fmt(r.spare)}</td></tr>`).join("");
+    if (drafts.size) for (const editor of form.querySelectorAll(".reserve-editor form")) {
+      const draft = drafts.get(editor.dataset.uid);
+      const input = editor.querySelector("input");
+      if (!draft || draft.saved !== input.defaultValue) continue;
+      editor.parentElement.open = true;
+      input.value = draft.value;
+      editor.querySelector("button").disabled = !input.validity.valid || input.value === input.defaultValue;
+      if (draft.focus) editor.querySelector(draft.focus === "BUTTON" ? "button" : "input").focus({ preventScroll: true });
+    }
     form.querySelector("[data-empty]").hidden = rows.length > 0;
     form.querySelector("[data-more]").hidden = rows.length <= copyFilters.limit;
   }
@@ -86,11 +107,11 @@ function copiesPanel(view, data, mastered) {
     if (!input.reportValidity()) return;
     const minimum = input.valueAsNumber;
     input.disabled = button.disabled = true;
-    const saved = await act("inventory/keep", { accountKey: data.accountKey, uid: editor.dataset.uid, minimum }, "Minimum saved");
-    if (saved) window.dispatchEvent(new CustomEvent("wfp:changed"));
-    else { input.disabled = false; button.disabled = false; }
+    const saved = await act("inventory/keep", { accountKey: data.accountKey, uid: editor.dataset.uid, minimum, expected: Number(input.defaultValue) }, "Minimum saved");
+    if (!saved) { input.disabled = false; button.disabled = false; }
+    if (lastAccount === data.accountKey) window.dispatchEvent(new CustomEvent("wfp:changed"));
   });
-  draw();
+  draw(initialDrafts);
 }
 
 let renderVersion = 0;
@@ -111,7 +132,6 @@ export default {
   icon: "inventory",
   onState(state) {
     const next = signature(state);
-    if (lastAccount === state?.account?.key && document.querySelector("[data-copies] form button:not(:disabled)")) return;
     if (refreshInventory && next !== lastState) refreshInventory();
   },
   async render(view, params, app) {
@@ -136,10 +156,11 @@ export default {
       return;
     }
     if (tab !== "items") {
+      const drafts = tab === "copies" ? reserveDrafts(view.querySelector("[data-copies]")) : null;
       view.innerHTML = `<div class="page"><div class="page-head"><h1>Inventory</h1></div>${navigation(tab)}
         ${tab === "changes" ? '<section data-changes></section>' : '<section data-copies></section>'}</div>`;
       if (tab === "changes") changesPanel(view.querySelector("[data-changes]"), data, changeFilters);
-      else copiesPanel(view, data, params.get("review") === "mastered");
+      else copiesPanel(view, data, params.get("review") === "mastered", drafts);
       return;
     }
     const items = data.items || [];
@@ -158,7 +179,7 @@ export default {
     const chips = [...kinds].sort((a, b) => b[1] - a[1]);
     const reviewOpen = view.querySelector("#weapon-review")?.open ?? (st.weapons || st.mastered || !!st.crafting);
     view.innerHTML = `<div class="page">
-      <div class="page-head"><div><h1>Inventory</h1><p>${fmt(items.length)} ${items.length === 1 ? "stack" : "stacks"} - ${esc(data.source)}${data.imported ? " " + ago(data.imported) : ""}</p></div></div>
+      <div class="page-head"><div><h1>Inventory</h1><p>${fmt(items.length)} ${items.length === 1 ? "stack" : "stacks"} - ${esc(data.source)}${data.synced ? " - Synced " + ago(data.synced) : data.imported ? " - Read " + ago(data.imported) : ""}</p></div></div>
       ${navigation(tab)}${pending}<div class="tiles cur-row">${cur("platinum", c.platinum, "Platinum")}${cur("credits", c.credits, "Credits")}${cur("endo", c.endo, "Endo")}${cur("ducats", c.ducats, "Ducats")}</div>
       <div class="toolbar">
         <input type="search" id="q" placeholder="Search the inventory" value="${esc(st.q)}" aria-label="Search">

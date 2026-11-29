@@ -132,11 +132,11 @@ public sealed partial class GameView(Catalog catalog, InventorySnapshot? invento
     public JsonArray Crafts() => J.Array(Catalog.Crafts.Select(c => {
         var parts = c.Needs.Select(n => new { name = n.Name, need = n.Count, have = Count(n.Uid), image = Services.Catalog.ImageUrl(n.Image) }).ToArray(); var met = parts.Count(p => p.have >= p.need);
         return new { uid = c.Uid, name = c.Name, category = c.Kind, craft = true, pinned = Manual.Pinned.Contains(c.Uid), image = Services.Catalog.ImageUrl(c.Image), masteryReq = c.MasteryReq,
-            quantity = c.Quantity, held = Count(c.Uid), have = met, need = parts.Length, buildable = met == parts.Length, parts }; }).OrderByDescending(c => c.have / (double)Math.Max(1, c.need)));
-    public JsonArray PendingFoundry() => J.Array((Inventory?.Foundry ?? []).OrderBy(f => f.Done ?? double.MaxValue).Select(f => new {
+            quantity = c.Quantity, held = Count(c.Uid), have = met, need = parts.Length, buildable = parts.Length > 0 && met == parts.Length, parts }; }).OrderByDescending(c => c.have / (double)Math.Max(1, c.need)));
+    public JsonArray PendingFoundry(bool includeBuildOffers = true) => J.Array((Inventory?.Foundry ?? []).OrderBy(f => f.Done ?? double.MaxValue).Select(f => new {
         uid = f.Recipe, name = Catalog.NameOf(f.Recipe), done = f.Done, image = ImageFor(f.Recipe),
         known = Catalog.Items.ContainsKey(f.Recipe) || Catalog.Aliases.ContainsKey(f.Recipe),
-        build = Output(f) is { } result ? BuildOffer(result, f) : null }));
+        build = includeBuildOffers && Output(f) is { } result ? BuildOffer(result, f) : null }));
     private static bool IsWeapon(GameItem? item) => item?.Category is "Primary" or "Secondary" or "Melee" or "Arch-Gun" or "Arch-Melee" or "SentinelWeapons";
 
     public JsonNode InventoryRows()
@@ -154,7 +154,7 @@ public sealed partial class GameView(Catalog catalog, InventorySnapshot? invento
                 hasDetail = item != null || Catalog.Aliases.ContainsKey(p.Key) || Catalog.RelicUids.ContainsKey(p.Key) || Catalog.Inventory.ContainsKey(p.Key) || Catalog.Lookup.ContainsKey(p.Key),
                 lookupDetail = item == null && !Catalog.Aliases.ContainsKey(p.Key) && !Catalog.RelicUids.ContainsKey(p.Key) && !Catalog.Inventory.ContainsKey(p.Key) && Catalog.Lookup.ContainsKey(p.Key) }; });
         return J.Node(new { accountKey = Owner, items = rows, source = Inventory.Provider, pending = Pending.Count, pendingGroups = PendingGroups(),
-            imported = Inventory.ReadAt.ToUnixTimeMilliseconds() / 1000.0, currencies = Inventory.Currencies, recipesAvailable = Catalog.RecipesAvailable });
+            synced = Inventory.SourceTimestamp, imported = Inventory.ReadAt.ToUnixTimeMilliseconds() / 1000.0, currencies = Inventory.Currencies, recipesAvailable = Catalog.RecipesAvailable });
     }
     private (string Name, string Kind, string? Image) InventoryEntry(string uid, HashSet<string>? visiting = null)
     {

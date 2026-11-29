@@ -21,7 +21,7 @@ Warframe Companion brings collection progress, crafting information and reward c
 | --- | --- |
 | **Inventory** | Search equipment and resources, filter by mastery and trading status, compare confirmed syncs, and see how many copies to keep for crafting. |
 | **Collections** | Track mastery, prime sets, relics, missing parts and pinned items. |
-| **Crafting and farming** | Review foundry jobs, required materials, drop locations and saved farming plans. Record finished builds and reward picks until inventory confirms them. |
+| **Crafting and farming** | Review foundry jobs, required materials, drop locations and saved farming plans. The build queue follows inventory syncs. Relic reward picks can be recorded between syncs. |
 | **Relic rewards** | Compare recognized rewards, ownership and market values in an overlay. |
 | **Rivens and markets** | Grade rolls, decode explicit riven fingerprints and look up market prices. |
 | **World and standing** | Browse fissures, cycles, events, syndicates, Duviri Cave offers on the farming board and the Circuit reset time. |
@@ -93,7 +93,7 @@ The app combines several sources; none should be mistaken for a complete officia
 
 ## What the app does and does not do
 
-The companion helps you inspect information and plan your next action. It **does not write to Warframe's process memory, inject code, modify game files, simulate gameplay input, sell items, craft items, automate missions, or log in to game services with your credentials**. Editing counts or clearing inventory in the companion changes its own records, not your in-game inventory. Relic-name copying writes to the clipboard; you choose when to paste it.
+The companion helps you inspect information and plan your next action. It **does not write to Warframe's process memory, inject code, modify game files, simulate gameplay input, sell items, craft items, automate missions, or log in to game services with your credentials**. Inventory quantities and the Foundry queue come from your synced or imported inventory. Personal reserves and farming goals are stored in the companion. Relic-name copying writes to the clipboard; you choose when to paste it.
 
 Overlays are separate desktop windows. OCR uses screen pixels and temporary local files; when game-window capture is unavailable, capture can include other desktop content. Memory scanning can temporarily encounter unrelated game bytes. Raw scan buffers are cleared when released; only recognized inventory fields are saved. This is data minimization, not a promise that sensitive data can never exist in process memory or an OS crash dump.
 

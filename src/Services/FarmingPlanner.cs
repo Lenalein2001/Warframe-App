@@ -142,7 +142,7 @@ public sealed class FarmingPlanner(GameView view)
         row["onBoard"] = saved != null; row["inventoryKnown"] = view.Inventory != null;
         if (thing.Kind == "item" && view.Catalog.Items.GetValueOrDefault(uid) is { } item)
         {
-            var plan = Plan(item); var detail = view.Detail(uid, openEras)!;
+            var plan = Plan(item); var detail = view.Detail(uid, openEras, includeBuildOffers: false)!;
             foreach (var part in J.A(detail, "parts").OfType<JsonObject>()) if (plan.Parts.FirstOrDefault(p => p.Uid == J.S(part, "uid")) is { } pp)
             { part["have"] = pp.Have; part["crafting"] = pp.Crafting; part["builds"] = pp.Builds; part["recipeUnknown"] = pp.RecipeUnknown; }
             row["item"] = detail;

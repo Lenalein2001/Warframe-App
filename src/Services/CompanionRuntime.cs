@@ -180,7 +180,7 @@ public sealed partial class CompanionRuntime : IAsyncDisposable
                     return new { key = a.Key, name = a.Name, id = a.Id, source = a.Source, active = a.Key == registry.Active, playing = GameProcess != null && a.Key == playingKey, masteryRank = a.Profile?.MasteryRank ?? saved?.MasteryRank ?? a.Badge, masteryRankMax = a.Profile?.MasteryRank == null && saved?.MasteryRank == null ? a.BadgeMax : null,
                         profile = a.Profile?.Fetched, profileError = a.ProfileError, inventory = saved?.SourceTimestamp, seen = a.Seen, evidence = a.Evidence }; }),
                 masteryRank = profile?.MasteryRank ?? inv?.MasteryRank ?? account?.Badge, masteryRankMax = profile?.MasteryRank == null && inv?.MasteryRank == null ? account?.BadgeMax : null, mastered, total = Catalog.Items.Count, mastery = view.MasteryProgress(), currencies = inv?.Currencies,
-                foundry = view.PendingFoundry(), foundryKnown = view.FoundryKnown, collection = view.Collection(), pinned = view.Pinned(), tasks = new FarmingPlanner(view).Board(true), session = History.Read(registry.Active, Started)["session"], sources,
+                foundry = view.PendingFoundry(includeBuildOffers: false), foundryKnown = view.FoundryKnown, collection = view.Collection(), pinned = view.Pinned(), tasks = new FarmingPlanner(view).Board(true), session = History.Read(registry.Active, Started)["session"], sources,
                 events = events.TakeLast(15), logLines = Array.Empty<string>() });
         }
     }
@@ -201,14 +201,15 @@ public sealed partial class CompanionRuntime : IAsyncDisposable
                 tracked = view.Manual.Tasks.Select(t => t.Uid), pending = view.Pending.Count }),
             "inventory/copies" => view.CopiesToKeep(accountKey),
             "inventory/changes" => view.InventoryChanges(previous),
-            "foundry" => J.Node(new { accountKey, foundryKnown = view.FoundryKnown, pending = view.PendingFoundry(), items = J.A(view.Craftable()).Concat(J.A(view.Crafts())) }),
+            "foundry" => J.Node(new { accountKey, foundryKnown = view.FoundryKnown, synced = view.Inventory?.SourceTimestamp,
+                pending = view.PendingFoundry(Q("actions") != "0"), items = J.A(view.Craftable()).Concat(J.A(view.Crafts())) }),
             "relics" => view.Relics(Q("owned") == "1"), "trade" => view.TradeReview(onlyExtras: true),
             "trade/review" => view.TradeReview(),
             "relics/guide" => J.Node(new { accountKey, relics = view.Relics(Q("owned") == "1", sources: true), coverage = view.Coverage, rotation = World.Rotation() }),
             "find" => view.Find(Q("q"), Q("kind")), "find-task" => farming.Find(Q("q")), "tasks" => farming.Board(),
             "tasks/relics" => view.FarmingRelics(),
             "task" => farming.Detail(Q("uid"), World.OpenEras) ?? throw new InventoryException("Unknown farming task."),
-            "item" => view.Detail(Q("key"), World.OpenEras) ?? throw new InventoryException("Unknown item."),
+            "item" => view.Detail(Q("key"), World.OpenEras, Q("actions") != "0") ?? throw new InventoryException("Unknown item."),
             "search" => Market.Search(Q("q")), "world" => WorldSummary(view), "fissures" => World.Fissures(view, GetSettings()["fissure_watch"]),
             "rivens" => Rivens.Rows(Catalog), "riven" => RivenService.Table(Catalog, Q("weapon"), ParseCount(Q("pos"), 3), ParseCount(Q("neg"), 1)),
             "history" => RewardSelections(accountKey),
@@ -401,7 +402,12 @@ public sealed partial class CompanionRuntime : IAsyncDisposable
                 {
                     if (Active == null || J.S(body, "accountKey") != Active.Key)
                         throw new InventoryException("The selected account changed. Reopen Inventory before saving.");
-                    EditAccount(a => { if (keep == 0) a.Manual.KeepCopies.Remove(keepUid); else a.Manual.KeepCopies[keepUid] = keep; });
+                    EditAccount(a => {
+                        if (J.Get(body, "expected") is { } previous && (previous is not JsonValue number || !number.TryGetValue<int>(out var saved) ||
+                            saved != a.Manual.KeepCopies.GetValueOrDefault(keepUid)))
+                            throw new InventoryException("The personal minimum changed. Reopen the editor to see its current value.");
+                        if (keep == 0) a.Manual.KeepCopies.Remove(keepUid); else a.Manual.KeepCopies[keepUid] = keep;
+                    });
                 }
                 break;
             case "manual/mastered": var masteredUid = Uid(); EditReviewedAccount(a => { if (J.B(J.Get(body, "mastered"))) a.Manual.Mastered[masteredUid] = J.Now; else a.Manual.Mastered.Remove(masteredUid); }); break;

@@ -8,6 +8,45 @@ internal static class PendingInventoryTests
 {
     internal static void Register(Action<string, Action> test)
     {
+        test("Foundry follows confirmed snapshots without recording claims across accounts and restarts", () =>
+        {
+            using var f = new Fixture();
+            JsonNode Queue() => f.Query("foundry", "actions", "0");
+            f.Import(f.At - 60, inFoundry: true, jobs: 2);
+            Check(J.A(Queue(), "pending").Count() == 2 && J.A(Queue(), "pending").All(j => j["build"] == null) &&
+                f.View.Owned("/Gun") == 0, "Expired timers granted ownership or lost an identical job");
+            f.Import(f.At - 40, guns: 2, complete: false);
+            Check(J.A(Queue(), "pending").Count() == 2 && f.View.Owned("/Gun") == 0, "Partial inventory cleared the queue");
+            f.Switch("second");
+            f.Import(f.At - 10, guns: 4, includeFoundry: false);
+            Check(!J.B(Queue()["foundryKnown"]) && !J.A(Queue(), "pending").Any() && f.View.Owned("/Gun") == 4, "Absent queue was reported empty or leaked jobs");
+            f.Switch("first");
+            f.Restart();
+            f.Import(f.At - 20, guns: 1, inFoundry: true);
+            Check(J.A(Queue(), "pending").Count() == 1 && f.View.Owned("/Gun") == 1, "A single collection lost its sibling");
+            f.Import(f.At, guns: 2);
+            f.Import(f.At, guns: 2);
+            f.Import(f.At - 50, inFoundry: true);
+            f.Restart();
+            Check(J.B(Queue()["foundryKnown"]) && !J.A(Queue(), "pending").Any() && f.View.Owned("/Gun") == 2 &&
+                J.N(f.Get("inventory"), "pending") == 0, "Replay changed confirmed ownership or manufactured a pending claim");
+            f.View.Catalog.Crafts.Add(new("/Empty", "Empty recipe", "Gear", null, 0, 1, []));
+            Check(!J.B(J.A(Queue(), "items").Single(r => J.S(r, "uid") == "/Empty")["buildable"]), "Missing recipe requirements reported collected");
+        });
+        test("Personal minimum rejects stale or switched-account edits", () =>
+        {
+            using var f = new Fixture();
+            void Save(int expected, int minimum) => f.Send("inventory/keep", J.Node(new { accountKey = "first", uid = "/Metal", expected, minimum }));
+            Save(0, 2);
+            Reject(() => Save(0, 5), "A stale draft overwrote the newer minimum");
+            f.Switch("second");
+            Reject(() => Save(2, 9), "First account draft saved to second");
+            Check(f.View.Manual.KeepCopies.Count == 0, "Minimum leaked to second account");
+            f.Switch("first");
+            f.Restart();
+            Save(2, 0);
+            Check(f.View.Manual.KeepCopies.Count == 0, "Original account could not clear its saved minimum");
+        });
         test("Trade counts exact reward stacks and protects set needs, keep counts and reviewed counts across syncs", () =>
         {
             using var f = new Fixture();
@@ -342,6 +381,9 @@ internal static class PendingInventoryTests
             fixture.Built(build);
             fixture.Built(build);
             Check(J.B(fixture.Build["pending"]), "The item did not reflect its pending build");
+            var readOnly = fixture.View.Detail("/Gun", includeBuildOffers: false)!;
+            Check(J.B(readOnly["pendingBuild"]) && readOnly["build"] == null && readOnly["anotherBuild"] == null,
+                "Read-only details lost the earlier build record or offered another");
             Check(J.S(J.A(fixture.Get("inventory"), "pendingGroups").Single(), "kind") == "claim", "Repeated foundry collection was misclassified or duplicated");
             Check(fixture.View.Owned("/Gun") == 1 && fixture.View.Inventory!.Foundry.Length == 0, "A repeated claim was counted twice or left the old job visible");
             Check(fixture.View.HeldStack("/Metal") == 4, "Claiming a finished foundry job consumed the ingredients again");
@@ -567,7 +609,7 @@ internal static class PendingInventoryTests
         internal void Built(JsonNode build) => Post("foundry/built", build.DeepClone());
 
         internal void Import(double? time, int reward = 0, int alternate = 0, int material = 0, int guns = 0, bool inFoundry = false,
-            bool complete = true, int jobs = 1, bool unknownCompletion = false, bool includeWeapons = true)
+            bool complete = true, int jobs = 1, bool unknownCompletion = false, bool includeWeapons = true, bool includeFoundry = true)
         {
             var body = (JsonObject)JsonSerializer.SerializeToNode(new
             {
@@ -582,6 +624,7 @@ internal static class PendingInventoryTests
             if (!time.HasValue) body.Remove("LastInventorySync");
             if (!complete) body.Remove("XPInfo");
             if (!includeWeapons) body.Remove("LongGuns");
+            if (!includeFoundry) body.Remove("PendingRecipes");
             Post("inventory/import", body);
         }
 

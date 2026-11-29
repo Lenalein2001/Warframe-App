@@ -570,7 +570,9 @@ details.more summary:hover { color: var(--text); }
 .inv-meta { display: flex; gap: 10px; align-items: baseline; font-size: 12.5px; }
 .inv-kind { color: var(--faint); }
 .inv-count { font: 700 20px/1 var(--display); color: var(--text-2); font-variant-numeric: tabular-nums; }
-.inventory-tabs a[aria-current="page"] { color: var(--gold-2); border-color: var(--gold); }
+.inventory-tabs { width: fit-content; max-width: 100%; gap: 3px; padding: 4px; background: var(--well); border: 1px solid var(--line); border-radius: var(--radius); }
+.inventory-tabs .btn.ghost { background: transparent; color: var(--muted); border-color: transparent; }
+.inventory-tabs .btn[aria-current="page"] { background: var(--panel-2); color: var(--text); border-color: var(--line-2); }
 .inventory-table { overflow-x: auto; }
 .inventory-table table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
 .inventory-table th, .inventory-table td { padding: 8px 12px; text-align: right; border-bottom: 1px solid var(--line); }
@@ -578,6 +580,10 @@ details.more summary:hover { color: var(--text); }
 .inventory-table small { display: block; color: var(--faint); }
 .inventory-table form { display: inline-flex; gap: 6px; }
 .inventory-table input { width: 6em; }
+.reserve-editor summary { margin-left: auto; width: fit-content; cursor: pointer; color: var(--text); }
+.reserve-editor summary span { margin-left: 3px; font-size: .85em; color: var(--muted); }
+.reserve-editor[open] form { margin-top: 6px; }
+.inventory-table thead { background: var(--well); color: var(--muted); }
 :is(.finished-goals, .pending-records) { margin-bottom: 14px; }
 :is(.finished-goals, .pending-records) summary { width: fit-content; cursor: pointer; }
 :is(.finished-goals, .pending-records) ul { max-height: 12em; overflow: auto; padding-left: 24px; }
@@ -661,6 +667,11 @@ details.more summary:hover { color: var(--text); }
 .mastery-categories .tile { display: block; text-align: left; width: 100%; }
 .queue-group + .queue-group { margin-top: 14px; }
 .queue-group h3 { margin: 0 0 5px; color: var(--muted); font-size: 13px; }
+.foundry-queue { background: var(--well); }
+.queue-note, .queue-sync { color: var(--muted); }
+.queue-note { margin: 0 0 14px; }
+.queue-sync { display: block; margin-top: 12px; }
+.queue-group .list-row { padding-inline: 10px; background: var(--panel); border-radius: var(--radius); }
 button.item-link { background: transparent; border: 0; padding: 1px 0; color: var(--text); font: inherit; font-weight: 600; text-align: left; }
 button.item-link:hover { color: var(--gold); text-decoration: underline; }
 #moreRecipes { margin-top: 12px; }
