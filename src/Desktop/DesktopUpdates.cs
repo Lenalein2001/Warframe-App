@@ -77,21 +77,31 @@ internal static class DesktopUpdates
             try
             {
                 using var parent = Process.GetProcessById(pid);
-                if (!string.Equals(parent.MainModule?.FileName, target, StringComparison.OrdinalIgnoreCase) || !parent.WaitForExit(30000)) return 1;
+                if (!parent.WaitForExit(30000)) return 2;
             }
             catch (ArgumentException) { } // The parent can finish before this bundle starts.
             if (FileVersionInfo.GetVersionInfo(target).OriginalFilename != "WarframeCompanion.Desktop.dll" ||
-                !Hash(target).Equals(args[3], StringComparison.OrdinalIgnoreCase)) return 1;
+                !Hash(target).Equals(args[3], StringComparison.OrdinalIgnoreCase)) return 3;
             var copy = Path.Combine(Path.GetDirectoryName(target)!, ".wfc-" + Guid.NewGuid().ToString("N") + ".tmp");
             try
             {
                 File.Copy(source, copy);
-                if (Hash(copy) != Hash(source) || Linked(target) || Hash(target) != args[3]) return 1;
-                File.Replace(copy, target, null);
-                return 0;
+                if (Hash(copy) != Hash(source)) return 4;
+                var wait = Stopwatch.StartNew();
+                while (true)
+                {
+                    if (Linked(target) || !Hash(target).Equals(args[3], StringComparison.OrdinalIgnoreCase)) return 3;
+                    try { File.Replace(copy, target, null); return 0; }
+                    catch (Exception e) when (e is IOException or UnauthorizedAccessException &&
+                        (e.HResult & 0xFFFF) is 5 or 32 or 33 && wait.Elapsed < TimeSpan.FromSeconds(12))
+                    {
+                        // Windows can release the image section after the process handle signals.
+                        Thread.Sleep(200);
+                    }
+                }
             }
             finally { File.Delete(copy); }
         }
-        catch (Exception e) when (UpdateService.ExpectedFailure(e)) { return 1; }
+        catch (Exception e) when (UpdateService.ExpectedFailure(e)) { return 5; }
     }
 }

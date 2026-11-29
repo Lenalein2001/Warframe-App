@@ -60,6 +60,7 @@ with tempfile.TemporaryDirectory(prefix='wfc-single-file-') as temporary:
         process = subprocess.Popen([str(exe), '--headless', '--offline', '--no-game', *(['--portable'] if run == 0 else []), '--port', str(port)],
             env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, creationflags=subprocess.CREATE_NO_WINDOW)
         updater = None
+        lingering_handle = None
         spawn_seconds = time.monotonic() - started
         try:
             while True:
@@ -142,13 +143,18 @@ with tempfile.TemporaryDirectory(prefix='wfc-single-file-') as temporary:
                 with staged.open('ab') as payload:
                     payload.write(b'portable-update-fixture')
                 original = hashlib.sha256(exe.read_bytes()).hexdigest().upper()
+                lingering_handle = exe.open('rb')
                 updater = subprocess.Popen([str(staged), '--finish-portable-update', str(process.pid), str(exe), original],
                     env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, creationflags=subprocess.CREATE_NO_WINDOW)
             quit = subprocess.run([str(exe), 'quit', '--port', str(port)], env=env, capture_output=True, timeout=15, creationflags=subprocess.CREATE_NO_WINDOW)
             assert quit.returncode == 0, 'Command did not select adjacent portable data'
             assert process.wait(timeout=15) == 0
             if updater is not None:
-                assert updater.wait(timeout=40) == 0 and exe.read_bytes() == staged.read_bytes(), 'Portable update handoff failed'
+                # Another companion command or scanner can retain a read handle briefly after exit.
+                time.sleep(.8)
+                lingering_handle.close()
+                result = updater.wait(timeout=40)
+                assert result == 0 and exe.read_bytes() == staged.read_bytes(), f'Portable update handoff failed (exit {result})'
                 refused = subprocess.run([str(staged), '--finish-portable-update', str(process.pid), str(exe), original],
                     env=env, capture_output=True, timeout=15, creationflags=subprocess.CREATE_NO_WINDOW)
                 assert refused.returncode != 0, 'Obsolete portable handoff accepted'
@@ -159,6 +165,8 @@ with tempfile.TemporaryDirectory(prefix='wfc-single-file-') as temporary:
                     phase += f' (services {services:.0f} ms; server build and listener {server:.0f} ms)'
                 print(phase, flush=True)
         finally:
+            if lingering_handle is not None:
+                lingering_handle.close()
             if process.poll() is None:
                 process.kill()
                 process.wait()
