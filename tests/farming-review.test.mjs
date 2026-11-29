@@ -216,15 +216,17 @@ test("relic planner re-ranks actual refinements for a target and distinguishes u
   const data = { status: "ready", parts, runs, foundryKnown: false, skipped: ["<Weapon>"] };
   let rows = "";
   const body = { insertAdjacentHTML: (_, html) => { rows += html; } };
-  const more = {}, select = {};
-  const view = { querySelector: q => q === "tbody" ? body : q === "[data-more]" ? more : select };
+  const more = {}, select = {}, squad = {};
+  const view = { querySelector: q => ({ ".relic-runs": body, "[data-more]": more, "[data-part]": select, "[data-squad]": squad })[q] };
   relicPlan(view, data, false, part.uid);
   assert.match(view.innerHTML, /Unknown|unknown/);
   assert.match(view.innerHTML, /&lt;Weapon&gt;.*excluded/);
   assert.match(view.innerHTML, /&lt;Goal 2&gt;/);
   assert.match(view.innerHTML, /show=sources&amp;part=%2FA%26B/);
   assert.ok(rows.indexOf("Axi X2") < rows.indexOf("Lith A1"));
-  assert.match(rows, /Radiant<\/td><td>1<\/td>\s*<td>10%/);
+  assert.match(rows, /Radiant \/ 1 owned/);
+  assert.match(rows, /<b>10%<\/b>/);
+  assert.match(rows, /href="#fissures\?era=Axi"/);
   assert.doesNotMatch(rows, /Neo N3|31%/);
   assert.equal(more.hidden, true);
   rows = "";
@@ -235,8 +237,20 @@ test("relic planner re-ranks actual refinements for a target and distinguishes u
   assert.equal(location.hash, "#farming?plan=relics&show=sources&part=%2FB");
   rows = "";
   relicPlan(view, { ...data, runs: Array(41).fill(runs[0]) }, false, "");
-  assert.equal(rows.match(/<tr>/g).length, 40); assert.equal(more.hidden, false);
-  more.onclick(); assert.equal(rows.match(/<tr>/g).length, 41); assert.equal(more.hidden, true);
+  assert.equal(rows.match(/<li>/g).length, 40); assert.equal(more.hidden, false);
+  more.onclick(); assert.equal(rows.match(/<li>/g).length, 41); assert.equal(more.hidden, true);
+  rows = "";
+  relicPlan(view, data, false, part.uid, "4");
+  assert.match(rows, /34\.39%/);
+  assert.match(rows, /3\.94%/);
+  assert.match(view.innerHTML, /show=sources&amp;part=%2FA%26B&amp;squad=4/);
+  squad.onchange({ target: { value: "2" } });
+  assert.equal(location.hash, "#farming?plan=relics&part=%2FA%26B&squad=2");
+  for (const [chance, label] of [[null,"Unknown"],[-5,"Unknown"],[101,"Unknown"],[0,"0%"],[100,"100%"],[99.999,"&gt;99.99%"],[0.00001,"&lt;0.01%"]]) {
+    rows = "";
+    relicPlan(view, { ...data, runs: [{ ...runs[0], chance }] }, false, "", "4");
+    assert.ok(rows.includes("<b>" + label + "</b>"));
+  }
 });
 
 test("relic planner drops stale replies during account switches and refreshes after a covering sync", async t => {
@@ -264,9 +278,15 @@ test("relic planner drops stale replies during account switches and refreshes af
   state.sources.inventory = { baseline: 2, pendingSig: "" };
   farming.onState(state); assert.equal(refreshes, 1);
   const mismatch = farming.render(view, params, app);
+  assert.doesNotMatch(view.innerHTML, /Review pending records/);
   reply({ accountKey: "one", status: "goals" }); await mismatch;
   assert.match(view.innerHTML, /Updating selected account/);
   farming.onState(state); assert.equal(refreshes, 2);
+  const duringSync = farming.render(view, params, app);
+  state.sources.inventory.pendingSig = "new reward";
+  reply({ accountKey: "two", status: "ready", parts: [] });
+  await duringSync;
+  assert.match(view.innerHTML, /Updating selected account/);
 });
 
 test("Foundry orders finished jobs first and keeps their original claim slots", async () => {

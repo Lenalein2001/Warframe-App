@@ -46,7 +46,7 @@ The farming board groups goals by their next step. **Foundry goals** shows equip
 
 Choose **Farming > Plan relic runs** to rank the refinements you own by the chance of getting a missing part for your tracked equipment. Select a part to rank relics for that drop alone. **Other sources** lists matching relics you do not own, using Intact odds and showing vaulted status. Select a relic to copy its name and open its details.
 
-The planner uses the selected account's last confirmed sync, counts shared parts once across goals, and credits parts already building. It excludes manual counts and waits while reward picks or builds need confirmation. Percentages describe one opening of your own relic. Unknown drop odds and gaps in equipment or foundry coverage are marked.
+The planner uses the selected account's last confirmed sync, counts shared parts once across goals, and credits parts already building. It excludes manual counts and waits while reward picks or builds need confirmation. **Matching relics** compares the chance of seeing at least one target reward in a single run when one to four players bring the same relic and refinement. **View fissures** shows compatible missions for that era. Unknown drop odds and gaps in equipment or foundry coverage are marked.
 
 In **Farming**, matching goals show whether equipment was offered in Teshin's Cave. **World > Duviri** lists the saved offers and the weekly Circuit reset in your local time. An older or undated roll is labelled separately.
 

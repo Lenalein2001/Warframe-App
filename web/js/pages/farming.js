@@ -85,12 +85,15 @@ export default {
     const route = location.hash;
     refreshFarming = app.refresh;
     const planning = params.get?.("plan") === "relics";
-    planState = planning ? planSignature(app.state) : null;
+    const nextPlan = planning ? planSignature(app.state) : null;
+    const stalePlan = planning && planState !== nextPlan;
+    planState = nextPlan;
     const waiting = '<p class="muted" role="status">Updating selected account...</p>';
-    if (shownAccount !== undefined && shownAccount !== (app.state?.account?.key ?? null)) view.innerHTML = waiting;
+    if (stalePlan || shownAccount !== undefined && shownAccount !== (app.state?.account?.key ?? null)) view.innerHTML = waiting;
     const data = await api(planning ? "tasks/relics" : "tasks");
     if (app.active === false || version !== renderVersion || route !== location.hash) return;
-    if (!data.loading && data.accountKey !== (app.state?.account?.key ?? null)) {
+    if (planning && nextPlan !== planSignature(app.state) ||
+        !data.loading && data.accountKey !== (app.state?.account?.key ?? null)) {
       shown = "";
       if (planning) planState = "";
       view.innerHTML = waiting;
@@ -104,7 +107,7 @@ export default {
     if (planning) {
       if (shownAccount !== data.accountKey) { query = ""; goalFilter = "unfinished"; }
       shownAccount = data.accountKey;
-      relicPlan(view, data, params.get("show") === "sources", params.get("part"));
+      relicPlan(view, data, params.get("show") === "sources", params.get("part"), params.get("squad"));
       return;
     }
     view.innerHTML = `<div class="page"><div class="page-head"><div class="grow"><h1>Farming</h1><p>Goals move between active and reached as your inventory changes.</p></div>

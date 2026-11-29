@@ -1,7 +1,18 @@
 import { esc, fmt } from "./lib.js";
 import { openRelic } from "./drawer.js";
 
-export function relicPlan(view, data, sources, target) {
+function chanceLabel(percent, matching) {
+  if (!Number.isFinite(percent) || percent < 0 || percent > 100) return "Unknown";
+  if (percent === 0 || percent === 100) return percent + "%";
+  const chance = -100 * Math.expm1(matching * Math.log1p(-percent / 100));
+  const rounded = Number(chance.toFixed(2));
+  if (rounded === 0) return "&lt;0.01%";
+  if (rounded === 100) return "&gt;99.99%";
+  return rounded + "%";
+}
+
+export function relicPlan(view, data, sources, target, squad) {
+  const matching = [2, 3, 4].includes(Number(squad)) ? Number(squad) : 1;
   const header = '<div class="page-head"><div><a href="#farming">Farming board</a><h1>Relic run planner</h1></div></div>';
   const empty = {
     goals: 'Add equipment to your <a href="#farming">farming board</a> to plan a run.',
@@ -22,30 +33,40 @@ export function relicPlan(view, data, sources, target) {
   const held = runs.filter(r => r.owned > 0);
   const others = runs.filter(r => r.owned === 0);
   const rows = sources ? others : held;
-  const route = (other, part) => "#farming?plan=relics" + (other ? "&show=sources" : "") + (part ? "&part=" + encodeURIComponent(part) : "");
+  const route = (other, part, size = matching) => "#farming?plan=relics" + (other ? "&show=sources" : "") +
+    (part ? "&part=" + encodeURIComponent(part) : "") + (size > 1 ? "&squad=" + size : "");
   const tab = (other, label) => `<a class="btn ghost" href="${esc(route(other, target))}"${sources === other ? ' aria-current="page"' : ""}>${label}</a>`;
   view.innerHTML = `<div class="page">${header}
-    <p>Ranked by the chance that your own relic drops a target part in one opening. Quantities use your last confirmed inventory.</p>
     ${coverage}${data.foundryKnown ? "" : '<p class="callout">Foundry coverage is unknown. Listed parts may already be building.</p>'}
     <details class="finished-goals"><summary>Missing parts (${fmt(data.parts.length)})</summary>
       <ul>${data.parts.map(p => `<li>${esc(p.name)} - need ${fmt(p.need)} for ${p.goals.map(esc).join(", ")}</li>`).join("")}</ul></details>
     <div class="toolbar"><label>Target <select data-part><option value="">Any missing part</option>${data.parts.map(p =>
       `<option value="${esc(p.uid)}"${target === p.uid ? " selected" : ""}>${esc(p.name)}</option>`).join("")}</select></label>
+    <label>Matching relics <select data-squad>${[1,2,3,4].map(n =>
+      `<option value="${n}"${matching === n ? " selected" : ""}>${n === 1 ? "1 (your relic)" : n + " in squad"}</option>`).join("")}</select></label>
     <nav class="inventory-tabs" aria-label="Relic sources">${tab(false, `In inventory (${fmt(held.length)})`)} ${tab(true, `Other sources (${fmt(others.length)})`)}</nav></div>
     <h2>${sources ? "Other relic sources" : "Relics in inventory"}</h2>
-    ${rows.length ? `<div class="inventory-table"><table><thead><tr><th>Relic</th><th>Refinement</th><th>${sources ? "Source" : "Owned"}</th><th>Chance per opening</th><th>Useful drops</th></tr></thead>
-      <tbody></tbody></table></div><button type="button" class="ghost" data-more>Show more</button>`
+    ${rows.length ? `<p class="muted">${matching === 1 ? "Chance your relic offers a target part in one run." :
+      `Chance at least one target part is offered when ${matching} players each open the same relic at the listed refinement.`}</p>
+      <ul class="relic-runs" aria-label="Ranked relic runs"></ul><button type="button" class="ghost" data-more>Show more</button>`
       : `<p role="status">${sources ? "No other relic sources are listed for these parts." : "No matching relics in your inventory."}</p>`}</div>`;
   view.querySelector("[data-part]").onchange = e => { location.hash = route(sources, e.target.value); };
+  view.querySelector("[data-squad]").onchange = e => { location.hash = route(sources, target, Number(e.target.value)); };
   if (!rows.length) return;
-  const body = view.querySelector("tbody");
+  const body = view.querySelector(".relic-runs");
   const more = view.querySelector("[data-more]");
   let shown = 0;
   function next() {
     const batch = rows.slice(shown, shown + 40);
-    body.insertAdjacentHTML("beforeend", batch.map(r => `<tr><td><button type="button" class="ghost" data-relic="${esc(r.name)}">${esc(r.name)}</button></td>
-      <td>${esc(r.refinement)}</td><td>${sources ? (r.vaulted ? "Vaulted" : "Unvaulted") : fmt(r.owned)}</td>
-      <td>${r.chance == null ? "Unknown" : Number(r.chance.toFixed(2)) + "%"}</td><td>${r.parts.map(p => esc(p.name)).join(", ")}</td></tr>`).join(""));
+    body.insertAdjacentHTML("beforeend", batch.map(r => {
+      const tier = r.name.split(" ")[0];
+      const fissures = ["Lith", "Meso", "Neo", "Axi", "Requiem"].includes(tier)
+        ? `<a href="#fissures?era=${tier}" aria-label="View fissures for ${esc(r.name)}">View fissures</a>` : "";
+      return `<li><div><button type="button" class="relic-name" data-relic="${esc(r.name)}">${esc(r.name)}</button>
+        <small>${esc(r.refinement)} / ${sources ? (r.vaulted ? "Vaulted" : "Unvaulted") : fmt(r.owned) + " owned"}</small></div>
+        <div class="run-targets">${r.parts.map(p => esc(p.name)).join(", ")}${fissures}</div>
+        <div class="run-chance"><b>${chanceLabel(r.chance, matching)}</b><small>per run</small></div></li>`;
+    }).join(""));
     shown += batch.length;
     more.hidden = shown === rows.length;
   }

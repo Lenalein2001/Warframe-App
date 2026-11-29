@@ -85,6 +85,13 @@ window.fetch = async (path, options = {}) => {
     if (!known) Object.assign(data.sources.inventory, { source: null, imported: null, baseline: 0 });
     data.accounts = ["Alpha", "Beta"].map(k => ({ key: k, name: k, active: key === k, masteryRank: k === accountWithoutMastery ? null : 3 }));
   } else if (route === "farming/hud") data = structuredClone(hudChoices.get(key));
+  else if (route === "tasks/relics") {
+    const part = { uid: "/Grip", name: "Paris Prime Grip", need: 1, goals: ["Paris Prime"] };
+    data = { accountKey: key, status: "ready", parts: [part], foundryKnown: true, runs: [
+      { name: "Lith T1", refinement: "Radiant", chance: 10, owned: 2, parts: [part] },
+      { name: "Meso B2", refinement: "Intact", chance: 2, owned: 1, parts: [part] }
+    ] };
+  }
   else if (route === "fissures/rotation") data = rotationFixture();
   else if (route === "syndicate") data = { accountKey: key, name: "Faction for " + key };
   else if (route === "task") data = { accountKey: key, name: "Orokin Cell", uid: "/Cell", kind: "resource", state: "missing",
@@ -575,7 +582,24 @@ async function run() {
     window.dispatchEvent(new Event("wfp:changed"));
     await until(() => ready(page) && (page === "home" ? $("#hero .facts") : !$("#status [data-v=todo]").disabled), "Confirmed progress did not return");
   }
+  location.hash = "#farming?plan=relics";
+  await until(() => $(".run-chance b")?.textContent === "10%", "Solo run estimates missing");
+  const squad = $("[data-squad]");
+  squad.value = "4"; squad.dispatchEvent(new Event("change"));
+  await until(() => $(".run-chance b")?.textContent === "34.39%", "Matching relic estimates did not update");
+  check($(".relic-runs li a").getAttribute("href") === "#fissures?era=Lith", "Planner linked an incompatible era");
+  check($("#view").scrollWidth <= $("#view").clientWidth + 1, "Relic run list overflowed");
+  const list = $(".relic-runs");
+  list.style.maxWidth = "340px";
+  check(list.querySelector(".run-targets").getBoundingClientRect().top >= list.querySelector(".run-chance").getBoundingClientRect().bottom &&
+    list.scrollWidth <= list.clientWidth + 1, "Narrow run list cropped the chance or target");
+  list.style.maxWidth = "";
   await visit("relics");
+  const searchRelics = $("[data-search]");
+  searchRelics.value = "pArIs"; searchRelics.dispatchEvent(new Event("input"));
+  check($(".relic-entry details")?.open && $(".relic-entry mark")?.textContent === "Paris Prime Grip", "Matching rewards stayed hidden");
+  searchRelics.value = ""; searchRelics.dispatchEvent(new Event("input"));
+  check(!$(".relic-entry details").open && !$(".relic-entry mark"), "Clearing search kept old highlights");
   const first = $(".relic-entry");
   check(first.innerText.includes("12.5% per reward roll") && first.innerText.includes("Void / Hepit"), "Drop percentage lost its mission source");
   first.querySelector("[data-sources]").click();
@@ -670,6 +694,10 @@ async function run() {
   check(panel.bottom === 95 && (wide || panel.height <= 75), "Waiting panel lost its bottom anchor or reserved empty rows");
   check(base(riven) === base(farming) && base(riven) !== "rgba(0, 0, 0, 0)", "HUD palettes differ or are transparent");
   await pause(200);
+  if (new URLSearchParams(location.search).get("preview") === "relic-planner") {
+    location.hash = "#farming?plan=relics&squad=4";
+    await until(() => $(".run-chance b")?.textContent === "34.39%", "Planner preview missing");
+  }
   check(issues.length === 0, issues.join("; "));
 }
 try {

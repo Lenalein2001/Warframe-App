@@ -89,6 +89,7 @@ def main():
     parser.add_argument("--browser", type=Path, default=Path(os.environ.get("ProgramFiles(x86)", "")) /
                         "Microsoft/Edge/Application/msedge.exe")
     parser.add_argument("--screenshots", type=Path, help="Optional output directory for offscreen fixture screenshots")
+    parser.add_argument("--preview", choices=["overlays", "relic-planner"], default="overlays")
     args = parser.parse_args()
     with tempfile.TemporaryDirectory(prefix="wfc-navigation-") as tmp:
         work = Path(tmp)
@@ -131,7 +132,7 @@ def main():
                     if args.screenshots:
                         args.screenshots.mkdir(exist_ok=True, parents=True)
                         cmd.append("--screenshot=" + str(args.screenshots.resolve() / f"navigation-{width}.png"))
-                    cmd.append(f"http://127.0.0.1:{server.server_port}/")
+                    cmd.append(f"http://127.0.0.1:{server.server_port}/?preview={args.preview}")
                     output = subprocess.run(cmd, capture_output=True, timeout=60, creationflags=subprocess.CREATE_NO_WINDOW,
                                             check=True).stdout.decode("utf8")
                     result = Result()

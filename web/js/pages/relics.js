@@ -81,13 +81,15 @@ export default {
       el("[data-list]").innerHTML = rows.slice(0, limit).map(r => {
         const matches = byEra.get(r.era) || [];
         const counts = Object.entries(r.counts).filter(([,n])=>n).map(([k,n])=>fmt(n)+" "+k).join(", ");
+        const rewardHits = new Set(q ? r.rewards.filter(x => x.name.toLowerCase().includes(q)) : []);
         return `<article class="card relic-entry"><div class="relic-title">${r.image ? art(r.image, "sm") : ""}<div class="grow"><button type="button" class="relic-name" data-relic="${esc(r.name)}">${esc(r.name)}</button>
           ${known ? `<div class="muted">${esc(counts || "None held")}</div>` : ""}</div>${era(r.era)}</div>
           <dl><dt>Farm this relic</dt><dd>${farmLocation(r, data.coverage)}</dd>
           <dt>Open this relic</dt><dd data-opening="${esc(r.era)}">${opening(r.era, matches, rotation?.available)}</dd></dl>
           <div class="relic-meta">${r.vaulted ? '<span class="pill vaulted">Vaulted</span>' : ""}${known && r.needsCount ? `<span class="pill">${fmt(r.needsCount)} needed ${r.needsCount === 1 ? "drop" : "drops"}</span>` : ""}
           ${r.ev.Radiant != null || r.ev.Intact != null ? `<span title="Expected platinum from priced rewards">${plat(r.ev.Radiant)} radiant / ${plat(r.ev.Intact)} intact</span>` : ""}</div>
-          <details><summary>Rewards (${r.rewards.length})</summary><ul>${r.rewards.map(x=>`<li>${esc(x.name)} - ${esc(x.rarity || "Unknown rarity")}${known && x.held != null ? `, ${fmt(x.held)} held` : ""}</li>`).join("")}</ul></details></article>`;
+          <details${rewardHits.size ? " open" : ""}><summary>Rewards (${r.rewards.length})${rewardHits.size ? ` / ${rewardHits.size} matching` : ""}</summary>
+          <ul>${r.rewards.map(x=>`<li>${rewardHits.has(x) ? `<mark>${esc(x.name)}</mark>` : esc(x.name)} - ${esc(x.rarity || "Unknown rarity")}${known && x.held != null ? `, ${fmt(x.held)} held` : ""}</li>`).join("")}</ul></details></article>`;
       }).join("") || `<div class="empty">${st.open && !rotation?.available ? "The active fissure filter needs a schedule." : known && owned && !data.relics.length ? "No relics held. Turn off Only mine to browse farming locations." : "No relics match these filters."}</div>`;
       el("[data-more]").hidden = rows.length <= limit;
     };
