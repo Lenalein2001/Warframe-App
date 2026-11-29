@@ -23,14 +23,14 @@ older = f'{major}.{minor}.{patch - 1}' if patch else '0.0.0'
 sums = dict(line.split('  ')[::-1] for line in (archive.parent / 'SHA256SUMS-linux.txt').read_text().splitlines())
 digest = sums[archive.name]
 assert hashlib.sha256(archive.read_bytes()).hexdigest() == digest
-http = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+local_http = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 
 
 def json_request(url, body=None, headers=None, method=None):
     content = None if body is None else json.dumps(body).encode()
     req = urllib.request.Request(url, data=content, method=method,
                                  headers={'Content-Type': 'application/json', **(headers or {})})
-    with http.open(req, timeout=15) as response:
+    with local_http.open(req, timeout=15) as response:
         return json.load(response)
 
 
@@ -73,7 +73,7 @@ with tempfile.TemporaryDirectory(prefix='companion-restart-') as tmp:
     chrome_port = free_port()
     driver_url = f'http://127.0.0.1:{chrome_port}'
     with (root / 'desktop.log').open('w') as log, subprocess.Popen(
-            ['chromedriver', f'--port={chrome_port}'], stdout=subprocess.DEVNULL) as driver:
+            ['chromedriver', f'--port={chrome_port}']) as driver:
         proc = subprocess.Popen([str(app / 'WarframeCompanion.Desktop'), '--no-game', '--data-dir', str(profile),
                                  '--port', str(port)], start_new_session=True, stdout=log, stderr=log,
                                 env={**os.environ, 'WFC_FIXTURE_ARCHIVE': str(archive), 'WFC_FIXTURE_VERSION': version,
@@ -126,4 +126,8 @@ with tempfile.TemporaryDirectory(prefix='companion-restart-') as tmp:
                 os.killpg(proc.pid, signal.SIGTERM)
             except ProcessLookupError:
                 pass
-            proc.wait(timeout=10)
+            try:
+                proc.wait(timeout=10)
+            except subprocess.TimeoutExpired:
+                os.killpg(proc.pid, signal.SIGKILL)
+                proc.wait()
