@@ -183,14 +183,21 @@ public sealed partial class GameView(Catalog catalog, InventorySnapshot? invento
     public JsonObject RelicRow(GameRelic relic, Dictionary<string, long>? needed = null)
     {
         needed ??= NeededParts(); var counts = relic.Uids.ToDictionary(p => p.Key, p => Count(p.Value)); var total = counts.Values.Sum();
-        var ev = new Dictionary<string, double> { ["Intact"] = 0, ["Radiant"] = 0 };
         var rewards = relic.Rewards.Values.OrderBy(r => r.Rarity switch { "Common" => 0, "Uncommon" => 1, "Rare" => 2, _ => 3 }).Select(r => {
             var part = Catalog.Parts.GetValueOrDefault(r.Uid); var slug = Market.Slug(r.Uid, r.Slug ?? part?.Slug, r.Name); var price = Market.Price(slug, total > 0)?.Sell;
-            foreach (var refine in ev.Keys.ToArray()) if (r.Chance.GetValueOrDefault(refine) is { } chance && price.HasValue) ev[refine] += chance / 100 * price.Value;
-            return new { name = r.Name, uid = r.Uid, rarity = r.Rarity, chance = r.Chance, price, ducats = Market.Item(slug)?.Ducats, image = Market.Item(slug)?.Image, have = Count(r.Uid), needed = needed.GetValueOrDefault(r.Uid) }; }).ToArray();
+            return new { name = r.Name, uid = r.Uid, rarity = r.Rarity, chance = r.Chance, price, ducats = Market.Item(slug)?.Ducats, image = Market.Item(slug)?.Image, have = Count(r.Uid), held = Inventory?.Complete == true ? HeldStack(r.Uid) : (long?)null, needed = needed.GetValueOrDefault(r.Uid) }; }).ToArray();
         var relicSlug = Market.Slug(null, relic.Slug, relic.Name + " Relic");
+        double? Value(string refinement)
+        {
+            double? value = null;
+            foreach (var reward in rewards)
+                if (reward.price is { } price && reward.chance.GetValueOrDefault(refinement) is { } chance)
+                    value = (value ?? 0) + chance / 100 * price;
+            return value.HasValue ? Math.Round(value.Value, 1) : null;
+        }
         return (JsonObject)J.Node(new { name = relic.Name, era = relic.Era, vaulted = relic.Vaulted, counts, image = Services.Catalog.ImageUrl(relic.Image), total, uids = relic.Uids,
-            rewards, needsCount = rewards.Count(r => r.needed > r.have), slug = relicSlug, ev = ev.ToDictionary(p => p.Key, p => Math.Round(p.Value, 1, MidpointRounding.ToEven)), price = Market.Price(relicSlug, total > 0)?.Sell });
+            rewards, needsCount = Inventory?.Complete == true ? rewards.Count(r => r.needed > r.have) : (int?)null, slug = relicSlug,
+            ev = new Dictionary<string, double?> { ["Intact"] = Value("Intact"), ["Radiant"] = Value("Radiant") }, price = Market.Price(relicSlug, total > 0)?.Sell });
     }
     public JsonArray Relics(bool ownedOnly, bool sources = false)
     {
@@ -200,8 +207,14 @@ public sealed partial class GameView(Catalog catalog, InventorySnapshot? invento
                 var row = RelicRow(r, needed);
                 if (sources)
                 {
-                    var drop = Catalog.Drops.RelicSources(r.Name).FirstOrDefault();
-                    row["source"] = J.Node(drop);
+                    if (Inventory?.Complete != true)
+                    {
+                        row["total"] = null;
+                        row["counts"] = J.Node(r.Uids.ToDictionary(p => p.Key, p => RecordedStack(p.Value)));
+                    }
+                    var drops = Catalog.Drops.RelicSources(r.Name).ToArray();
+                    row["source"] = J.Node(drops.FirstOrDefault());
+                    row["sourceCount"] = drops.Length;
                 }
                 return row;
             }));

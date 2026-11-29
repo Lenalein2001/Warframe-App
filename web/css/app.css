@@ -306,6 +306,17 @@ input[type=number] { width: 90px; }
 .relic-entry summary { width: fit-content; cursor: pointer; }
 .relic-entry ul { padding-left: 20px; }
 .relic-guide + button { margin-top: 12px; }
+.relic-page .card, .fissure-page #list { background: var(--well); }
+.relic-entry dl { padding-block: 10px; border-block: 1px solid var(--line); }
+.relic-entry dt { color: var(--text-2); }
+.relic-entry dd { margin-bottom: 8px; }
+.relic-entry dd:last-child { margin-bottom: 0; }
+.relic-entry dd small, .fissure-page .num small { display: block; color: var(--muted); font-size: 12px; }
+.relic-page .relic-name, .fissure-page .relic-name { color: var(--text); }
+.relic-entry .route-link, .fissure-page .mine a { color: var(--text-2); text-decoration: underline; text-underline-offset: 3px; }
+.relic-entry .route-link { display: block; width: fit-content; margin-top: 3px; }
+button.route-link { background: transparent; border: 0; padding: 0; font: inherit; cursor: pointer; }
+.relic-page .toolbar, .fissure-page .toolbar { row-gap: 8px; }
 .fis { display: grid; grid-template-columns: 112px minmax(0, 1.2fr) minmax(0, 1fr) 96px minmax(0, 1.3fr) 40px; gap: 12px; align-items: center; padding: 10px 14px; border-bottom: 1px solid var(--line); }
 .fis:last-child { border-bottom: none; }
 @media (max-width: 1040px) {

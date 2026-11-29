@@ -35,7 +35,7 @@ public sealed partial class GameView
         bool Open(string era) => openEras.Contains(era);
         JsonArray References(IEnumerable<PartRelic> relics) => J.Array(relics.Select(r => {
             var rel = Catalog.Relics.GetValueOrDefault(r.Relic); var owned = rel?.Uids.Values.Sum(Count) ?? 0;
-            return new { relic = r.Relic, rarity = r.Rarity, chance = r.Chance, vaulted = r.Vaulted, owned, open = Open(rel?.Era ?? "") && (!r.Vaulted || owned > 0) };
+            return new { relic = r.Relic, rarity = r.Rarity, chance = r.Chance, vaulted = r.Vaulted, owned, open = Open(rel?.Era ?? "") };
         }).OrderBy(r => !r.open).ThenBy(r => r.vaulted).ThenByDescending(r => r.owned).ThenByDescending(r => r.chance ?? 0));
         JsonObject WithCommon(JsonObject row)
         {
@@ -91,14 +91,15 @@ public sealed partial class GameView
                 vaulted = part.Vaulted, have = Count(canon), craftingCountKnown = IngredientCount(canon).HasValue, exactHeld = RecordedStack(canon), savedCount = HandCount(canon).HasValue, alternateHeld = part.Alt is { } alternate ? RecordedStack(alternate) : 0, needed = NeededParts().GetValueOrDefault(canon), relics = References(part.Relics), drops = Catalog.Drops.ForName(part.Name, true), recipe = PartRecipe(canon), recipesAvailable = Catalog.RecipesAvailable,
                 dropCoverage = Coverage, usedIn = part.Items.Where(Catalog.Items.ContainsKey).Select(uid => Catalog.Items[uid]).Select(i => new { uid = i.Uid, name = i.Name, image = Services.Catalog.ImageUrl(i.Image), status = Status(i).Status }) }));
         }
-        var name = Catalog.RelicUids.TryGetValue(key, out var inventoryRelic) ? inventoryRelic.Name : key.EndsWith(" Relic", StringComparison.Ordinal) ? key[..^6] : key;
-        if (!Catalog.Relics.TryGetValue(name, out var relic))
+        var relic = Catalog.FindRelic(key);
+        if (relic == null)
         {
             if (!Catalog.Inventory.ContainsKey(key)) return null;
             var entry = InventoryEntry(key);
             return WithCommon((JsonObject)J.Node(new { kind = "drop", key, uid = key, name = entry.Name, image = entry.Image, drops = Catalog.Drops.ForName(entry.Name), dropCoverage = Coverage }));
         }
-        var result = RelicRow(relic); result["kind"] = "relic"; result["key"] = name; result["open"] = Open(relic.Era) && (!relic.Vaulted || J.N(result, "total") > 0);
+        var name = relic.Name;
+        var result = RelicRow(relic); result["kind"] = "relic"; result["key"] = name; result["open"] = Open(relic.Era);
         var refinements = relic.Uids.ToDictionary(entry => entry.Key, entry => RecordedStack(entry.Value));
         result["counts"] = J.Node(refinements);
         if (refinements.Count == 0 || refinements.Values.Any(count => !count.HasValue)) result["total"] = null;

@@ -8,6 +8,34 @@ internal static class PendingInventoryTests
 {
     internal static void Register(Action<string, Action> test)
     {
+        test("Relic routes keep catalog sources available and reconcile confirmed counts across switches", () =>
+        {
+            using var f = new Fixture();
+            void AddRelic()
+            {
+                var relic = new GameRelic("Lith T1");
+                relic.Uids["Intact"] = "/Reward";
+                f.View.Catalog.Relics[relic.Name] = relic;
+                f.View.Catalog.RelicUids["/Reward"] = (relic.Name, "Intact");
+            }
+            JsonNode Guide() => f.Query("relics/guide", "owned", "1");
+            JsonNode Row() => J.A(Guide(), "relics").Single();
+            AddRelic();
+            f.Import(f.At - 60, reward: 2);
+            f.Send("manual/count", J.Node(new { accountKey = "first", uid = "/Reward", count = 7 }));
+            f.Pick(f.Screen(f.At - 45), "/Reward");
+            f.Import(f.At - 30, reward: 4, complete: false);
+            Check(J.N(Row(), "total") == 2 && J.N(f.Get("item", "/Reward"), "total") == 2, "An override, pending pick or partial read changed confirmed relics");
+            f.Switch("second"); f.Import(f.At - 25, reward: 5, complete: false);
+            Check(!J.B(Guide()["inventoryKnown"]) && Row()["total"] == null && Row()["needsCount"] == null &&
+                !J.B(f.Get("fissures")["inventoryKnown"]), "Incomplete inventory supplied an owned count or hid the catalog");
+            f.Import(f.At - 10);
+            Check(J.B(Guide()["inventoryKnown"]) && !J.A(Guide(), "relics").Any(), "A confirmed empty inventory acquired another account's relics");
+            f.Switch("first"); f.Restart(); AddRelic();
+            Check(J.N(Row(), "total") == 2, "Restart lost the confirmed relic balance");
+            f.Import(f.At, reward: 3); f.Import(f.At, reward: 3);
+            Check(J.N(Row(), "total") == 3 && J.N(f.Get("item", "Lith T1 Relic"), "total") == 3, "Covering inventory failed to count a reward exactly once");
+        });
         test("Mastery uses recorded affinity across restarts, partial reads and account switches", () =>
         {
             using var f = new Fixture();

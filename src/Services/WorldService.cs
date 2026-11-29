@@ -69,13 +69,14 @@ public sealed class WorldService(CachedJson cache, string platform)
     internal static JsonNode Fissures(GameView view, JsonNode? watch, JsonNode? feed, string? error, double now)
     {
         var missions = ActiveMissions(feed, now);
-        var picks = missions.Length == 0 ? new JsonObject() : view.RelicPicks();
+        var known = view.Inventory?.Complete == true;
+        var picks = !known || missions.Length == 0 ? new JsonObject() : view.RelicPicks();
         var groups = J.O(picks).Where(p => p.Key is "Lith" or "Meso" or "Neo" or "Axi").Select(p => p.Value).OfType<JsonNode>().ToArray();
         var best = groups.Select(g => J.Get(g, "best")).OfType<JsonNode>().OrderByDescending(b => J.N(b, "needs")).ThenByDescending(b => J.D(J.Get(b, "ev")) ?? 0).FirstOrDefault();
         var all = J.Node(new { owned = groups.Sum(g => J.N(g, "owned")), kinds = groups.Sum(g => J.N(g, "kinds")), best });
         var rows = missions.Select(f => new { f.Id, f.Tier, f.Mission, f.Node, f.Enemy, f.Activation, f.Expiry, f.Storm, f.Hard,
             f.TierNum, f.Watch, f.Eras, relics = f.Tier == "Omnia" ? all : J.Get(picks, f.Tier) });
-        return J.Node(new { accountKey = view.Owner, inventoryKnown = view.Inventory != null, available = feed?["fissures"] is JsonArray, fissures = rows, error, watch = watch ?? new JsonArray() });
+        return J.Node(new { accountKey = view.Owner, inventoryKnown = known, available = feed?["fissures"] is JsonArray, fissures = rows, error, watch = watch ?? new JsonArray() });
     }
     public HashSet<string> OpenEras => ActiveMissions(raw, J.Now).SelectMany(f => f.Eras).ToHashSet();
     public static string RewardText(JsonNode? reward)

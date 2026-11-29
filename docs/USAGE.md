@@ -50,9 +50,9 @@ In **Farming**, matching goals show whether equipment was offered in Teshin's Ca
 
 ## Relic sources and active fissures
 
-**Relics** shows a listed drop source beside an active mission that can open each relic. Select the relic name to copy it and see every matching node, mission mode and expiry, followed by its acquisition sources, rotations and chances. Expand **Rewards** on a card to see what is inside.
+**Relics** shows where to farm each relic, its listed drop chance, and where to open it now. Use the drop sources link for alternate locations or the fissure link for every compatible active mission. Selecting the relic name copies it for Warframe search. You can browse the catalog before your first inventory sync.
 
-**Fissures** starts with all modes, including Steel Path and Railjack Void Storms. **Browse compatible relics** opens the catalog for that fissure even if you own none. Use **Only mine** to narrow the list to your inventory.
+**Fissures** lets you search by node, planet, or mission. **I have a relic** shows missions that match your last confirmed inventory. Select the compatible count to see those relics, or use **Browse compatible relics** when none are held. Omnia fissures accept Lith, Meso, Neo, and Axi relics.
 
 ## Screen recognition
 

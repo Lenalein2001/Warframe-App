@@ -20,11 +20,11 @@ public sealed partial class CompanionRuntime
     }
     private void NotificationTick()
     {
-        var config = GetSettings(); var view = View();
+        var config = GetSettings();
         if (J.B(config["notify_fissures"]))
         {
             var watch = J.A(config, "fissure_watch").Select(J.S).OfType<string>().ToHashSet();
-            foreach (var fissure in J.A(World.Fissures(view, config["fissure_watch"]), "fissures"))
+            foreach (var fissure in J.A(World.Rotation(), "fissures"))
                 if (watch.Contains(J.S(fissure, "watch") ?? "") && J.S(fissure, "id") is { } id)
                     Notify("fissure:" + J.S(config, "platform") + ":" + id, J.S(fissure, "tier") + " " + J.S(fissure, "mission") + " fissure", J.S(fissure, "node") + " · " + J.S(fissure, "enemy"));
         }

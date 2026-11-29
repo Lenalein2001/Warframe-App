@@ -68,6 +68,8 @@ public sealed class Catalog
     public Dictionary<string, string> Aliases { get; } = [];
     public Dictionary<string, GameRelic> Relics { get; } = [];
     public Dictionary<string, (string Name, string Refinement)> RelicUids { get; } = [];
+    public GameRelic? FindRelic(string key) => Relics.GetValueOrDefault(RelicUids.TryGetValue(key, out var entry)
+        ? entry.Name : key.EndsWith(" Relic", StringComparison.Ordinal) ? key[..^6] : key);
     public Dictionary<string, string> Names { get; } = [];
     public Dictionary<string, string> Art { get; } = [];
     public Dictionary<string, LookupItem> Lookup { get; } = [];

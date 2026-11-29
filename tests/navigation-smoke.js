@@ -8,12 +8,21 @@ const hudChoices = new Map(["Alpha", "Beta"].map(key => [key, {
   accountKey: key, revision: 1, mode: "all", keys: [],
   goals: ["Forma", "Orokin Cell", "Argon Crystal", "Plastids", "Tellurium"].map(name => ({ key: key + "/" + name, name: key + " " + name }))
 }]));
-let rejectAppearance = false;
+let rejectNextSetting = false;
 let ownedCells = 4;
 let cellsOwner;
 let unavailableQueue, emptyQueue;
 let uncoveredGoals;
 let accountWithoutMastery;
+let accountWithoutRelics;
+const fissureEnds = Date.now() / 1000 + 1800;
+function rotationFixture() {
+  return { available: true, fissures: [
+    { id: "hepit", tier: "Lith", node: "Hepit (Void)", mission: "Capture", enemy: "Orokin", expiry: fissureEnds, eras: ["Lith"], watch: "Lith|Capture|normal" },
+    { id: "lua", tier: "Omnia", node: "Circulus (Lua)", mission: "Survival", enemy: "Orokin", hard: true, expiry: fissureEnds + 300, eras: ["Lith","Meso","Neo","Axi"], watch: "Omnia|Survival|steel" },
+    { id: "kuva", tier: "Requiem", node: "Taveuni (Kuva Fortress)", mission: "Survival", enemy: "Grineer", expiry: fissureEnds + 600, eras: ["Requiem"], watch: "Requiem|Survival|normal" }
+  ] };
+}
 window.addEventListener("error", e => { if (e.message) issues.push(e.message); });
 window.addEventListener("unhandledrejection", e => issues.push(String(e.reason)));
 
@@ -43,8 +52,8 @@ window.fetch = async (path, options = {}) => {
   if (options.method === "POST") {
     if (route === "settings") {
       const patch = JSON.parse(options.body);
-      if (!Object.keys(patch).every(k => ["ui_theme", "ui_layout", "reward_overlay_style", "farming_overlay_enabled", "farming_overlay_anchor", "farming_overlay_display"].includes(k))) throw Error("Unexpected setting");
-      if (rejectAppearance) { rejectAppearance = false; return Response.json({ error: "Fixture refused change" }, { status: 400 }); }
+      if (!Object.keys(patch).every(k => ["ui_theme", "ui_layout", "reward_overlay_style", "farming_overlay_enabled", "farming_overlay_anchor", "farming_overlay_display", "fissure_watch", "notify_fissures"].includes(k))) throw Error("Unexpected setting");
+      if (rejectNextSetting) { rejectNextSetting = false; return Response.json({ error: "Fixture refused change" }, { status: 400 }); }
       Object.assign(fixtures.settings, patch);
       return Response.json({ ok: true });
     }
@@ -74,7 +83,7 @@ window.fetch = async (path, options = {}) => {
     if (!known) Object.assign(data.sources.inventory, { source: null, imported: null, baseline: 0 });
     data.accounts = ["Alpha", "Beta"].map(k => ({ key: k, name: k, active: key === k, masteryRank: k === accountWithoutMastery ? null : 3 }));
   } else if (route === "farming/hud") data = structuredClone(hudChoices.get(key));
-  else if (route === "fissures/rotation") data = { fissures: [], expired: true };
+  else if (route === "fissures/rotation") data = rotationFixture();
   else if (route === "task") data = { accountKey: key, name: "Orokin Cell", uid: "/Cell", kind: "resource", state: "missing",
     target: 4, onBoard: true, held: { count: 0, known: false }, drops: [] };
   else if (route === "item") {
@@ -87,12 +96,29 @@ window.fetch = async (path, options = {}) => {
         exactHeld: i === 1 ? 1 : 0, have: i === 1 ? 2 : 0, need: 1, price: 3, ducats: 15, relics: [] })) };
     if (id === "fixture-part") data = { accountKey: key, key: id, uid: id, kind: "part", name: "Braton Prime Barrel",
       exactHeld: null, have: 0, needed: 1, craftingCountKnown: false, recipesAvailable: true, usedIn: [], relics: [] };
-    if (id === "fixture-relic") data = { accountKey: key, key: id, kind: "relic", name: "Lith T1", era: "Lith",
+    if (id === "fixture-relic" || id === "Lith T1") data = { accountKey: key, key: id, kind: "relic", name: "Lith T1", era: "Lith",
       uids: { Intact: "a", Exceptional: "b", Flawless: "c", Radiant: "d" }, counts: { Intact: 2, Exceptional: 0, Flawless: null, Radiant: null },
-      total: null, rewards: [], ev: {} };
+      total: null, rewards: [], ev: {}, drops: [{item:"Lith T1 Relic",location:"Void / Hepit",mode:"Capture",rotation:"A",chance:12.5}] };
   } else if (route === "find") data = [];
   else if (!data) throw Error("Unexpected read " + route);
   if ("accountKey" in data) data.accountKey = key;
+  if (route === "relics/guide") {
+    const known = key !== accountWithoutRelics;
+    data.inventoryKnown = known;
+    data.rotation = rotationFixture();
+    data.coverage = { available: 2, total: 11 };
+    const rows = ["Lith T1","Meso B2","Requiem I"].map((name,i) => ({ name, era: name.split(" ")[0],
+      ev: i ? {} : { Radiant: 9, Intact: 5 }, counts: known && i < 2 ? { Intact: i + 2 } : {},
+      needsCount: known && !i ? 1 : null, vaulted: i === 2, sourceCount: i === 2 ? 0 : 2,
+      source: i === 2 ? null : { location: i ? "Jupiter / Io" : "Void / Hepit", mode: i ? "Defense" : "Capture", rotation: "A", chance: 12.5 },
+      rewards: [{ name: "Paris Prime Grip", rarity: "Rare", held: known ? 1 : null }] }));
+    data.relics = known && path.includes("owned=1") ? rows.slice(0,2) : rows;
+  }
+  if (route === "fissures") {
+    Object.assign(data, rotationFixture(), { inventoryKnown: key !== accountWithoutRelics, accountKey: key, watch: fixtures.settings.fissure_watch || [] });
+    for (const f of data.fissures) if (data.inventoryKnown && f.tier !== "Requiem")
+      f.relics = { owned: 2, best: { name: "Lith T1" } };
+  }
   if (route === "inventory") {
     data.source = "fixture";
     data.items = [{ name: key + " resource", uid: "/Fixture", kind: "Resource", count: 4 }];
@@ -258,9 +284,9 @@ async function run() {
     await until(() => radio.checked && !radio.matches(":disabled") && root.dataset[axis] === value, axis + " choice failed");
   }
   await settingsSection("appearance");
-  rejectAppearance = true;
+  rejectNextSetting = true;
   $('#view input[value="lotus"]').click();
-  await until(() => !rejectAppearance && $('#view input[value="orbiter"]').checked, "Refused theme did not roll back");
+  await until(() => !rejectNextSetting && $('#view input[value="orbiter"]').checked, "Refused theme did not roll back");
   check(root.dataset.theme === "orbiter", "Applied a refused theme");
   for (const theme of ["orbiter", "lotus", "orokin"]) {
     for (const layout of ["sidebar", "deck"]) {
@@ -511,7 +537,47 @@ async function run() {
     window.dispatchEvent(new Event("wfp:changed"));
     await until(() => ready(page) && (page === "home" ? $("#hero .facts") : !$("#status [data-v=todo]").disabled), "Confirmed progress did not return");
   }
-  if (innerWidth >= 1000) await visit("home");
+  await visit("relics");
+  const first = $(".relic-entry");
+  check(first.innerText.includes("12.5% per reward roll") && first.innerText.includes("Void / Hepit"), "Drop percentage lost its mission source");
+  first.querySelector("[data-sources]").click();
+  await until(() => document.activeElement?.matches("[data-acquisition]"), "All drop sources did not focus the acquisition section");
+  $("#drawer [data-close]").click();
+  first.querySelector("a[href^='#fissures']").click();
+  await until(() => ready("fissures"), "Relic did not open compatible fissures");
+  check($("#list").textContent.includes("Circulus") && !$("#list").textContent.includes("Taveuni"), "Lith link mixed in incompatible missions or dropped Omnia");
+  const bells = [...document.querySelectorAll("#list [data-watch]")];
+  bells[0].click();
+  await until(() => bells[0].getAttribute("aria-pressed") === "true", "Fissure alert was not saved");
+  rejectNextSetting = true; bells[1].click();
+  await until(() => !bells[1].disabled, "Failed watch left alerts disabled");
+  check(bells[0].getAttribute("aria-pressed") === "true" && bells[1].getAttribute("aria-pressed") === "false", "A refused watch discarded an earlier saved alert");
+  const notify = $("#notify"), wasChecked = notify.checked;
+  rejectNextSetting = true; notify.click();
+  await until(() => !notify.disabled, "Failed notification save left the box disabled");
+  check(notify.checked === wasChecked, "Failed notification save left the checkbox in the wrong state");
+  const search = $(".fissure-page [data-search]");
+  search.value = "lua"; search.dispatchEvent(new Event("input"));
+  check($("#list").querySelectorAll(".fis").length === 1 && $("#list .mine a").href.includes("fit=Omnia"), "Planet search lost the Omnia link");
+  $("#list .mine a").click();
+  await until(() => ready("relics") && $("[data-era]").value === "Omnia", "Fissure did not open compatible held relics");
+  check($("[data-owned]").checked && $(".relic-guide").textContent.includes("Meso B2") && !$(".relic-guide").textContent.includes("Requiem"), "Wrong owned relics in Omnia catalog");
+  for (const [page, endpoint] of [["relics","relics/guide"], ["fissures","fissures"]]) {
+    await visit(page);
+    holdNext(endpoint); window.dispatchEvent(new Event("wfp:changed")); await requested;
+    const old = release;
+    accountWithoutRelics = owner === "Alpha" ? "Beta" : "Alpha";
+    $("#acctBtn").click(); $("#acctMenu [data-acct=" + accountWithoutRelics + "]").click();
+    const unknown = () => page === "relics" ? $("[data-owned]")?.disabled && $(".relic-guide").textContent.includes("Requiem I")
+      : $("[data-held]")?.disabled && $("#list").textContent.includes("Inventory unknown");
+    await until(() => ready(page) && unknown(), "Incomplete sync hid farming locations or retained ownership");
+    old(); await pause(20);
+    check(unknown() && !$("#view").textContent.includes("compatible held") && !$("#view").textContent.includes("2 Intact"), "Old account ownership leaked into " + page);
+    accountWithoutRelics = null;
+    window.dispatchEvent(new Event("wfp:changed"));
+    await until(() => ready(page) && (page === "relics" ? !$("[data-owned]").disabled : !$("[data-held]").disabled), "A covering sync failed to restore ownership");
+  }
+  await visit(innerWidth >= 1000 ? "relics" : "fissures");
   await pause(200);
   check(issues.length === 0, issues.join("; "));
 }

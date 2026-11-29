@@ -2,7 +2,7 @@ import { countdown, epoch, esc } from "./lib.js";
 
 export const missionKind = f => f.storm ? (f.hard ? "Steel Path Void Storm" : "Void Storm") : f.hard ? "Steel Path" : "Normal";
 export const activeMissions = (rotation, era, now = Date.now() / 1000) => (rotation?.fissures || []).filter(f =>
-  epoch(f.expiry) > now && (!era || f.eras?.includes(era)));
+  epoch(f.expiry) > now && (!era || (era === "Omnia" ? f.tier === era : f.eras?.includes(era))));
 
 export function openingLocations(rotation, era) {
   const missions = activeMissions(rotation, era);

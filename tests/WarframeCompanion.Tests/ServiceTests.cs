@@ -43,6 +43,10 @@ public static class ServiceTests
             Equal("A", J.S(source, "rotation")); Equal("Capture", J.S(source, "mode"));
             Equal(true, JsonNode.DeepEquals(source, J.A(view.Detail("Lith T1"), "drops").Single()));
             Equal(13.3, J.D(source["chance"])); Equal(1L, J.N(view.Coverage, "available"));
+            Equal(1L, J.N(card, "sourceCount"));
+            Equal(true, card["ev"]?["Radiant"] == null);
+            var reward = J.A(card, "rewards").Single();
+            Equal(1L, J.N(reward, "held")); Equal(2L, J.N(reward, "have"));
         }));
         test("Board relic planner ranks held refinements and spends shared stock only once", () => WithView((view, manual) =>
         {

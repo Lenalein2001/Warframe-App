@@ -102,7 +102,8 @@ export async function open(key, push = true, opts = {}) {
     void update();
   }
   // Keyboard users land in the drawer, on its close button.
-  d.querySelector("[data-close]").focus();
+  const target = opts.focusTarget === "sources" && d.querySelector("[data-acquisition]");
+  (target || d.querySelector("[data-close]")).focus();
 }
 
 $("#scrim").onclick = close;
@@ -391,7 +392,7 @@ function acquisition(name, drops, coverage, extra = "") {
   const note = coverage?.available < coverage?.total
     ? `Some drop tables are unavailable (${coverage.available}/${coverage.total} loaded).`
     : "Drop tables do not include every purchase, quest or time-limited source.";
-  return `<div class="dsec"><h2>Where to get it</h2>
+  return `<div class="dsec"><h2 data-acquisition tabindex="-1">Where to get it</h2>
     ${coverage?.available < coverage?.total ? `<p class="muted">${fmt(coverage.available)} of ${fmt(coverage.total)} drop tables loaded.</p>` : ""}
     ${extra}${rows.length ? `<div class="list">${dropRows(rows.slice(0, 8))}</div>
       ${rows.length > 8 ? `<details class="more"><summary>Show ${rows.length - 8} more sources</summary><div class="list">${dropRows(rows.slice(8))}</div></details>` : ""}`
@@ -460,8 +461,8 @@ function relic(x) {
   const counts = Object.keys(x.uids).map(ref => `<div><span>${esc(ref)}</span><b>${x.counts[ref] == null ? "Unknown" : fmt(x.counts[ref])}</b></div>`).join("");
   const pct = (v) => (v == null ? "?" : `${Math.round(v * 10) / 10}%`);
   const rows = x.rewards.map((r) => `<div class="list-row click" data-open="${esc(r.uid)}">${art(r.image, "sm")}
-      <div class="main"><div class="t">${esc(r.name)}${r.needed > r.have ? ` <span class="pill lotus">needed</span>` : ""}</div>
-        <div class="s">${esc(r.rarity || "")} · ${pct(r.chance.Intact)} intact, ${pct(r.chance.Radiant)} radiant${r.have ? ` · you have ${r.have}` : ""}</div></div>
+      <div class="main"><div class="t">${esc(r.name)}${x.needsCount && r.needed > r.have ? ` <span class="pill lotus">needed</span>` : ""}</div>
+        <div class="s">${esc(r.rarity || "")} / ${pct(r.chance.Intact)} intact, ${pct(r.chance.Radiant)} radiant${r.held != null ? ` / ${fmt(r.held)} held` : ""}</div></div>
       <div style="text-align:right">${plat(r.price)}<div>${duc(r.ducats)}</div></div></div>`).join("");
   return `<div class="dhead">${x.image ? art(x.image, "xl") : ""}<div class="grow"><h2>${esc(x.name)} Relic</h2>
       <button type="button" class="ghost" data-copy-relic="${esc(x.name)}" title="Copy the name for Warframe search">Copy name</button>

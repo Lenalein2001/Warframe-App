@@ -191,9 +191,11 @@ public sealed partial class CompanionRuntime : IAsyncDisposable
         if (path == "state") return Summary(); if (path == "settings") return GetSettings();
         if (path == "farming/hud") { lock (sync) return FarmingHudChoices(); }
         if (path == "fissures/rotation") return World.Rotation();
+        string Q(string key) => query.GetValueOrDefault(key) ?? "";
         var view = View(path == "inventory/changes", out var previous, out var accountKey,
-            syncedCountsOnly: path is "primes/overview" or "overview/details" or "mastery/overview");
-        var farming = new FarmingPlanner(view); string Q(string key) => query.GetValueOrDefault(key) ?? "";
+            syncedCountsOnly: path is "primes/overview" or "overview/details" or "mastery/overview" or "relics/guide" or "relics" or "fissures"
+                || path == "item" && Catalog.FindRelic(Q("key")) != null);
+        var farming = new FarmingPlanner(view);
         return path switch
         {
             "mastery" => view.Mastery(), "primes" => view.Primes(), "inventory" => view.InventoryRows(),
@@ -210,7 +212,8 @@ public sealed partial class CompanionRuntime : IAsyncDisposable
                 pending = view.PendingFoundry(Q("actions") != "0"), items = J.A(view.Craftable()).Concat(J.A(view.Crafts())) }),
             "relics" => view.Relics(Q("owned") == "1"), "trade" => view.TradeReview(onlyExtras: true),
             "trade/review" => view.TradeReview(),
-            "relics/guide" => J.Node(new { accountKey, relics = view.Relics(Q("owned") == "1", sources: true), coverage = view.Coverage, rotation = World.Rotation() }),
+            "relics/guide" => J.Node(new { accountKey, inventoryKnown = view.Inventory?.Complete == true,
+                relics = view.Relics(Q("owned") == "1" && view.Inventory?.Complete == true, sources: true), coverage = view.Coverage, rotation = World.Rotation() }),
             "find" => view.Find(Q("q"), Q("kind")), "find-task" => farming.Find(Q("q")), "tasks" => farming.Board(),
             "tasks/relics" => view.FarmingRelics(),
             "task" => farming.Detail(Q("uid"), World.OpenEras) ?? throw new InventoryException("Unknown farming task."),
