@@ -41,7 +41,7 @@ with tempfile.TemporaryDirectory(prefix='wfc-linux-') as temporary:
                                env={**os.environ, 'WFC_STARTUP_DIAGNOSTICS': '1'})
         try:
             wait_for(lambda: request('state').get('desktop'), 'GTK desktop startup')
-            wait_for(lambda: 'Warframe App' in subprocess.check_output(['xwininfo', '-root', '-tree'], text=True), 'mapped GTK window')
+            wait_for(lambda: 'Warframe Companion' in subprocess.check_output(['xwininfo', '-root', '-tree'], text=True), 'mapped GTK window')
             request('settings', {'screenshot_tool': 'scrot', 'overlay_backend': 'x11'})
             request('notifications/test', {})
             # Move the visible notification into history, then inspect the daemon's payload.
@@ -57,6 +57,7 @@ with tempfile.TemporaryDirectory(prefix='wfc-linux-') as temporary:
         except Exception:
             print(log.read_text())
             print((root / 'notifications.log').read_text())
+            print(subprocess.run(['xwininfo', '-root', '-tree'], capture_output=True, text=True).stdout)
             raise
         finally:
             for process in (app, daemon):
