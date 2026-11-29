@@ -1,0 +1,9 @@
+<Project>
+  <!-- Imported only when publishing the disposable older desktop for the Linux upgrade test. -->
+  <PropertyGroup Condition="'$(MSBuildProjectName)' == 'Desktop'">
+    <StartupObject>WarframeCompanion.Desktop.LinuxUpdateFixture</StartupObject>
+  </PropertyGroup>
+  <ItemGroup Condition="'$(MSBuildProjectName)' == 'Desktop'">
+    <Compile Include="$(MSBuildThisFileDirectory)LinuxUpdateFixture.cs" />
+  </ItemGroup>
+</Project>

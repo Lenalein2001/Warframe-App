@@ -43,6 +43,8 @@ jobs:
           sudo apt-get install --reinstall -y ./artifacts/linux-release/WarframeCompanion-linux-x64.deb
           sudo apt-get remove -y warframe-companion
           test "$(cat "$HOME/.local/share/WarframeCompanion/package-test-sentinel")" = preserve-me
+      - name: Click Update and restart and verify the reopened Linux desktop
+        run: dbus-run-session -- xvfb-run -a python3 tests/linux-update/restart.py artifacts/linux-release/WarframeCompanion-linux-x64-portable.tar.gz
       - uses: actions/upload-artifact@v4
         with:
           name: WarframeCompanion-linux-x64

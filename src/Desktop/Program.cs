@@ -7,7 +7,9 @@ namespace WarframeCompanion.Desktop;
 internal static class Program
 {
     [STAThread]
-    private static int Main(string[] args)
+    private static int Main(string[] args) => Run(args);
+
+    internal static int Run(string[] args, Action<WarframeCompanion.Services.CompanionRuntime>? startServices = null)
     {
         if (args.FirstOrDefault() == "--finish-portable-update") return DesktopUpdates.FinishPortable(args);
         var timing = new StartupTiming();
@@ -81,7 +83,8 @@ internal static class Program
                 window.RegisterWindowCreatedHandler((_, _) =>
                 {
                     timing.Mark("native-window-created");
-                    server.Runtime.Start(!options.ContainsKey("--no-game"));
+                    if (startServices == null) server.Runtime.Start(!options.ContainsKey("--no-game"));
+                    else startServices(server.Runtime);
                     timing.Mark("background-started");
                     // Registration must not gate creation or painting of the window.
                     // NativeHotkeys serializes registration with disposal on early exit.
