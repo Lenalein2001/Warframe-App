@@ -128,7 +128,7 @@ export default {
     lastAccount = app.state?.account?.key;
     refreshInventory = app.refresh;
     const data = await api(tab === "items" ? "inventory" : "inventory/" + tab);
-    if (version !== renderVersion || location.hash !== route) return;
+    if (app.active === false || version !== renderVersion || location.hash !== route) return;
     if (data.accountKey !== (app.state?.account?.key ?? null)) {
       // Polling retries after the sidebar and the inventory agree on the account.
       lastState = "";
@@ -208,7 +208,11 @@ export default {
       for (const chip of view.querySelectorAll("#kinds .chip")) chip.classList.toggle("on", chip.dataset.kind === "");
       draw();
     };
-    $("#q").oninput = debounce((e) => { st.q = e.target.value; st.limit = 240; draw(); }, 120);
+    const queryInput = $("#q");
+    queryInput.oninput = debounce(() => {
+      if (!queryInput.isConnected || app.active === false) return;
+      st.q = queryInput.value; st.limit = 240; draw();
+    }, 120);
     $("#trade").onchange = (e) => { st.tradable = e.target.checked; draw(); };
     $("#tracked").onchange = (e) => { st.tracked = e.target.checked; st.limit = 240; draw(); };
     for (const key of ["weapons", "mastered"]) $("#" + key).onchange = (e) => { st[key] = e.target.checked; st.limit = 240; draw(); };

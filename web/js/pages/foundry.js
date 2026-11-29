@@ -34,7 +34,7 @@ export default {
     shownInventory = inventoryState(app.state);
     refreshFoundry = app.refresh;
     const d = await api("foundry");
-    if (version !== renderVersion || route !== location.hash) return;
+    if (app.active === false || version !== renderVersion || route !== location.hash) return;
     if (!d.loading && (d.accountKey !== account || account !== (app.state?.account?.key ?? null))) {
       shownInventory = "";
       view.innerHTML = waiting;

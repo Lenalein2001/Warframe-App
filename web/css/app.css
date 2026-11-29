@@ -83,7 +83,7 @@ kbd { font: 600 11px/1 var(--body); color: var(--faint); border: 1px solid var(-
 }
 #nav a:hover { background: var(--panel); color: var(--text); }
 #nav a.on { background: var(--panel-2); color: var(--gold-2); }
-#nav a.on::before { content: ""; position: absolute; left: -12px; top: 8px; bottom: 8px; width: 3px; border-radius: 0 3px 3px 0; background: var(--gold); }
+#nav a.on::before { content: ""; position: absolute; left: 0; top: 8px; bottom: 8px; width: 3px; border-radius: 0 3px 3px 0; background: var(--gold); }
 #nav a .ic { color: var(--muted); }
 #nav a.on .ic { color: var(--gold); }
 #nav .sep { height: 1px; background: var(--line); margin: 8px 6px; }
@@ -669,3 +669,12 @@ button.item-link:hover { color: var(--gold); text-decoration: underline; }
 .trade-summary { margin: 0 0 20px; }
 [data-price-query] { width: min(100%,420px); margin-bottom: 12px; }
 [data-riven] select { max-width: 100%; }
+
+@media (max-width: 960px) {
+  :root { --rail: 184px; }
+  .rail { padding-inline: 8px; }
+  #view { padding: 20px 18px 40px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .page, .palette, .drawer, .drawer-scrim, .modal, .skeleton { animation: none; }
+}

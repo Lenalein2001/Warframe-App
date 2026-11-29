@@ -1,0 +1,127 @@
+"""Exercise the application shell in isolated, offscreen Edge using offline API fixtures."""
+import argparse
+from html.parser import HTMLParser
+import json
+import os
+from pathlib import Path
+import socket
+import subprocess
+import tempfile
+import threading
+import time
+import urllib.request
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+ROOT = Path(__file__).resolve().parents[1]
+ROUTES = ("state settings hotkeys history overview/details mastery/overview primes/overview relics/guide "
+          "fissures world standing foundry trade/review rivens riven/result tasks inventory inventory/changes").split()
+
+
+class Result(HTMLParser):
+    def __init__(self):
+        super().__init__()
+        self.attrs = {}
+
+    def handle_starttag(self, tag, attrs):
+        if tag == "body":
+            self.attrs = dict(attrs)
+
+
+def sample(executable, temporary):
+    data = temporary / "data"
+    with socket.socket() as reservation:
+        reservation.bind(("127.0.0.1", 0))
+        port = reservation.getsockname()[1]
+    env = {**os.environ, "DOTNET_BUNDLE_EXTRACT_BASE_DIR": str(temporary / "native")}
+    args = [str(executable), "--headless", "--offline", "--no-game", "--data-dir", str(data), "--port", str(port)]
+    http = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+    process = subprocess.Popen(args, env=env, creationflags=subprocess.CREATE_NO_WINDOW,
+                               stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    try:
+        auth_file = data / f"api-{port}.auth"
+        deadline = time.monotonic() + 60
+        def get(path):
+            credential = auth_file.read_text().removeprefix("Authorization: ").strip()
+            req = urllib.request.Request(f"http://127.0.0.1:{port}/{path}", headers={"Authorization": credential})
+            with http.open(req, timeout=5) as response:
+                return response.headers.get_content_type(), response.read()
+
+        while True:
+            try:
+                state = json.loads(get("api/state")[1])
+                break
+            except OSError:
+                if process.poll() is not None or time.monotonic() > deadline:
+                    raise RuntimeError("Isolated engine did not start")
+                time.sleep(.05)
+        assert state["accounts"] == []
+        fixtures = {route: json.loads(get("api/" + route)[1]) for route in ROUTES}
+        web = ROOT / "web"
+        resources = {"/": get("")}
+        for asset in web.rglob("*"):
+            if asset.is_file() and asset.suffix in {".js", ".css", ".woff2", ".ttf", ".png"}:
+                path = asset.relative_to(web).as_posix()
+                resources["/" + path] = get(path)
+        return fixtures, resources
+    finally:
+        process.terminate()
+        process.wait(timeout=15)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("executable", type=Path)
+    parser.add_argument("--browser", type=Path, default=Path(os.environ.get("ProgramFiles(x86)", "")) /
+                        "Microsoft/Edge/Application/msedge.exe")
+    parser.add_argument("--screenshots", type=Path, help="Optional output directory for offscreen fixture screenshots")
+    args = parser.parse_args()
+    with tempfile.TemporaryDirectory(prefix="wfc-navigation-") as tmp:
+        work = Path(tmp)
+        fixtures, resources = sample(args.executable.resolve(), work)
+        index = resources["/"][1].replace(b'src="js/main.js"', b'src="/test-shell.js"')
+        resources.update({"/": ("text/html", index),
+                          "/test-shell.js": ("text/javascript", (ROOT / "tests/navigation-smoke.js").read_bytes()),
+                          "/fixture.json": ("application/json", json.dumps(fixtures).encode())})
+
+        class Handler(BaseHTTPRequestHandler):
+            def log_message(self, *args):
+                pass
+
+            def do_GET(self):
+                path = self.path.split("?")[0]
+                if path not in resources:
+                    self.send_error(404)
+                    return
+                mime, content = resources[path]
+                self.send_response(200)
+                self.send_header("Content-Type", mime + "; charset=utf-8")
+                self.send_header("Content-Length", str(len(content)))
+                self.end_headers()
+                self.wfile.write(content)
+        with ThreadingHTTPServer(("127.0.0.1", 0), Handler) as server:
+            thread = threading.Thread(target=server.serve_forever, daemon=True)
+            thread.start()
+            try:
+                for width, height in [(1280, 900), (840, 630)]:
+                    cmd = [str(args.browser), "--headless=new", "--disable-gpu", "--no-first-run", "--disable-sync",
+                           "--disable-extensions", "--disable-background-networking", "--no-proxy-server",
+                           "--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1",
+                           "--user-data-dir=" + str(work / "edge"), f"--window-size={width},{height}",
+                           "--virtual-time-budget=15000", "--dump-dom"]
+                    if args.screenshots:
+                        args.screenshots.mkdir(exist_ok=True, parents=True)
+                        cmd.append("--screenshot=" + str(args.screenshots.resolve() / f"navigation-{width}.png"))
+                    cmd.append(f"http://127.0.0.1:{server.server_port}/")
+                    output = subprocess.run(cmd, capture_output=True, timeout=60, creationflags=subprocess.CREATE_NO_WINDOW,
+                                            check=True).stdout.decode("utf8")
+                    result = Result()
+                    result.feed(output)
+                    assert result.attrs.get("data-result") == "passed", result.attrs
+                    print(f"{width}x{height}: {result.attrs['data-checks']} navigation checks passed")
+            finally:
+                server.shutdown()
+                thread.join()
+
+
+if __name__ == "__main__":
+    main()

@@ -10,7 +10,7 @@ export function accountReport(id, title, paint, signature, revision = JSON.strin
     },
     async render(view, params, app) {
       const generation = ++version, route = location.hash, owner = app.state.account?.key ?? null;
-      const current = () => generation === version && location.hash === route && owner === (app.state?.account?.key ?? null);
+      const current = () => app.active !== false && generation === version && location.hash === route && owner === (app.state?.account?.key ?? null);
       latest = signature(app.state);
       update = app.refresh;
       const waiting = `<div class="page"><h1>${title}</h1><p role="status">Loading selected account...</p></div>`;

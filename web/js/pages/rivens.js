@@ -35,7 +35,7 @@ export default {
   async render(view, params, app) {
     const run = ++version, hash = location.hash, owner = app.state.account?.key ?? null;
     lastOwner = owner; refresh = app.refresh;
-    const current = () => run === version && hash === location.hash && owner === (app.state?.account?.key ?? null);
+    const current = () => app.active !== false && run === version && hash === location.hash && owner === (app.state?.account?.key ?? null);
     const tab = params.get("view") === "scan" ? "scan" : "ranges";
     view.innerHTML = `<div class="page"><div class="page-head"><h1>Rivens</h1></div>${sectionNav("rivens", "view", tabs, tab, "Riven views")}
       <section class="card" data-riven>Loading...</section></div>`;

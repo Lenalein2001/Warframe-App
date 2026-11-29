@@ -113,7 +113,7 @@ export default {
   async render(view, params, app) {
     const render = ++version, route = location.hash;
     const result = await api("settings");
-    if (render !== version || location.hash !== route) return;
+    if (app.active === false || render !== version || location.hash !== route) return;
     s = result;
     pendingClear = null;
     const selected = groups.some(([v]) => v === params.get("section")) ? params.get("section") : "accounts";

@@ -228,7 +228,7 @@ export default {
     const S = app.state;
     homeApp = app;
     const version = ++requestVersion, route = location.hash, owner = S.account?.key ?? null;
-    const current = () => version === requestVersion && route === location.hash && owner === (app.state?.account?.key ?? null);
+    const current = () => app.active !== false && version === requestVersion && route === location.hash && owner === (app.state?.account?.key ?? null);
     if (!loaded || owner !== displayedAccount) view.innerHTML = '<p role="status">Loading account overview...</p>';
     loaded = false; displayedAccount = owner; currentRoute = route; baseline = S.sources?.inventory?.baseline;
     const details = await api("overview/details").catch(() => null);

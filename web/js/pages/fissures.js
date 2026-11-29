@@ -29,7 +29,7 @@ export default {
   onState(s) { if (refresh && last !== signature(s)) refresh(); },
   async render(view, params, app) {
     const seq = ++version, route = location.hash, account = app.state?.account?.key ?? null;
-    const live = () => seq === version && location.hash === route && (app.state?.account?.key ?? null) === account;
+    const live = () => app.active !== false && seq === version && location.hash === route && (app.state?.account?.key ?? null) === account;
     if (last !== signature(app.state)) view.innerHTML = '<p role="status">Loading selected inventory...</p>';
     last = signature(app.state); refresh = app.refresh;
     const [data, settings] = await Promise.all([api("fissures"), api("settings")]);

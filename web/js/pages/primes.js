@@ -20,7 +20,7 @@ export default {
     }
     owner = key; last = signature(app.state); refresh = app.refresh;
     const data = await api("primes/overview");
-    if (request !== version || location.hash !== route) return;
+    if (app.active === false || request !== version || location.hash !== route) return;
     if (data.accountKey !== (app.state?.account?.key ?? null) || key !== data.accountKey) {
       last = ""; view.innerHTML = '<p role="status">Updating selected account...</p>'; return;
     }
@@ -79,7 +79,7 @@ export default {
       button.disabled = true;
       const uid = button.dataset.track;
       const saved = await act("manual/task", { accountKey: data.accountKey, uid, onBoard: true }, "Added to farming");
-      if (request !== version || route !== location.hash || key !== (app.state?.account?.key ?? null)) return;
+      if (app.active === false || request !== version || route !== location.hash || key !== (app.state?.account?.key ?? null)) return;
       if (saved) { tracked.add(uid); draw(); window.dispatchEvent(new CustomEvent("wfp:changed")); }
       else button.disabled = false;
     };

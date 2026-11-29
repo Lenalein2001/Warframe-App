@@ -6,6 +6,7 @@ import { copyRelicName } from "./clipboard.js";
 import { activeMissions, openingLocations } from "./relic-locations.js";
 
 let stack = [];
+let opener;
 let requestVersion = 0;
 let missionTimer;
 
@@ -23,14 +24,16 @@ export function openRelic(name) {
 /** Something was changed from the drawer: pages listening re-render. */
 const changed = () => window.dispatchEvent(new CustomEvent("wfp:changed"));
 
-export function close() {
+export function close({ preserveItem = false, focus = true } = {}) {
   clearInterval(missionTimer);
   requestVersion++;
   $("#drawer").hidden = true;
   $("#scrim").hidden = true;
   stack = [];
   // Back to the page, so its keyboard shortcuts work again.
-  $("#view").focus();
+  if (focus) (opener?.isConnected && !opener.closest("[hidden]") ? opener : $("#view")).focus();
+  opener = null;
+  if (preserveItem) return;
   const [route, query] = location.hash.split("?");
   const params = new URLSearchParams(query);
   if (params.has("item")) {
@@ -43,6 +46,7 @@ export function close() {
 export async function open(key, push = true, opts = {}) {
   clearInterval(missionTimer);
   const version = ++requestVersion;
+  if (!isOpen()) opener = document.activeElement?.closest("button, a, input, select");
   if (push) stack.push(key);
   const d = $("#drawer");
   d.hidden = false;

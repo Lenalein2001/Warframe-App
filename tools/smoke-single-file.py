@@ -15,6 +15,24 @@ executable = Path(sys.argv[1]).resolve()
 report = Path(sys.argv[2]).resolve()
 http = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 results = []
+
+
+def startup_stage_ms(stages, name):
+    suffix = " " + name
+    for stage in stages:
+        if stage.endswith(suffix):
+            return float(stage.split("ms", 1)[0])
+    return None
+
+
+def startup_total_ms(stages, name):
+    prefix = name + "="
+    for stage in stages:
+        if stage.startswith(prefix):
+            return float(stage[len(prefix):])
+    return None
+
+
 with tempfile.TemporaryDirectory(prefix='wfc-single-file-') as temporary:
     root = Path(temporary)
     application = root / 'portable'
@@ -101,16 +119,28 @@ with tempfile.TemporaryDirectory(prefix='wfc-single-file-') as temporary:
                 for name in ['Photino.Native.dll', 'WebView2Loader.dll']:
                     library = ctypes.WinDLL(str(next(p for p in native if p.name == name)))
                     ctypes.windll.kernel32.FreeLibrary(ctypes.c_void_p(library._handle))
+            stages = (data / 'startup-timing.log').read_text().splitlines()
             results.append({'run': run, 'empty_extraction_cache': run != 1,
                 'headless_ready_seconds': round(elapsed, 3), 'process_creation_seconds': round(spawn_seconds, 3),
                 'extracted_bytes': sum(p.stat().st_size for p in extraction.rglob('*') if p.is_file()),
-                'stages': (data / 'startup-timing.log').read_text().splitlines()})
+                'stages': stages})
+            managed = startup_total_ms(stages, 'process-to-managed-entry-ms')
+            ready = startup_stage_ms(stages, 'local-server-ready')
+            services_start = startup_stage_ms(stages, 'runtime-services-start')
+            services_ready = startup_stage_ms(stages, 'runtime-services-ready')
+            services = services_ready - services_start if services_start is not None and services_ready is not None else None
+            server = ready - services_ready if ready is not None and services_ready is not None else None
             report.parent.mkdir(parents=True, exist_ok=True)
             report.write_text(json.dumps(results, indent=2))
             quit = subprocess.run([str(exe), 'quit', '--port', str(port)], env=env, capture_output=True, timeout=15, creationflags=subprocess.CREATE_NO_WINDOW)
             assert quit.returncode == 0, 'Command did not select adjacent portable data'
             assert process.wait(timeout=15) == 0
             print(f'Run {run}: {elapsed:.3f}s; empty extraction cache={run != 1}', flush=True)
+            if managed is not None and ready is not None:
+                phase = f'  Startup phases: process creation {spawn_seconds * 1000:.0f} ms; process-to-managed {managed:.0f} ms; managed-to-server-ready {ready:.0f} ms'
+                if services is not None and server is not None:
+                    phase += f' (services {services:.0f} ms; server build and listener {server:.0f} ms)'
+                print(phase, flush=True)
         finally:
             if process.poll() is None:
                 process.kill()

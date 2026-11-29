@@ -98,7 +98,7 @@ export default {
     const waiting = '<p class="muted" role="status">Updating selected account...</p>';
     if (shownAccount !== undefined && shownAccount !== (app.state?.account?.key ?? null)) view.innerHTML = waiting;
     const data = await api(planning ? "tasks/relics" : "tasks");
-    if (version !== renderVersion || route !== location.hash) return;
+    if (app.active === false || version !== renderVersion || route !== location.hash) return;
     if (!data.loading && data.accountKey !== (app.state?.account?.key ?? null)) {
       shown = "";
       if (planning) planState = "";

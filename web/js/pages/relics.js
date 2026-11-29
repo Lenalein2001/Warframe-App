@@ -19,7 +19,7 @@ export default {
     if (!linkedEra) fitFilters = null;
     else if (fitFilters?.fit !== linkedEra) fitFilters = { ...defaults, fit: linkedEra };
     const st = fitFilters || catalogFilters;
-    const live = () => seq === version && route === location.hash && account === (app.state?.account?.key ?? null);
+    const live = () => app.active !== false && seq === version && route === location.hash && account === (app.state?.account?.key ?? null);
     const next = signature(app.state);
     if (last !== next) view.innerHTML = '<p class="muted" role="status">Loading selected inventory...</p>';
     last = next; refresh = app.refresh;

@@ -46,7 +46,7 @@ export default {
     }
     const route = location.hash;
     const response = await api("mastery/overview");
-    if (version !== renderVersion || route !== location.hash) return;
+    if (app.active === false || version !== renderVersion || route !== location.hash) return;
     if (!response.loading && (account !== response.accountKey || account !== (app.state.account?.key ?? null))) {
       shownInventory = "";
       view.innerHTML = waiting;

@@ -48,7 +48,10 @@ export function close(restore = true) {
 
 function choose(r) {
   close(false);
-  if (r.kind === "page") location.hash = "#" + r.key;
+  if (r.kind === "page") {
+    if (drawer.isOpen()) drawer.close();
+    location.hash = "#" + r.key;
+  }
   else drawer.open(r.key);
 }
 
