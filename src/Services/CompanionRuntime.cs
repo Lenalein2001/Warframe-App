@@ -228,7 +228,7 @@ public sealed partial class CompanionRuntime : IAsyncDisposable
         world["duviri"] = view.CaveRoll is { } offers ? WorldService.Duviri(view, offers, view.SpiralStart) : null;
         if (world["nightwave"] is JsonObject nightwave) nightwave["mine"] = J.A(new StandingService(view).Summary(view.Profile?.MasteryRank ?? view.Inventory?.MasteryRank, World.NightwaveTag), "syndicates").FirstOrDefault(s => J.S(s, "kind") == "nightwave")?.DeepClone(); return world;
     }
-    private void SaveRegistry(RegistryState next) { store.Write("registry", next); registry = next; }
+    private void SaveRegistry(RegistryState next) { store.Write("registry", next); registry = next; RefreshFarmingHud(); }
     private void EditAccount(Action<AccountState> edit)
     {
         lock (sync)
@@ -267,6 +267,7 @@ public sealed partial class CompanionRuntime : IAsyncDisposable
                         store.Write("settings", updated); oldMarket = Market; Market = nextMarket; World = new(cache, platform); Rivens.SetPlatform(platform);
                     }
                     if (oldMarket == null) store.Write("settings", updated); settings = updated;
+                    if (J.Get(body, "farming_overlay_enabled") != null) RefreshFarmingHud();
                     if (!J.B(settings["memory_scan_enabled"]))
                     {
                         pendingMemory = null;
@@ -333,6 +334,7 @@ public sealed partial class CompanionRuntime : IAsyncDisposable
                         !value.TryGetValue<long>(out var baseline) || baseline <= 0)
                         throw new InventoryException("Inventory changed. Review the current snapshot again.");
                     snapshots.ClearCurrent(active.Id ?? active.Key, baseline);
+                    RefreshFarmingHud();
                 }
                 break;
             case "riven/grade": return RivenService.GradeBody(Catalog, body);
@@ -347,7 +349,7 @@ public sealed partial class CompanionRuntime : IAsyncDisposable
             case "rewards/scan": return await ScanRewards(false, cancellation);
             case "rewards/pick":
             case "foundry/built":
-                lock (sync) return RecordInventoryAction(path, body);
+                lock (sync) { var action = RecordInventoryAction(path, body); RefreshFarmingHud(); return action; }
             case "riven/scan": return await ScanRiven(cancellation);
             case "ocr/install":
                 if (Offline) throw new InventoryException("Go online to download OCR files.");
@@ -423,7 +425,9 @@ public sealed partial class CompanionRuntime : IAsyncDisposable
         var payload = body["InventoryJson"] ?? body;
         if (payload is JsonValue val && val.TryGetValue<string>(out var raw)) payload = JsonNode.Parse(raw)!;
         var complete = new[] { "MiscItems", "Suits", "Recipes", "XPInfo" }.All(k => payload[k] is JsonArray);
-        var result = snapshots.Commit(snapshot with { Complete = complete, Provider = "imported file", Warnings = complete ? snapshot.Warnings.Where(w => !w.StartsWith("Partial observation", StringComparison.Ordinal)).ToArray() : snapshot.Warnings }, cancellation, export);
+        snapshot = snapshot with { Complete = complete, Provider = "imported file", Warnings = complete ? snapshot.Warnings.Where(w => !w.StartsWith("Partial observation", StringComparison.Ordinal)).ToArray() : snapshot.Warnings };
+        var result = snapshots.Commit(snapshot, cancellation, export);
+        FarmingInventoryObserved(snapshot, result);
         if (result.Recorded) Event(result.Reason, result.Promoted ? "info" : "error");
         return J.Node(new { ok = true, promoted = result.Promoted, message = result.Reason });
     }
@@ -460,6 +464,7 @@ public sealed partial class CompanionRuntime : IAsyncDisposable
     private static int ParseCount(string value, int fallback) => value.Length == 0 ? fallback : int.TryParse(value, out var count) && count >= 0 ? count : throw new InventoryException("Riven count must be a nonnegative integer.");
     public async ValueTask DisposeAsync()
     {
+        lock (sync) { farmingMission = null; farmingRevision++; }
         stop.Cancel(); if (background != null) { try { await background; } catch (OperationCanceledException) { } }
         if (gameLoop != null) { try { await gameLoop; } catch (OperationCanceledException) { } }
         if (automaticProfile != null) { try { await automaticProfile; } catch (OperationCanceledException) { } }

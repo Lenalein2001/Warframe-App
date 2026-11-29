@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { renderRewards, renderRewardPreview } from "../web/js/overlay-render.mjs";
+import { renderFarming, renderFarmingPreview, renderRewards, renderRewardPreview } from "../web/js/overlay-render.mjs";
 
 const boxes = Array.from({ length: 4 }, (_, i) => [i * 240, 0, 232, 48]);
 const result = { cards: 4, best: "A & B", items: [
@@ -40,4 +40,27 @@ test("both overlay styles leave an unknown inventory shortage open", () => {
     assert.doesNotMatch(renderRewards(noInventory, boxes, style), /owned 0|class="needed"/);
     assert.match(renderRewards(result, boxes, style), /class="needed"/);
   }
+});
+
+test("farming overlay escapes goal names and details, caps rows, and counts overflow", () => {
+  const rows = [{
+    name: 'Pinned <Sword> "A"',
+    detail: '2 & more <needed>'
+  }, ...Array.from({ length: 5 }, (_, i) => ({ name: `Goal ${i + 2}`, detail: "Ready to craft" }))];
+  const html = renderFarming({ rows, more: 3, confirmed: true });
+  assert.equal((html.match(/class="farming-hud__goal"/g) || []).length, 4);
+  assert.match(html, /Pinned &lt;Sword&gt; &quot;A&quot;/);
+  assert.match(html, /2 &amp; more &lt;needed&gt;/);
+  assert.match(html, /\+5 more goals/);
+  assert.doesNotMatch(html, /Goal 5|Inventory sync pending|<Sword>/);
+});
+
+test("farming overlay keeps pinned goals visible and omits stale details while waiting", () => {
+  const rows = [{ name: "Pinned Sword", detail: "Stale confirmation" }];
+  const html = renderFarming({ rows, more: 0, confirmed: false });
+  assert.match(html, /Pinned Sword/);
+  assert.match(html, /Inventory sync pending/);
+  assert.doesNotMatch(html, /Stale confirmation/);
+  assert.equal(renderFarming({ rows: [], confirmed: true }), "");
+  assert.match(renderFarmingPreview(), /4 more needed/);
 });

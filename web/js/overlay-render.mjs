@@ -51,6 +51,29 @@ export function renderRewardPreview(style = "detailed") {
     <div class="reward-preview__track">${renderRewards(previewResult, boxes, style)}</div></div>`;
 }
 
+export function renderFarming(result) {
+  const rows = result.rows?.slice(0, 4) ?? [];
+  if (!rows.length) return "";
+  const confirmed = result.confirmed === true;
+  const more = Math.max(0, result.rows.length - rows.length) + (Number.isSafeInteger(result.more) && result.more > 0 ? result.more : 0);
+  return `<section class="farming-hud" aria-label="Pinned farming goals">
+    <header class="farming-hud__head"><strong class="farming-hud__title">Pinned farming goals</strong>${confirmed ? "" : '<span class="farming-hud__status">Inventory sync pending</span>'}</header>
+    <ul class="farming-hud__goals">${rows.map(row => `<li class="farming-hud__goal">
+      <span class="farming-hud__name" title="${esc(row.name)}">${esc(row.name)}</span>
+      ${confirmed && row.detail ? `<span class="farming-hud__detail" title="${esc(row.detail)}">${esc(row.detail)}</span>` : ""}
+    </li>`).join("")}</ul>
+    ${more ? `<p class="farming-hud__more">+${more} more ${more === 1 ? "goal" : "goals"}</p>` : ""}
+  </section>`;
+}
+
+export function renderFarmingPreview() {
+  return renderFarming({ confirmed: true, more: 0, rows: [
+    { name: "Ash Prime", detail: "1 Systems Blueprint remaining" },
+    { name: "Orokin Cell", detail: "4 more needed" },
+    { name: "Fragor Prime", detail: "Ready to craft" }
+  ] });
+}
+
 export function renderRiven(r) {
   const gradeClass = (grade) => (grade[0] === "A" ? "a" : grade[0] === "B" ? "b" : "c");
   const units = { "Range": "m", "Punch Through": "m", "Combo Duration": "s", "Initial Combo": "" };

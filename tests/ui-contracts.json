@@ -70,9 +70,10 @@
     ]
   },
   "web": {
-    "web/css/app.css": "4052fd4a635eb1238ae2345a62d613c8dcc259de36fc5dc9e144606fa9bfbca2",
-    "web/css/appearance.css": "02e123e2bcada2f732c123815123f2166a4e9c7e0c769731383923f2c91bb1d1",
-    "web/css/overlay-preview.css": "147be4e58d1457517109c06bc8c700fedcd7b0fb677fb62f39c194bf56479d9f",
+    "web/css/app.css": "dda00edadb2915f9810d457a9bcfcee49ebc3f28e1f9e5c2283b0f46daf80012",
+    "web/css/appearance.css": "59be06895a9da3b76f055944d22cc73ab8d40f1c0a637ce06f9c69dd4eabd481",
+    "web/css/farming-overlay.css": "fb3436e94cd5b646df2b186fadf677068b8e3669de547766fa7db9ea21246048",
+    "web/css/overlay-preview.css": "7a398a45a7fd05173a447acb74d08fc2f8d3c13744641fdb57730b05824d471f",
     "web/fonts/OFL-Rajdhani.txt": "f62ef357d3a1c3d27edd35a6e1ba350e8a8d13499797964eeadefbf0b3b15d1f",
     "web/fonts/OFL-SourceSans3.txt": "ed86f375d70bd39238d13b2ba5bd3bed20b3fe4847fa1356a63f380d2b26a8a5",
     "web/fonts/Rajdhani-Bold.ttf": "097ac6de04b5ac7f386d32f43284687b9795180d3b543e66243a2ed7d7a224fd",
@@ -94,7 +95,7 @@
     "web/js/inventory-changes.js": "f943a702e68179142c956ad04f0373428dc577cf55c1f1011fcc43075855ab25",
     "web/js/lib.js": "6154894c708f2b8f874e956f645dbceec09756c0f261d8ebd16e474a2d652305",
     "web/js/main.js": "a0ca678baa6dc0d6a4af3f23be68d1685da442692c3d423b003527c923cc1d11",
-    "web/js/overlay-render.mjs": "8f44e6c63711fe00394f3136b9a079fe1b4bcecb8726d40eb72383b7322e368e",
+    "web/js/overlay-render.mjs": "3ae47afba2b2c05b43139b9efe01036496e314de9f23f3cf0bbe2aab8f6e24d7",
     "web/js/pages/farming.js": "94a9cee2c86fc47f9099a001385f488ed913649cfff292352446e08fc4120c56",
     "web/js/pages/fissures.js": "fc2a3accf6f34d45ac7095b565e6c0e4d458bb8e9cc5283dfae9f7dc97f11936",
     "web/js/pages/foundry.js": "7c8d1251e2120921b5869c6a47b34815d5eb3f2f6c16570da30b65ca13148c72",
@@ -105,12 +106,12 @@
     "web/js/pages/primes.js": "227ce3bd4ca3bd7653d252954cacccd05abcdc124b71e51a681f267bb00a79fa",
     "web/js/pages/relics.js": "cdf2614bcbf238204abd59965ae11a5585f76b7c5aa28398a6d48d3f8005bbf6",
     "web/js/pages/rivens.js": "fefb3076737948806b8ca1cff9b31304e52605f8668cfc249497291817aba5b2",
-    "web/js/pages/settings.js": "f8ccedf023f9934f005a33eaacfab8852996dafa29832bbb57f058a1c16efbb7",
+    "web/js/pages/settings.js": "673977b6742c46d433054e709c065c7489f9f802c9ba9953347cb7e0d2c209f2",
     "web/js/pages/standing.js": "f084baf39bc5e5e415eaf63cf6175c0bb37f1737a997455ccffd27d510f96d33",
     "web/js/pages/world.js": "7be163155a7f90aa282a149d83c85b001acec147bf8d84beadcdef4bb53ee39e",
     "web/js/palette.js": "8a696245df58212777524ea7e61fd0981d4b8f0d898af0ff1dc1203b58dfcd24",
     "web/js/relic-locations.js": "3bc9bf897f4d05c3d18043179a81b50ca63fc646fb432cede2fc3f5f0ab2a9a6",
     "web/licenses.html": "5c97240bc3af5861101b1d384d43a634311dac4ee71ba67b968080f783a5c4be",
-    "web/overlay.html": "69a02cdfdfe9984ef3eb30ecdfb77dd2094d8eb9dd7c802b01b5c33968d7365b"
+    "web/overlay.html": "bcea53a89de19d1496208c4030a61fb28c3f45ffe0631aebde87708073f649ba"
   }
 }

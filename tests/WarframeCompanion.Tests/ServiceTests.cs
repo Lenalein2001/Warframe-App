@@ -218,6 +218,23 @@ public static class ServiceTests
                 { Pending = [new("pick", 105, component.Uid, [])] };
             Equal<(long?, long?)>((null, null), pending.RewardBalance(component.Uid, part));
         }));
+        test("Farming HUD names missing ingredients, caps pins and distinguishes missing equipment coverage", () => WithView((view, _) =>
+        {
+            var checkedView = new GameView(view.Catalog, view.Inventory! with { Complete = true, FoundryCaptured = true }, null, new(), view.Market);
+            var frame = view.Catalog.Items["/Frame"];
+            frame.Components = [frame.Components.Single() with { Count = 3 }];
+            view.Catalog.Items["/Gun"] = new() { Uid = "/Gun", Name = "Pinned rifle", Category = "Primary", Kind = "Primary" };
+            var goals = new ManualState { Pinned = ["/Frame", "/Gun", "/Cell"], Tasks = [new("/Cell", 120, 1), new("/A", null, 1), new("/B", null, 1)] };
+            var hud = checkedView.FarmingHudGoals(goals, true)!;
+            var rows = J.A(hud, "rows").ToArray();
+            Equal(4, rows.Length); Equal(1L, J.N(hud, "more"));
+            Equal(true, J.S(rows[0], "detail")?.StartsWith("Need 1 ") == true);
+            Equal("Equipment counts unavailable", J.S(rows[1], "detail"));
+            Equal("20 still needed", J.S(rows[2], "detail"));
+            Equal(true, checkedView.FarmingHudGoals(new(), true) == null);
+            var box = OverlayLayout.Boxes(new("farming", hud, -1200, 60, 1200, 800, 1, 20, false)).Single();
+            Equal(-386, box.X); Equal(76, box.Y); Equal(185, box.Height);
+        }));
         test("Overlay layout keeps four ordered panels aligned at game scale and monitor origin", () =>
         {
             var request = new OverlayRequest("rewards", Json("""{"cards":4}"""), -1920, 80, 1920, 1080, 1, 15, false);

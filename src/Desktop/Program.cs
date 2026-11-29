@@ -56,10 +56,12 @@ internal static class Program
                 {
                     if (message == "companion-ui-ready") timing.Mark("ui-script-ready");
                 });
-                using var overlay = new NativeOverlay(window, server.Url, Path.GetFullPath(directory), message => server.Runtime.Event(message, "error"));
+                using var overlay = new NativeOverlay(window, server.Url, Path.GetFullPath(directory), server.Runtime, message => server.Runtime.Event(message, "error"));
                 using var hotkeys = new NativeHotkeys(server.Runtime, server.Url);
                 server.Runtime.OverlayRequested += overlay.Show; server.Runtime.OverlayHidden += overlay.Hide;
                 server.Runtime.OverlayUpdated += overlay.Update;
+                server.Runtime.RewardScreenClosed += overlay.HideRewards;
+                server.Runtime.FarmingHudChanged += overlay.RefreshFarming;
                 server.Runtime.RegisterHotkeys = hotkeys.Register; server.Runtime.HotkeyStatus = hotkeys.Status;
                 using var notifications = new NativeNotifications();
                 server.Runtime.NotificationRequested += notifications.Show;

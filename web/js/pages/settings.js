@@ -150,7 +150,7 @@ export default {
     ${sectionNav("settings", "section", groups, selected, "Settings sections")}
     <div class="settings">
       ${section("appearance", "Companion appearance", appearanceChoices("ui_theme", "Colour theme", [
-        ["orbiter", "Orbiter", "Midnight blue and gold"], ["lotus", "Lotus", "Amethyst and lilac"], ["orokin", "Orokin", "Ivory and bronze"]]) +
+        ["orbiter", "Orbiter", "Charcoal blue and muted bronze"], ["lotus", "Lotus", "Deep plum and soft mauve"], ["orokin", "Orokin", "Ivory and bronze"]]) +
         appearanceChoices("ui_layout", "Navigation layout", [
         ["sidebar", "Sidebar", "Sections down the left"], ["deck", "Navigation deck", "Sections across the top"]]))}
       ${section("accounts", "Accounts", `<div id="accounts">${accounts(S)}</div>`)}
@@ -169,6 +169,11 @@ export default {
         ${toggle("notify_baro", "Baro Ki'Teer arrives", "")}
         ${toggle("notify_foundry", "Foundry builds finish", "Needs an inventory.")}
         ${toggle("notify", "Every reward screen", "The overlay already shows the prices; this adds a desktop notification.")}`)}
+
+      ${section("overlays", "Farming overlay", `
+        ${toggle("farming_overlay_enabled", "Show pinned goals after a mission", "Shows up to four goals. Remaining amounts update when your inventory syncs.")}
+        ${overlay ? '<link rel="stylesheet" href="/css/farming-overlay.css">' : ""}
+        <div id="farmingPreview" aria-label="Farming overlay preview with sample goals">${overlay?.renderFarmingPreview() ?? ""}</div>`)}
 
       ${section("overlays", "Reward screen and riven overlays", `
         <div id="ocrSetup">${ocrSetup(tools)}</div>
@@ -355,7 +360,7 @@ function ocrSetup(tools) {
   if (!ocr.supported) return '<p class="muted">Screen scanning needs Tesseract with English language data from your Linux software manager.</p>';
   const busy = ocr.phase && ocr.phase !== "idle";
   const label = busy ? (ocr.phase === "downloading" ? `Downloading ${Math.min(100, Math.round(100 * ocr.received / ocr.bytes))}%` : "Installing...") : "Download and install OCR";
-  return `<p class="muted">Screen scanning and overlays need an optional ${(ocr.bytes / 1000000).toFixed(1)} MB download.</p><button id="installOcr" ${busy ? "disabled" : ""}>${label}</button>`;
+  return `<p class="muted">Reward and riven scans need an optional ${(ocr.bytes / 1000000).toFixed(1)} MB download.</p><button id="installOcr" ${busy ? "disabled" : ""}>${label}</button>`;
 }
 function wireOcr() {
   const button = $("#installOcr");

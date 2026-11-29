@@ -1,11 +1,11 @@
-/* Workspace palettes. The game HUD keeps its own high-contrast surface. */
+/* Workspace palettes. The game HUD uses an opaque dark surface for legibility. */
 :root[data-theme="lotus"] {
-  --bg: #15111f; --bg-2: #201a2c; --panel: #271f34; --panel-2: #322741; --raise: #392d4a;
-  --line: #43354f; --line-2: #67536f; --text: #f3ebfa; --text-2: #dfd2e4;
-  --muted: #bcaec9; --faint: #af9cb9; --gold: #d4a6ed; --gold-2: #eccdf8;
-  --gold-bg: #403047; --lotus: #a2d9d1; --lotus-bg: #243b3d; --void: #ccafff;
-  --ambient: #30223c; --rail-top: #261b32; --rail-bottom: #16121f;
-  --well: #1a1623; --card-end: #241d30; --value-ink: #ebcf94;
+  --bg: #151219; --bg-2: #1a171f; --panel: #211c27; --panel-2: #2b2432; --raise: #322a3a;
+  --line: #39303f; --line-2: #51455a; --text: #d8d1db; --text-2: #c6bbc9;
+  --muted: #afa3b6; --faint: #a599ad; --gold: #ac96b6; --gold-2: #c4afcb;
+  --gold-bg: #322939; --lotus: #99b4ae; --lotus-bg: #263230; --void: #b5a4cb;
+  --ambient: #271f2e; --rail-top: #201a27; --rail-bottom: #151219;
+  --well: #19161d; --card-end: #1d1823;
 }
 :root[data-theme="orokin"] {
   color-scheme: light;
@@ -95,6 +95,6 @@
 .mini-window[data-sample="deck"] { grid-template-columns: 1.5fr 1fr; }
 .mini-window[data-sample="deck"] i { grid-area: 1 / 1 / 2 / 3; border-inline-start: none; border-bottom: 2px solid var(--sample-accent); }
 .mini-window[data-sample="deck"]::before { display: none; }
-.mini-window[data-sample="orbiter"] { --sample-base: #0b1218; --sample-panel: #1d2c3a; --sample-line: #385466; --sample-accent: #e2bf79; }
-.mini-window[data-sample="lotus"] { --sample-base: #191321; --sample-panel: #3a2d49; --sample-line: #695374; --sample-accent: #d4a6ed; }
+.mini-window[data-sample="orbiter"] { --sample-base: #0e1318; --sample-panel: #252e36; --sample-line: #3c4852; --sample-accent: #ab9675; }
+.mini-window[data-sample="lotus"] { --sample-base: #151219; --sample-panel: #322a3a; --sample-line: #51455a; --sample-accent: #ac96b6; }
 .mini-window[data-sample="orokin"] { --sample-base: #f2eee4; --sample-panel: #fffdf6; --sample-line: #c5b59a; --sample-accent: #805014; }

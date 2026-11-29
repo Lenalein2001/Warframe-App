@@ -10,6 +10,8 @@ Open **Settings > Appearance** to choose Orbiter (midnight blue), Lotus (amethys
 
 In **Settings > Overlays and hotkeys**, **Reward display** switches between detailed cards and a shorter compact strip. The preview uses sample rewards and works with the game closed. Existing profiles start with Orbiter, the sidebar and detailed reward cards.
 
+Turn on **Show pinned goals after a mission** for a 20-second panel in the upper-right corner of the primary display. It lists up to four Overview pins and farming goals, with pins first and duplicates shown once. The game log opens it after a mission on the selected, identified account. A fresh, verified inventory sync supplies remaining quantities. While confirmation is pending, the panel shows goal names. If the sync arrives after the panel closes but within 90 seconds of the mission, the updated goals appear once for 10 seconds. This overlay works with OCR disabled.
+
 ## Inventory and crafting uses
 
 In Inventory, combine **Weapons**, **Mastered** and **Crafting use** filters, or choose **Review mastered weapons** to show mastered weapons with no known crafting uses. **Clear filters** returns to all items. Open an item to see the recipes that consume it, quantities required, and the target items' mastery and ownership. Open a target to follow its next crafting use.

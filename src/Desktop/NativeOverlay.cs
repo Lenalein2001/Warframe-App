@@ -6,13 +6,51 @@ using WarframeCompanion.Services;
 
 namespace WarframeCompanion.Desktop;
 
-internal sealed class NativeOverlay(PhotinoWindow parent, string url, string directory, Action<string> reportError) : IDisposable
+internal sealed class NativeOverlay(PhotinoWindow parent, string url, string directory, CompanionRuntime runtime, Action<string> reportError) : IDisposable
 {
     private PhotinoWindow? overlay;
     private CancellationTokenSource? timer;
     private OverlayRequest? current;
     private Rectangle[] currentBoxes = [];
     private int currentLeft, currentTop;
+    private long farmingRevision, farmingMission;
+    private volatile bool disposed;
+
+    // Photino's modal loop can outlive the event that opened it. Never block the game
+    // log reader or an account switch on a window, and reject queued work on arrival.
+    public void RefreshFarming() => _ = Task.Run(() =>
+    {
+        try
+        {
+            if (disposed) return;
+            var frame = runtime.FarmingHud();
+            parent.Invoke(() =>
+            {
+                if (disposed || !runtime.MatchesFarmingRevision(frame.Revision)) return;
+                if (frame.Result == null || !runtime.IsFarmingHudCurrent(frame.Revision))
+                {
+                    if (current?.Kind == "farming") HideOnUi();
+                    return;
+                }
+                var area = parent.MainMonitor.WorkArea;
+                if (area.Width < 1 || area.Height < 1) return;
+                var unit = Math.Clamp(Math.Min(area.Width / 1920d, area.Height / 1080d), .85, 2);
+                var request = new OverlayRequest("farming", frame.Result, area.X, area.Y, area.Width, area.Height,
+                    unit, frame.Seconds, false, frame.Backend);
+                farmingRevision = frame.Revision;
+                if (current?.Kind == "farming" && farmingMission == frame.Mission && OverlayLayout.Boxes(request).SequenceEqual(currentBoxes))
+                {
+                    current = request;
+                    SendUpdate("farming", frame.Result);
+                    return;
+                }
+                if (frame.Seconds < 3) return;
+                farmingMission = frame.Mission;
+                ShowOnUi(request);
+            });
+        }
+        catch (Exception e) { if (!disposed) reportError("Farming overlay failed: " + e.Message); }
+    });
     public void Show(OverlayRequest request) => parent.Invoke(() => { try { ShowOnUi(request); } catch (Exception e) { overlay = null; reportError("Overlay failed: " + e.Message); } });
     private void ShowOnUi(OverlayRequest request)
     {
@@ -52,8 +90,9 @@ internal sealed class NativeOverlay(PhotinoWindow parent, string url, string dir
         window.RegisterWebMessageReceivedHandler((_, message) =>
         {
             if (message != "ready" || overlay != window) return;
+            if (request.Kind == "farming" && !runtime.IsFarmingHudCurrent(farmingRevision)) { HideOnUi(); return; }
             if (OperatingSystem.IsWindows() && foreground != 0 && GetForegroundWindow() == window.WindowHandle) SetForegroundWindow(foreground);
-            window.SendWebMessage(JsonSerializer.Serialize(new { kind = request.Kind, result = request.Result, unit = request.Unit,
+            window.SendWebMessage(JsonSerializer.Serialize(new { kind = request.Kind, result = current!.Result, unit = request.Unit,
                 style = request.Kind == "rewards" ? request.RewardStyle : "detailed",
                 boxes = boxes.Select(b => new[] { b.X - left, b.Y - top, b.Width, b.Height }) }, J.Options));
             timer = new(); _ = Expire(window, Math.Clamp(request.Seconds, 3, 300), timer.Token);
@@ -63,14 +102,22 @@ internal sealed class NativeOverlay(PhotinoWindow parent, string url, string dir
     private async Task Expire(PhotinoWindow window, int seconds, CancellationToken cancellation)
     { try { await Task.Delay(TimeSpan.FromSeconds(seconds), cancellation); parent.Invoke(() => { if (overlay == window) HideOnUi(); }); } catch (OperationCanceledException) { } }
     public void Hide() => parent.Invoke(HideOnUi);
-    public void Update(string kind, System.Text.Json.Nodes.JsonNode result) => parent.Invoke(() =>
+    public void HideRewards() => parent.Invoke(() => { if (current?.Kind == "rewards") HideOnUi(); });
+    public void Update(string kind, System.Text.Json.Nodes.JsonNode result) => parent.Invoke(() => SendUpdate(kind, result));
+    private void SendUpdate(string kind, System.Text.Json.Nodes.JsonNode result)
     {
         if (current?.Kind != kind) return;
         var payload = JsonSerializer.Serialize(new { kind, result, unit = current.Unit, style = current.Kind == "rewards" ? current.RewardStyle : "detailed", boxes = currentBoxes.Select(b => new[] { b.X - currentLeft, b.Y - currentTop, b.Width, b.Height }) }, J.Options);
         if (OperatingSystem.IsLinux()) LinuxUpdate(payload); else overlay?.SendWebMessage(payload);
-    });
+    }
     private void HideOnUi() { current = null; if (OperatingSystem.IsLinux()) LinuxHide(); timer?.Cancel(); timer?.Dispose(); timer = null; var old = overlay; overlay = null; old?.Close(); }
-    public void Dispose() => HideOnUi();
+    public void Dispose()
+    {
+        disposed = true;
+        runtime.FarmingHudChanged -= RefreshFarming;
+        runtime.RewardScreenClosed -= HideRewards;
+        HideOnUi();
+    }
     [DllImport("user32.dll")] private static extern nint GetWindowLongPtrW(nint window, int index);
     [DllImport("user32.dll")] private static extern nint GetForegroundWindow();
     [DllImport("user32.dll")] private static extern bool SetForegroundWindow(nint window);

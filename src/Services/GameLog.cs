@@ -4,7 +4,7 @@ using System.Text.RegularExpressions;
 
 namespace WarframeCompanion.Services;
 
-public sealed record LogSignal(string Kind, string? Value = null, string? Id = null, int? Rank = null, int? RankMax = null, double? Time = null, bool Sure = false, bool Historical = false, bool NameNotice = false);
+public sealed record LogSignal(string Kind, string? Value = null, string? Id = null, int? Rank = null, int? RankMax = null, double? Time = null, bool Sure = false, bool Historical = false, bool NameNotice = false, bool CatchUp = false);
 public sealed class GameLog
 {
     public string? Path { get; private set; }
@@ -62,7 +62,7 @@ public sealed class GameLog
         if (line.Contains("Relic reward screen shut down", StringComparison.Ordinal)) yield return new("rewards-closed");
         if (line.Contains("Inventory updated", StringComparison.OrdinalIgnoreCase)) yield return new("sync", "inventory");
         else if (new[] { "MissionSucceeded", "MissionFailed", "EndOfMatch.lua: Mission Succeeded", "EndOfMatch.lua: Mission Failed", "ExitLevel" }
-            .Any(s => line.Contains(s, StringComparison.OrdinalIgnoreCase))) yield return new("sync");
+            .Any(s => line.Contains(s, StringComparison.OrdinalIgnoreCase))) yield return new("sync", line.Contains("ExitLevel", StringComparison.OrdinalIgnoreCase) ? "exit" : null);
         if (line.Contains("RollDuviriOffers", StringComparison.Ordinal) || line.Contains("Cave selection for category:", StringComparison.Ordinal))
         {
             if (line.Contains("Generating new Duviri offers", StringComparison.Ordinal)) yield return new("duviri-start");
@@ -191,7 +191,7 @@ public sealed class GameLog
                 // Only login and inventory events from a verified replacement log catch up.
                 // Existing reward screens and signals from the initial attachment stay historical.
                 var replay = lineHistorical && !(restartedLog && signal.Kind is ("login" or "sync"));
-                if (!replay || signal.Kind is "login" or "identity" or "badge" || signal.Kind.StartsWith("duviri-", StringComparison.Ordinal)) Signal?.Invoke(signal with { Time = time, Historical = replay });
+                if (!replay || signal.Kind is "login" or "identity" or "badge" || signal.Kind.StartsWith("duviri-", StringComparison.Ordinal)) Signal?.Invoke(signal with { Time = time, Historical = replay, CatchUp = lineHistorical && !replay });
             }
             foreach (var candidate in Candidates(line, Player)) Signal?.Invoke(candidate with { Time = time, Historical = lineHistorical });
         }

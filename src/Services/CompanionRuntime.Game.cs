@@ -117,6 +117,7 @@ public sealed partial class CompanionRuntime
                     return;
                 gameSession++; memoryCancellation?.Cancel();
                 pendingMemory = null;
+                farmingLoginId = signal.Id;
                 duviri = null;
                 rewardScreenId = null;
                 var next = JsonSerializer.Deserialize<RegistryState>(JsonSerializer.Serialize(registry, J.Options), J.Options)!;
@@ -139,12 +140,12 @@ public sealed partial class CompanionRuntime
             }
             else if (signal.Kind == "identity" && playingKey != null)
             {
-                if (signal.Id != null) ResolveLogIdentity(signal.Id);
+                if (signal.Id != null) { farmingLoginId = signal.Id; ResolveLogIdentity(signal.Id); RefreshFarmingHud(); }
             }
             else if (signal.Kind == "candidate" && playingKey != null && signal.Id != null)
             {
                 var account = registry.Accounts.FirstOrDefault(a => a.Key == playingKey);
-                if (signal.Sure) ResolveLogIdentity(signal.Id);
+                if (signal.Sure) { farmingLoginId = signal.Id; ResolveLogIdentity(signal.Id); RefreshFarmingHud(); }
                 else if (account != null && !registry.Accounts.Any(a => a.Id == signal.Id))
                 {
                     if (account.Evidence.All(e => e.Id != signal.Id))
@@ -158,7 +159,10 @@ public sealed partial class CompanionRuntime
             else if (signal.Kind == "badge" && playingKey != null)
             { var account = registry.Accounts.FirstOrDefault(a => a.Key == playingKey); if (account != null && (account.Badge != signal.Rank || account.BadgeMax != signal.RankMax)) { account.Badge = signal.Rank; account.BadgeMax = signal.RankMax; SaveRegistry(registry); } }
             else if (signal.Kind == "sync" && !signal.Historical)
+            {
                 QueueMemoryRead(signal.Value == "inventory" ? MemoryTrigger.Inventory : MemoryTrigger.Mission);
+                if (signal.Value != "inventory") StartFarmingHud(signal);
+            }
             else if (signal.Kind == "rewards")
             {
                 var at = signal.Time ?? J.Now;
@@ -167,6 +171,7 @@ public sealed partial class CompanionRuntime
                     if (rewardScreenId != null) Interlocked.Increment(ref rewardGeneration);
                     rewardOpenedAt = at;
                     rewardScreenId = Guid.NewGuid().ToString("N");
+                    RefreshFarmingHud();
                     // Some game versions emit only the opening or countdown marker.
                     rewardScanDue = Environment.TickCount64 + 6000;
                     opened = true;
@@ -198,12 +203,18 @@ public sealed partial class CompanionRuntime
             }
         }
         if (opened) RewardScreenOpened?.Invoke();
-        if (signal.Kind == "rewards-closed") { OverlayHidden?.Invoke(); RewardScreenClosed?.Invoke(); }
+        if (signal.Kind == "rewards-closed")
+        {
+            RewardScreenClosed?.Invoke();
+            lock (sync) RefreshFarmingHud();
+        }
     }
     private void ResetLogSession()
     {
         lock (sync) {
             playingKey = null; gameSession++; memoryCancellation?.Cancel();
+            farmingLoginId = null;
+            RefreshFarmingHud();
             pendingMemory = null;
             lastSuccessfulScan = null; ScanError = null; duviri = null; rewardScreenId = null;
             Interlocked.Increment(ref rewardGeneration);
@@ -458,7 +469,9 @@ public sealed partial class CompanionRuntime
                     snapshots.CurrentMetadata(identity)?.SourceTimestamp == sourceTime;
                 if (!repeatedSync)
                 {
-                    var result = snapshots.Commit(capture.Snapshot with { Complete = complete, IdentityVerified = true }, cancellation);
+                    var observed = capture.Snapshot with { Complete = complete, IdentityVerified = true };
+                    var result = snapshots.Commit(observed, cancellation);
+                    FarmingInventoryObserved(observed, result);
                     Event(result.Reason, result.Promoted ? "info" : "error");
                     if (!result.Promoted)
                     {

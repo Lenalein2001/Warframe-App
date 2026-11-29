@@ -29,7 +29,7 @@ window.fetch = async (path, options = {}) => {
   if (options.method === "POST") {
     if (route === "settings") {
       const patch = JSON.parse(options.body);
-      if (!Object.keys(patch).every(k => ["ui_theme", "ui_layout", "reward_overlay_style"].includes(k))) throw Error("Unexpected setting");
+      if (!Object.keys(patch).every(k => ["ui_theme", "ui_layout", "reward_overlay_style", "farming_overlay_enabled"].includes(k))) throw Error("Unexpected setting");
       if (rejectAppearance) { rejectAppearance = false; return Response.json({ error: "Fixture refused change" }, { status: 400 }); }
       Object.assign(fixtures.settings, patch);
       return Response.json({ ok: true });
@@ -179,7 +179,7 @@ async function run() {
     for (const layout of ["sidebar", "deck"]) {
       await settingsSection("appearance");
       await choose("theme", theme); await choose("layout", layout);
-      for (const token of ["--text", "--muted", "--faint"]) {
+      for (const token of ["--text", "--muted", "--faint", "--gold", "--lotus"]) {
         const a = luminance(token), b = luminance("--panel");
         check((Math.max(a, b) + .05) / (Math.min(a, b) + .05) >= 4.5, theme + " panel contrast: " + token);
       }
@@ -194,6 +194,9 @@ async function run() {
     }
   }
   await settingsSection("overlays");
+  const farm = $('[data-k="farming_overlay_enabled"]');
+  check(!farm.checked && $("#farmingPreview .farming-hud"), "Missing farming HUD preview or incorrect default");
+  farm.click(); await until(() => !farm.disabled && fixtures.settings.farming_overlay_enabled, "Farming HUD did not save");
   const style = $('[data-k="reward_overlay_style"]');
   check($("#rewardPreview .slot") && !$("#rewardPreview .compact"), "Missing detailed reward preview");
   await until(() => getComputedStyle($("#rewardPreview .slot")).position === "absolute", "Missing preview stylesheet");
@@ -214,10 +217,19 @@ async function run() {
   reward.price = 12;
   check(deliver("compact", 48)?.querySelector(".plat")?.textContent === "12", "Delayed overlay price was lost");
   check(deliver("detailed", 86)?.querySelector(".money"), "Detailed overlay failed after compact");
+  function farmFrame(name, detail, confirmed) {
+    frame.contentWindow.deliver(JSON.stringify({kind:"farming", unit:1, boxes:[[0,0,370,61]], result:{rows:[{name, detail}], confirmed, more:0}}));
+    return frame.contentDocument.querySelector(".farming-hud");
+  }
+  check(farmFrame("Alpha gear", "Need 3 cells", true).textContent.includes("Need 3 cells"), "Confirmed HUD omitted shortage");
+  const waiting = farmFrame("Beta gear", "Need 3 cells", false);
+  check(waiting.textContent.includes("Beta gear") && !/Alpha gear|Need 3 cells/.test(waiting.textContent), "New account or pending frame retained old goal data");
+  await until(() => frame.contentWindow.getComputedStyle(waiting).backgroundColor === "rgb(21, 25, 30)", "Packaged farming HUD stylesheet missing");
   frame.remove();
   await settingsSection("appearance");
-  await choose("theme", innerWidth >= 1000 ? "orokin" : "lotus");
+  await choose("theme", innerWidth >= 1000 ? "orbiter" : "lotus");
   await choose("layout", innerWidth >= 1000 ? "deck" : "sidebar");
+  await settingsSection("overlays");
   $("#view").scrollTop = 0;
   check(issues.length === 0, issues.join("; "));
 }

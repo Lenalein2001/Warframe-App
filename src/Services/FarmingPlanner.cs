@@ -31,6 +31,27 @@ public sealed class FarmingPlanner(GameView view)
     }
     public static long ArcaneCopies(long rank) { var r = Math.Max(0, rank); return checked((r + 1) * (r + 2) / 2); }
     public static long DefaultTarget(FarmingThing thing) => thing.Kind == "arcane" && thing.TopRank.HasValue ? ArcaneCopies(thing.TopRank.Value) : 1;
+    internal string HudItemDetail(GameItem item)
+    {
+        if (view.Status(item).Building || BuildingOutputs.Contains(item.Uid)) return "Building in the Foundry";
+        var plan = Plan(item);
+        var shortages = plan.Parts.Select(p => (p.Name, Left: p.Need - p.Have))
+            .Concat(plan.Requires.Select(r => (r.Name, Left: r.Count - r.Owned.GetValueOrDefault())))
+            .Concat(plan.Materials.Values.Select(m => (m.Name, Left: m.Count - view.Count(m.Uid))))
+            .Where(s => s.Left > 0).ToList();
+        if (view.Inventory?.Currencies.Credits is long credits && plan.Credits > credits)
+            shortages.Add(("Credits", plan.Credits - credits));
+        if (shortages.Count > 0)
+        {
+            var first = shortages[0];
+            var name = first.Name.StartsWith(item.Name + " ", StringComparison.Ordinal) ? first.Name[(item.Name.Length + 1)..] : first.Name;
+            return $"Need {first.Left:N0} {name}" + (shortages.Count > 1 ? $" (+{shortages.Count - 1} more)" : "");
+        }
+        if (item.Components.Count == 0 || !view.Catalog.RecipesAvailable || plan.Parts.Any(p => p.RecipeUnknown))
+            return "Recipe unavailable";
+        if (plan.Credits > 0 && view.Inventory?.Currencies.Credits == null) return "Credit balance unavailable";
+        return plan.Parts.Any(p => p.Crafting > 0) ? "Parts building in the Foundry" : "Ingredients collected";
+    }
     public (long Count, List<long>? Ranks, bool ByHand) Held(string uid, string kind)
     {
         if (view.HandCount(uid) is { } hand) return (hand, null, true);

@@ -11,7 +11,7 @@ public static class Settings
          "inventory_json_path":"","hotkey_rewards":"F9","hotkey_riven":"F10","riven_overlay_enabled":true,"riven_overlay_seconds":20,
          "memory_scan_enabled":false,"ocr_enabled":true,"screenshot_tool":"auto","notify":false,"notify_fissures":false,
          "fissure_watch":[],"notify_baro":false,"notify_foundry":false,"overlay_enabled":true,"overlay_seconds":15,
-         "ui_theme":"orbiter","ui_layout":"sidebar","reward_overlay_style":"detailed",
+         "ui_theme":"orbiter","ui_layout":"sidebar","reward_overlay_style":"detailed","farming_overlay_enabled":false,
          "overlay_position":"below","overlay_backend":"auto","price_cache_minutes":360}
         """)!;
     public static JsonObject WithDefaults(JsonObject? saved)

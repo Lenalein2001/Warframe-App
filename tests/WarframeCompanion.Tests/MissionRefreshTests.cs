@@ -10,6 +10,123 @@ internal static class MissionRefreshTests
 
     internal static void Register(Action<string, Action> test)
     {
+        test("Mission farming HUD keeps old, partial and unidentified inventories out and updates once for the same mission", () =>
+        {
+            using var fixture = new Fixture();
+            var app = fixture.Runtime;
+            app.Desktop = true;
+            void Post(string route, object value) => app.Post(route, J.Node(value), CancellationToken.None).GetAwaiter().GetResult();
+            void Expect(bool success, string message) { if (!success) throw new Exception(message); }
+            void Import(double at, int quantity, bool full = true, bool identified = true)
+            {
+                var body = System.Text.Json.JsonSerializer.SerializeToNode(new { AccountId = Account, LastInventorySync = at, MiscItems = new[] { new { ItemType = "/Cell", ItemCount = quantity } },
+                    Suits = Array.Empty<object>(), XPInfo = Array.Empty<object>(), Recipes = Array.Empty<object>() })!.AsObject();
+                if (!full) body.Remove("XPInfo");
+                if (!identified) body.Remove("AccountId");
+                app.Post("inventory/import", body, CancellationToken.None).GetAwaiter().GetResult();
+            }
+            Wait(() => J.B(app.Summary()["account"]?["playing"]), "Fixture login was not detected");
+            app.Catalog.Resources["/Cell"] = "Orokin Cell";
+            Post("settings", new { memory_scan_enabled = false, ocr_enabled = false });
+            Post("manual/task", new { accountKey = "fixture", uid = "/Cell", onBoard = true, target = 12 });
+            Post("manual/pin", new { accountKey = "fixture", uid = "/Cell", pinned = true });
+            var end = Math.Floor(J.Now) - 6;
+            Import(end - 30, 1);
+            app.LogSignal(new("sync", Time: end));
+            Expect(app.FarmingHud().Result == null, "HUD appeared without opting in");
+            Post("settings", new { farming_overlay_enabled = true });
+            app.LogSignal(new("sync", Time: end));
+            Expect(app.FarmingHud().Result == null, "Name-only login showed saved pins");
+            app.LogSignal(new("identity", Id: Account));
+            app.LogSignal(new("sync", Time: end, CatchUp: true));
+            app.LogSignal(new("sync", "inventory", Time: end));
+            Expect(app.FarmingHud().Result == null, "Historical or inventory-only signal opened the HUD");
+            app.LogSignal(new("sync", Time: end));
+            var first = app.FarmingHud();
+            Expect(first.Result != null && !J.B(first.Result["confirmed"]) && J.A(first.Result, "rows").Count() == 1, "Old inventory leaked or pin duplicated");
+            app.LogSignal(new("sync", "exit", Time: end + 1));
+            Expect(app.FarmingHud().Revision == first.Revision, "Exit marker reopened the mission");
+            Import(end + 1, 8, full: false);
+            Expect(!J.B(app.FarmingHud().Result?["confirmed"]), "Partial inventory showed counts");
+            Import(end + 2, 8, identified: false);
+            Expect(!J.B(app.FarmingHud().Result?["confirmed"]), "Unidentified import showed counts");
+            Import(end + 3, 8);
+            var updated = app.FarmingHud();
+            var row = J.A(updated.Result, "rows").Single();
+            Expect(updated.Mission == first.Mission && J.B(updated.Result?["confirmed"]) && J.S(row, "detail") == "4 still needed", "Confirmed sync did not update the existing HUD");
+            app.History.Record(J.Node(new { t = end + 4, screenId = "farm", items = new[] { new { uid = "/Cell", name = "Orokin Cell" } } }), "fixture");
+            var pick = J.A(app.Get("history", new Dictionary<string, string>()), "entries").First();
+            Post("rewards/pick", new { accountKey = "fixture", id = J.S(pick, "id"), uid = "/Cell" });
+            Expect(!J.B(app.FarmingHud().Result?["confirmed"]), "Pending pick appeared as confirmed progress");
+            Post("settings", new { farming_overlay_enabled = false });
+            Expect(!app.IsFarmingHudCurrent(updated.Revision) && app.FarmingHud().Result == null, "Disabling HUD left goal data visible");
+        });
+        test("Mission farming HUD shows one late confirmation and ignores older, duplicate and expired updates", () =>
+        {
+            using var fixture = new Fixture();
+            var app = fixture.Runtime;
+            app.Desktop = true;
+            long clock = 0;
+            app.FarmingClock = () => clock;
+            var end = Math.Floor(J.Now) - 10;
+            void Post(string route, object value) => app.Post(route, J.Node(value), CancellationToken.None).GetAwaiter().GetResult();
+            void Sync(double at, bool complete = true)
+            {
+                var body = System.Text.Json.JsonSerializer.SerializeToNode(new { AccountId = Account, LastInventorySync = at,
+                    MiscItems = Array.Empty<object>(), Recipes = Array.Empty<object>(), Suits = Array.Empty<object>(), XPInfo = Array.Empty<object>() })!.AsObject();
+                if (!complete) body.Remove("XPInfo");
+                app.Post("inventory/import", body, CancellationToken.None).GetAwaiter().GetResult();
+            }
+            Wait(() => J.B(app.Summary()["account"]?["playing"]), "Fixture login was not detected");
+            Post("settings", new { memory_scan_enabled = false, farming_overlay_enabled = true });
+            app.LogSignal(new("identity", Id: Account));
+            Post("manual/pin", new { accountKey = "fixture", uid = "/Cell", pinned = true });
+            app.LogSignal(new("sync", Time: end));
+            var waiting = app.FarmingHud();
+            clock = 21000;
+            if (waiting.Result == null || app.FarmingHud().Result != null) throw new Exception("Waiting HUD did not expire");
+            Sync(end + 3, complete: false);
+            Sync(end + 2);
+            if (app.FarmingHud().Result != null) throw new Exception("Older complete export replaced newer incomplete evidence");
+            Sync(end + 4);
+            var late = app.FarmingHud();
+            if (!J.B(late.Result?["confirmed"]) || late.Seconds != 10) throw new Exception("Late confirmation missed its follow-up");
+            Sync(end + 4);
+            if (app.FarmingHud().Mission != late.Mission) throw new Exception("A repeated sync reopened the HUD");
+            clock = 33000; Sync(end + 5);
+            if (app.FarmingHud().Result != null) throw new Exception("A second follow-up appeared");
+            app.LogSignal(new("login", "Fixture", Account)); app.LogSignal(new("sync"));
+            clock += 91000; Sync(J.Now);
+            if (app.FarmingHud().Result != null) throw new Exception("A sync beyond the mission deadline opened the HUD");
+        });
+        test("Mission farming HUD drops delayed frames across login, manual account switches and game restart", () =>
+        {
+            using var fixture = new Fixture();
+            var app = fixture.Runtime;
+            app.Desktop = true;
+            Wait(() => J.B(app.Summary()["account"]?["playing"]), "Fixture login was not detected");
+            void Post(string route, object value) => app.Post(route, J.Node(value), CancellationToken.None).GetAwaiter().GetResult();
+            Post("settings", new { memory_scan_enabled = false, farming_overlay_enabled = true });
+            app.LogSignal(new("identity", Id: Account));
+            Post("manual/pin", new { accountKey = "fixture", uid = "/First", pinned = true });
+            app.LogSignal(new("sync"));
+            var first = app.FarmingHud();
+            app.LogSignal(new("login", "Other", SecondAccount));
+            var other = J.S(app.Summary()["account"], "key");
+            Post("manual/pin", new { accountKey = other, uid = "/Second", pinned = true });
+            app.LogSignal(new("sync"));
+            var second = app.FarmingHud();
+            if (first.Result == null || second.Result == null || app.IsFarmingHudCurrent(first.Revision) ||
+                second.Result.ToString().Contains("First") || !second.Result.ToString().Contains("Second")) throw new Exception("Late first-account frame survived login");
+            Post("account/switch", new { key = "fixture" });
+            Post("account/switch", new { key = other });
+            if (app.IsFarmingHudCurrent(second.Revision) || app.FarmingHud().Result != null) throw new Exception("Switch away and back restored the old mission");
+            app.LogSignal(new("sync"));
+            var current = app.FarmingHud();
+            fixture.SetPid(0);
+            Wait(() => app.GameProcess == null, "Synthetic game failed to stop");
+            if (current.Result == null || app.IsFarmingHudCurrent(current.Revision) || app.FarmingHud().Result != null) throw new Exception("Game shutdown retained the mission");
+        });
         test("Session boundary: a new process cannot inherit a login from an offline log", () =>
         {
             using var fixture = new Fixture(initialPid: 0);
