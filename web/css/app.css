@@ -289,8 +289,28 @@ input[type=number] { width: 90px; }
 .meta { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; font-size: 13px; color: var(--muted); }
 
 /* ------------------------------------------------------------------ fissures */
+.relic-guide { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr)); gap: 12px; }
+.relic-entry { min-width: 0; padding: 16px; margin: 0; overflow-wrap: anywhere; }
+.relic-title, .relic-meta { display: flex; align-items: center; gap: 10px; }
+.relic-name { background: transparent; color: var(--gold-2); border: 0; padding: 2px 0; text-align: left; }
+.relic-title .relic-name { font: 600 20px/1.2 var(--display); }
+.relic-entry dl { margin: 14px 0; display: grid; gap: 3px; }
+.relic-entry dt { color: var(--muted); font-size: 12px; font-weight: 600; }
+.relic-entry dd { margin: 0 0 5px; }
+.relic-meta { flex-wrap: wrap; font-size: 13px; color: var(--muted); }
+.relic-entry details { border-top: 1px solid var(--line-2); padding-top: 8px; margin-top: 10px; }
+.relic-entry summary { width: fit-content; cursor: pointer; }
+.relic-entry ul { padding-left: 20px; }
+.relic-guide + button { margin-top: 12px; }
 .fis { display: grid; grid-template-columns: 112px minmax(0, 1.2fr) minmax(0, 1fr) 96px minmax(0, 1.3fr) 40px; gap: 12px; align-items: center; padding: 10px 14px; border-bottom: 1px solid #1a2732; }
 .fis:last-child { border-bottom: none; }
+@media (max-width: 1040px) {
+  .fis { grid-template-columns: auto minmax(0, 1fr) auto; gap: 8px 12px; }
+  .fis .what { grid-column: 2; grid-row: 1; }
+  .fis .watch { grid-column: 3; grid-row: 1; }
+  .fis .mine { grid-column: 2; grid-row: 2; }
+  .fis .num { grid-column: 3; grid-row: 2; }
+}
 .fis .mission { font-weight: 600; }
 .fis .node { font-size: 13px; color: var(--muted); }
 .fis .mine { font-size: 13px; color: var(--text-2); }

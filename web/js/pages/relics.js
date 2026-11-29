@@ -1,69 +1,95 @@
-// Relics: what you hold, what each is worth, and which can be cracked right now.
-
-import { $, api, artUrl, art, era, esc, fmt, icon, plat } from "../lib.js";
+import { api, art, era, esc, fmt, plat } from "../lib.js";
+import { activeMissions, missionKind, sourceLabel } from "../relic-locations.js";
 import * as drawer from "../drawer.js";
 
-const st = { owned: true, era: "", q: "", sort: "ev", unvaulted: false };
-const ERAS = ["Lith", "Meso", "Neo", "Axi", "Requiem"];
-const SORTS = [["ev", "Value"], ["need", "Needed drops"], ["name", "Name"]];
+const defaults = { owned: true, era: "", q: "", sort: "need", unvaulted: false, open: false };
+const catalogFilters = { ...defaults };
+let fitFilters;
+const eras = ["Lith", "Meso", "Neo", "Axi", "Requiem"];
+const option = (value, text, current) => `<option value="${esc(value)}"${value === current ? " selected" : ""}>${esc(text)}</option>`;
+let version = 0, last, refresh;
+const signature = s => JSON.stringify([s?.account?.key, s?.sources?.inventory?.baseline, s?.sources?.inventory?.pendingSig, s?.ready]);
 
 export default {
-  id: "relics",
-  title: "Relics",
-  icon: "relics",
+  id: "relics", title: "Relics", icon: "relics",
+  onState(s) { if (refresh && signature(s) !== last) refresh(); },
   async render(view, params, app) {
-    const [data, fis] = await Promise.all([api("relics" + (st.owned ? "?owned=1" : "")), api("fissures").catch(() => null)]);
-    if (data.loading) { setTimeout(() => app.refresh(), 2500); throw new Error("Downloading game data…"); }
-    const open = new Set((fis?.fissures || []).filter((f) => !f.storm).map((f) => f.tier));
-    // Vaulted relics you hold crack like any other.
-    const isOpen = (r) => (!r.vaulted || r.total > 0) && (open.has(r.era) || open.has("Omnia"));
-    const total = data.reduce((a, r) => a + r.total, 0);
-    view.innerHTML = `<div class="page">
-      <div class="page-head"><div><h1>Relics</h1><p>${st.owned ? `${fmt(total)} relics of ${fmt(data.length)} kinds` : `${fmt(data.length)} relics`} · value is the chance-weighted platinum of the drops</p></div></div>
-      <div class="toolbar">
-        <input type="search" id="q" placeholder="Relic or drop" value="${esc(st.q)}" aria-label="Search relics">
-        <div class="seg" id="era"><button data-v="" class="${st.era === "" ? "on" : ""}">All</button>${ERAS.map((e) => `<button data-v="${e}" class="${st.era === e ? "on" : ""}">${e}</button>`).join("")}</div>
-        <div class="seg" id="sort">${SORTS.map(([v, l]) => `<button data-v="${v}" class="${st.sort === v ? "on" : ""}">${l}</button>`).join("")}</div>
-        <label class="check"><input type="checkbox" id="own" ${st.owned ? "checked" : ""}>Only mine</label>
-        <label class="check"><input type="checkbox" id="unv" ${st.unvaulted ? "checked" : ""}>Not vaulted</label>
-        <span class="count" id="cnt"></span>
-      </div>
-      <div class="cards" id="list"></div></div>`;
+    const seq = ++version, route = location.hash, account = app.state?.account?.key ?? null;
+    const linkedEra = params.get("fit");
+    if (!linkedEra) fitFilters = null;
+    else if (fitFilters?.fit !== linkedEra) fitFilters = { ...defaults, fit: linkedEra };
+    const st = fitFilters || catalogFilters;
+    const live = () => seq === version && route === location.hash && account === (app.state?.account?.key ?? null);
+    const next = signature(app.state);
+    if (last !== next) view.innerHTML = '<p class="muted" role="status">Loading selected inventory...</p>';
+    last = next; refresh = app.refresh;
+    const owned = params.has("scope") ? params.get("scope") === "owned" : st.owned;
+    const data = await api("relics/guide" + (owned ? "?owned=1" : ""));
+    if (!live()) return;
+    if (data.accountKey !== account) { last = ""; view.innerHTML = '<p role="status">Updating selected account...</p>'; return; }
+    let rotation = data.rotation, limit = 48;
+    let selectedEra = [...eras, "Omnia"].includes(linkedEra) ? linkedEra : st.era;
+    view.innerHTML = `<div class="page"><div class="page-head"><div class="grow"><h1>Relics</h1><p>Find a drop source or a mission to open a relic.</p></div>
+      <a class="btn ghost" href="#farming?plan=relics">Plan relic runs</a></div>
+      <div class="toolbar"><input type="search" data-search aria-label="Search relics and rewards" placeholder="Relic or reward" value="${esc(st.q)}">
+      <label>Era <select data-era>${[["","All eras"], ...eras.map(e => [e,e]), ["Omnia","Omnia-compatible"]].map(([v,t])=>option(v,t,selectedEra)).join("")}</select></label>
+      <label>Sort <select data-sort>${[["need","Needed drops"],["ev","Radiant value"],["name","Name"]].map(([v,t])=>option(v,t,st.sort)).join("")}</select></label></div>
+      <div class="toolbar"><label class="check"><input data-owned type="checkbox"${owned ? " checked" : ""}>Only mine</label>
+      <label class="check"><input data-open type="checkbox"${st.open ? " checked" : ""}>Can open now</label>
+      <label class="check"><input data-unvaulted type="checkbox"${st.unvaulted ? " checked" : ""}>Unvaulted</label><span class="count" data-count role="status"></span></div>
+      <p class="muted" data-feed></p><div class="relic-guide" data-list></div><button type="button" class="ghost" data-more>Show more</button></div>`;
+    const el = s => view.querySelector(s);
+    let missionKey;
     const draw = () => {
-      const q = st.q.toLowerCase();
-      let rows = data.filter((r) => (!st.era || r.era === st.era) && (!st.unvaulted || !r.vaulted) &&
-        (!q || (r.name + " " + r.rewards.map((x) => x.name).join(" ")).toLowerCase().includes(q)));
-      if (st.sort === "ev") rows = [...rows].sort((a, b) => b.ev.Radiant - a.ev.Radiant);
-      if (st.sort === "need") rows = [...rows].sort((a, b) => b.needsCount - a.needsCount || b.ev.Radiant - a.ev.Radiant);
-      $("#cnt").textContent = `${fmt(rows.length)} relics`;
-      $("#list").innerHTML = rows.slice(0, 400).map((r) => {
-        const owned = Object.entries(r.counts).filter(([, n]) => n).map(([k, n]) => `${n}× ${k}`).join(", ");
-        return `<div class="icard" data-relic="${esc(r.name)}">
-          <div style="position:relative">${art(r.image, "lg")}${r.total ? `<span class="pill gold" style="position:absolute;right:-6px;bottom:-6px">${r.total}</span>` : ""}</div>
-          <div class="body">
-            <div class="row"><span class="name grow">${esc(r.name)}</span>${era(r.era)}</div>
-            <div class="pips">${r.rewards.map((x) => `<span class="pip ${x.have > 0 ? "ok" : ""} ${x.needed > x.have ? "want" : ""}"
-              title="${esc(x.name)} - ${esc(x.rarity || "")} · ${x.price != null ? x.price + "p" : "no price"} · own ${x.have}${x.needed > x.have ? " · needed" : ""}">
-              ${x.image ? `<img alt="" src="${esc(artUrl(x.image, 24))}" onerror="this.remove()">` : ""}</span>`).join("")}</div>
-            <div class="meta"><span>${plat(r.ev.Radiant)} radiant · ${plat(r.ev.Intact)} intact</span>
-              ${r.needsCount ? `<span class="pill lotus">${r.needsCount} needed</span>` : ""}
-              ${isOpen(r) ? `<span class="pill lotus">${icon("fissures")} open now</span>` : ""}
-              ${r.vaulted ? `<span class="pill vaulted">vaulted</span>` : ""}</div>
-            ${owned ? `<div class="meta">${esc(owned)}</div>` : ""}
-          </div></div>`;
-      }).join("") || `<div class="empty"><b>${st.owned ? "No relics tracked" : "No relics match"}</b>${st.owned ? "Import an inventory or set counts in a relic's details, or untick “Only mine”." : "Try another filter."}</div>`;
+      const missions = activeMissions(rotation);
+      missionKey = missions.map(f => f.id || f.node + f.expiry).join("|");
+      const byEra = new Map(eras.map(e => [e, missions.filter(f => f.eras.includes(e))]));
+      const q = st.q.trim().toLowerCase();
+      const rows = data.relics.filter(r => (!selectedEra || (selectedEra === "Omnia" ? ["Lith","Meso","Neo","Axi"].includes(r.era) : r.era === selectedEra)) &&
+        (!st.unvaulted || !r.vaulted) && (!st.open || byEra.get(r.era)?.length) &&
+        (!q || [r.name, ...r.rewards.map(x => x.name)].some(n => n.toLowerCase().includes(q))));
+      rows.sort((a,b) => (st.sort === "need" ? b.needsCount - a.needsCount : st.sort === "ev" ? b.ev.Radiant - a.ev.Radiant : 0) || a.name.localeCompare(b.name, "en", { numeric: true }));
+      el("[data-count]").textContent = `${fmt(rows.length)} relics`;
+      const feed = el("[data-feed]");
+      feed.textContent = !rotation?.available ? "Fissure schedule unavailable." : rotation.error ? "Showing the last available fissure schedule." : "";
+      feed.hidden = !feed.textContent;
+      el("[data-list]").innerHTML = rows.slice(0, limit).map(r => {
+        const matches = byEra.get(r.era) || [], f = matches[0];
+        const counts = Object.entries(r.counts).filter(([,n])=>n).map(([k,n])=>fmt(n)+" "+k).join(", ");
+        return `<article class="card relic-entry"><div class="relic-title">${art(r.image, "sm")}<div class="grow"><button type="button" class="relic-name" data-relic="${esc(r.name)}">${esc(r.name)}</button>
+          <div class="muted">${esc(counts || "None tracked")}</div></div>${era(r.era)}</div>
+          <dl><dt>Where to get it</dt><dd>${esc(r.source ? sourceLabel(r.source) : r.vaulted ? "Vaulted - check limited sources" : "No source in loaded tables")}</dd>
+          <dt>Where to open it</dt><dd>${f ? `${esc(f.node)} - ${esc(f.mission)} (${missionKind(f)})${matches.length > 1 ? ` +${matches.length-1} more` : ""}` : rotation?.available ? "No matching mission" : "Schedule unavailable"}</dd></dl>
+          <div class="relic-meta">${r.vaulted ? '<span class="pill vaulted">Vaulted</span>' : ""}${r.needsCount ? `<span class="pill lotus">${fmt(r.needsCount)} needed drops</span>` : ""}
+          <span>${plat(r.ev.Radiant)} radiant / ${plat(r.ev.Intact)} intact</span></div>
+          <details><summary>Rewards (${r.rewards.length})</summary><ul>${r.rewards.map(x=>`<li>${esc(x.name)} - ${esc(x.rarity || "Unknown rarity")}, ${fmt(x.have)} held</li>`).join("")}</ul></details></article>`;
+      }).join("") || '<div class="empty">No relics match. Change the filters or turn off Only mine to browse the catalog.</div>';
+      el("[data-more]").hidden = rows.length <= limit;
     };
     draw();
-    $("#q").oninput = (e) => { st.q = e.target.value; draw(); };
-    const seg = (id, key) => {
-      for (const b of view.querySelectorAll(`#${id} button`)) {
-        b.onclick = () => { st[key] = b.dataset.v; for (const x of view.querySelectorAll(`#${id} button`)) x.classList.toggle("on", x === b); draw(); };
-      }
+    const reset = () => { limit = 48; draw(); };
+    el("[data-search]").oninput = e => { st.q = e.target.value; reset(); };
+    el("[data-sort]").onchange = e => { st.sort = e.target.value; reset(); };
+    el("[data-era]").onchange = e => {
+      st.era = selectedEra = e.target.value;
+      if (linkedEra) {
+        Object.assign(catalogFilters, { era: selectedEra, owned, q: st.q, open: st.open, sort: st.sort, unvaulted: st.unvaulted });
+        location.hash = "#relics";
+      } else reset();
     };
-    seg("era", "era");
-    seg("sort", "sort");
-    $("#own").onchange = (e) => { st.owned = e.target.checked; app.refresh(); };
-    $("#unv").onchange = (e) => { st.unvaulted = e.target.checked; draw(); };
-    $("#list").onclick = (e) => { const c = e.target.closest("[data-relic]"); if (c) drawer.openRelic(c.dataset.relic); };
-  },
+    el("[data-open]").onchange = e => { st.open = e.target.checked; reset(); };
+    el("[data-unvaulted]").onchange = e => { st.unvaulted = e.target.checked; reset(); };
+    el("[data-owned]").onchange = e => {
+      st.owned = e.target.checked;
+      if (params.has("scope")) { params.set("scope", st.owned ? "owned" : "all"); location.hash = "#relics?" + params; }
+      else app.refresh();
+    };
+    el("[data-more]").onclick = () => { limit += 48; draw(); };
+    el("[data-list]").onclick = e => { const b = e.target.closest("[data-relic]"); if (b) drawer.openRelic(b.dataset.relic); };
+    app.every(() => { if (live() && activeMissions(rotation).map(f => f.id || f.node + f.expiry).join("|") !== missionKey) draw(); }, 1000);
+    app.every(async () => {
+      const updated = await api("fissures/rotation").catch(() => ({ ...rotation, error: true }));
+      if (live() && JSON.stringify(updated) !== JSON.stringify(rotation)) { rotation = updated; draw(); }
+    }, 60000);
+  }
 };

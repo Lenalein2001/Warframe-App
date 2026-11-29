@@ -4,6 +4,12 @@ using System.Text.RegularExpressions;
 
 namespace WarframeCompanion.Services;
 
+internal sealed record FissureMission(string? Id, string Tier, string? Mission, string Node, string? Enemy,
+    string? Activation, string Expiry, bool Storm, bool Hard, long TierNum, string[] Eras)
+{
+    public string Watch => $"{Tier}|{Mission}|{(Storm ? "storm" : Hard ? "steel" : "normal")}";
+}
+
 public sealed class WorldService(CachedJson cache, string platform)
 {
     private JsonNode? raw;
@@ -43,20 +49,35 @@ public sealed class WorldService(CachedJson cache, string platform)
         return midnight.AddDays(days == 0 ? 7 : days);
     }
     public static double? Epoch(string? text) => DateTimeOffset.TryParse(text, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out var time) ? time.ToUnixTimeMilliseconds() / 1000.0 : null;
-    public JsonNode Fissures(GameView view, JsonNode? watch)
+    internal static FissureMission[] ActiveMissions(JsonNode? feed, double now) => J.A(feed, "fissures").OfType<JsonObject>()
+        .Where(f => !J.B(f["expired"]) && Epoch(J.S(f, "expiry")) > now &&
+            (f["activation"] == null || Epoch(J.S(f, "activation")) <= now) && J.S(f, "node") != null && J.S(f, "tier") != null)
+        .Select(f => {
+            var tier = J.S(f, "tier")!;
+            return new FissureMission(J.S(f, "id"), tier, J.S(f, "missionType"), J.S(f, "node")!, J.S(f, "enemy"),
+                J.S(f, "activation"), J.S(f, "expiry")!, J.B(f["isStorm"]), J.B(f["isHard"]), J.N(f, "tierNum", 9),
+                tier == "Omnia" ? ["Lith", "Meso", "Neo", "Axi"] : [tier]);
+        }).OrderBy(f => Epoch(f.Expiry)).ThenBy(f => f.Node, StringComparer.Ordinal).ToArray();
+
+    public JsonNode Rotation()
     {
-        var picks = view.RelicPicks(); var groups = J.O(picks).Select(p => p.Value).OfType<JsonNode>().ToArray();
+        var feed = raw;
+        return J.Node(new { available = feed?["fissures"] is JsonArray, error = Error, fissures = ActiveMissions(feed, J.Now) });
+    }
+
+    public JsonNode Fissures(GameView view, JsonNode? watch) => Fissures(view, watch, raw, Error, J.Now);
+    internal static JsonNode Fissures(GameView view, JsonNode? watch, JsonNode? feed, string? error, double now)
+    {
+        var missions = ActiveMissions(feed, now);
+        var picks = missions.Length == 0 ? new JsonObject() : view.RelicPicks();
+        var groups = J.O(picks).Where(p => p.Key is "Lith" or "Meso" or "Neo" or "Axi").Select(p => p.Value).OfType<JsonNode>().ToArray();
         var best = groups.Select(g => J.Get(g, "best")).OfType<JsonNode>().OrderByDescending(b => J.N(b, "needs")).ThenByDescending(b => J.D(J.Get(b, "ev")) ?? 0).FirstOrDefault();
         var all = J.Node(new { owned = groups.Sum(g => J.N(g, "owned")), kinds = groups.Sum(g => J.N(g, "kinds")), best });
-        var rows = J.A(raw, "fissures").Where(f => !J.B(J.Get(f, "expired"))).Select(f =>
-        {
-            var storm = J.B(J.Get(f, "isStorm")); var hard = J.B(J.Get(f, "isHard")); var tier = J.S(f, "tier"); var mission = J.S(f, "missionType");
-            return new { id = J.S(f, "id"), tier, mission, node = J.S(f, "node"), enemy = J.S(f, "enemy"), activation = J.S(f, "activation"), expiry = J.S(f, "expiry"), storm, hard, tierNum = J.N(f, "tierNum", 9),
-                relics = tier == "Omnia" ? all : J.Get(picks, tier ?? ""), watch = $"{tier}|{mission}|{(storm ? "storm" : hard ? "steel" : "normal")}" };
-        }).OrderBy(f => f.storm).ThenBy(f => f.hard).ThenBy(f => f.tierNum).ThenBy(f => f.expiry, StringComparer.Ordinal);
-        return J.Node(new { fissures = rows, error = Error, watch = watch ?? new JsonArray() });
+        var rows = missions.Select(f => new { f.Id, f.Tier, f.Mission, f.Node, f.Enemy, f.Activation, f.Expiry, f.Storm, f.Hard,
+            f.TierNum, f.Watch, f.Eras, relics = f.Tier == "Omnia" ? all : J.Get(picks, f.Tier) });
+        return J.Node(new { accountKey = view.Owner, inventoryKnown = view.Inventory != null, available = feed?["fissures"] is JsonArray, fissures = rows, error, watch = watch ?? new JsonArray() });
     }
-    public HashSet<string> OpenEras => J.A(raw, "fissures").Where(f => !J.B(J.Get(f, "expired")) && !J.B(J.Get(f, "isStorm"))).Select(f => J.S(f, "tier")).OfType<string>().ToHashSet();
+    public HashSet<string> OpenEras => ActiveMissions(raw, J.Now).SelectMany(f => f.Eras).ToHashSet();
     public static string RewardText(JsonNode? reward)
     {
         var result = J.A(reward, "items").Select(J.S).OfType<string>().ToList();

@@ -28,7 +28,13 @@ The planner uses the selected account's last confirmed sync, counts shared parts
 
 In **Farming**, matching goals show whether equipment was offered in Teshin's Cave. **World > Duviri** lists the saved offers and the weekly Circuit reset in your local time. An older or undated roll is labelled separately.
 
-## Recognition
+## Relic sources and active fissures
+
+**Relics** shows a listed drop source beside an active mission that can open each relic. Select the relic name to copy it and see every matching node, mission mode and expiry, followed by its acquisition sources, rotations and chances. Expand **Rewards** on a card to see what is inside.
+
+**Fissures** starts with all modes, including Steel Path and Railjack Void Storms. **Browse compatible relics** opens the catalog for that fissure even if you own none. Use **Only mine** to narrow the list to your inventory.
+
+## Screen recognition
 
 Public exports, profiles, logs, imports and optional read-only memory capture supply inventory and game data. Reward choices and on-screen riven cards use optional OCR. On Windows, select **Download and install OCR** under Settings > Reward screen and riven overlays. This downloads approximately 5 MB once; no administrator access or restart is needed. Inventory and collection features work without it. Linux uses Tesseract and English data from the distribution.
 

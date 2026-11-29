@@ -14,7 +14,7 @@ public sealed partial class GameView
     public JsonObject? Detail(string key, HashSet<string>? openEras = null)
     {
         openEras ??= [];
-        bool Open(string era) => openEras.Contains(era) || openEras.Contains("Omnia");
+        bool Open(string era) => openEras.Contains(era);
         JsonArray References(IEnumerable<PartRelic> relics) => J.Array(relics.Select(r => {
             var rel = Catalog.Relics.GetValueOrDefault(r.Relic); var owned = rel?.Uids.Values.Sum(Count) ?? 0;
             return new { relic = r.Relic, rarity = r.Rarity, chance = r.Chance, vaulted = r.Vaulted, owned, open = Open(rel?.Era ?? "") && (!r.Vaulted || owned > 0) };
@@ -78,7 +78,7 @@ public sealed partial class GameView
             return WithCommon((JsonObject)J.Node(new { kind = "drop", key, uid = key, name = entry.Name, image = entry.Image, drops = Catalog.Drops.ForName(entry.Name), dropCoverage = Coverage }));
         }
         var result = RelicRow(relic); result["kind"] = "relic"; result["key"] = name; result["open"] = Open(relic.Era) && (!relic.Vaulted || J.N(result, "total") > 0);
-        result["drops"] = J.Array(Catalog.Drops.ForName(name + " Relic")); result["dropCoverage"] = Coverage;
+        result["drops"] = J.Array(Catalog.Drops.RelicSources(name)); result["dropCoverage"] = Coverage;
         return WithCommon(result);
     }
 }

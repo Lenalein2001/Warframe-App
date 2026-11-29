@@ -12,6 +12,8 @@ public sealed class DropIndex
     public IEnumerable<Drop> ForName(string name, bool blueprint = false) => (byName.GetValueOrDefault(name) ?? [])
         .Concat(blueprint && !name.EndsWith(" Blueprint", StringComparison.OrdinalIgnoreCase) ? byName.GetValueOrDefault(name + " Blueprint") ?? [] : []);
     private void Add(Drop drop) { if (!byName.TryGetValue(drop.Item, out var list)) byName[drop.Item] = list = []; if (!list.Contains(drop)) list.Add(drop); }
+    public IEnumerable<Drop> RelicSources(string relic) => ForName(relic + " Relic").OrderBy(d => d.EnemyDropChance.HasValue)
+        .ThenByDescending(d => d.Chance).ThenBy(d => d.Location, StringComparer.Ordinal);
     public static DropIndex Build(IReadOnlyDictionary<string, JsonNode> tables, int total)
     {
         var result = new DropIndex { Total = total };

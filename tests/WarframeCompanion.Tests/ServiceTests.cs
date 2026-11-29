@@ -9,6 +9,41 @@ public static class ServiceTests
     private static JsonNode Json(string value) => JsonNode.Parse(value)!;
     public static void Register(Action<string, Action> test)
     {
+        test("Active fissures exclude expired and future missions and match held relics across modes", () => WithView((view, _) =>
+        {
+            const double now = 100;
+            var feed = Json("""
+              {"fissures":[
+              {"id":"storm","node":"Proxima","tier":"Lith","isStorm":true,"missionType":"Skirmish","expiry":"1970-01-01T00:04:00Z"},
+              {"id":"mixed","node":"Lua","tier":"Omnia","isHard":true,"missionType":"Survival","expiry":"1970-01-01T00:03:00Z"},
+              {"id":"requiem","node":"Fortress","tier":"Requiem","expiry":"1970-01-01T00:05:00Z"},
+              {"node":"Old","tier":"Neo","expiry":"1970-01-01T00:01:40Z"},
+              {"node":"Future","tier":"Axi","activation":"1970-01-01T00:02:00Z","expiry":"1970-01-01T00:06:00Z"},
+              {"node":"Bad","tier":"Meso","expiry":"invalid"},
+              {"node":"Cancelled","tier":"Meso","expired":true,"expiry":"1970-01-01T00:06:00Z"}]}
+              """);
+            var requiem = new GameRelic("Requiem I"); requiem.Uids["Intact"] = "/Requiem";
+            view.Catalog.Relics.Add(requiem.Name, requiem); view.Inventory!.Counts["/Requiem"] = 30;
+            var schedule = WorldService.Fissures(view, null, feed, null, now);
+            var rows = J.A(schedule, "fissures").ToList();
+            Equal(3, rows.Count); Equal("mixed", J.S(rows[0], "id"));
+            Equal("Lith,Meso,Neo,Axi", string.Join(",", J.A(rows[0], "eras").Select(J.S)));
+            Equal(2L, J.N(rows[0]["relics"], "owned")); Equal(2L, J.N(rows[1]["relics"], "owned"));
+            Equal(30L, J.N(rows[2]["relics"], "owned")); Equal("Lith|Skirmish|storm", J.S(rows[1], "watch"));
+            Equal(false, J.B(WorldService.Fissures(view, null, null, null, now)["available"]));
+            Equal(true, J.B(WorldService.Fissures(view, null, Json("""{"fissures":[]}"""), null, now)["available"]));
+        }));
+        test("Relic guide shows an obtainable location with the same rotation as the details", () => WithView((view, _) =>
+        {
+            view.Catalog.Drops = DropIndex.Build(new Dictionary<string,JsonNode> {
+                ["missionRewards"] = Json("""{"missionRewards":{"Void":{"Hepit":{"gameMode":"Capture","rewards":{"A":[{"itemName":"Lith T1 Relic","chance":13.3}]}}}}}""")
+            }, 11);
+            var card = J.A(view.Relics(true, sources: true)).Single();
+            var source = card["source"]!;
+            Equal("A", J.S(source, "rotation")); Equal("Capture", J.S(source, "mode"));
+            Equal(true, JsonNode.DeepEquals(source, J.A(view.Detail("Lith T1"), "drops").Single()));
+            Equal(13.3, J.D(source["chance"])); Equal(1L, J.N(view.Coverage, "available"));
+        }));
         test("Board relic planner ranks held refinements and spends shared stock only once", () => WithView((view, manual) =>
         {
             var cat = view.Catalog;

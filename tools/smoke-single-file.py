@@ -60,6 +60,11 @@ with tempfile.TemporaryDirectory(prefix='wfc-single-file-') as temporary:
             plan = request('api/tasks/relics')
             assert plan['accountKey'] is None and plan['status'] == 'inventory'
             assert request('js/farming-relics.js')
+            assert request('js/relic-locations.js')
+            guide = request('api/relics/guide?owned=1')
+            assert guide['accountKey'] is None and guide['relics'] == []
+            rotation = request('api/fissures/rotation')
+            assert not rotation['available'] and rotation['fissures'] == []
             changes = request('api/inventory/changes')
             assert changes['accountKey'] is None and changes['from'] is None and changes['to'] is None
             assert state['version'] == (Path(__file__).resolve().parents[1] / 'VERSION').read_text().strip()

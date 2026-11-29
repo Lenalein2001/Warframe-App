@@ -182,10 +182,19 @@ public sealed partial class GameView(Catalog catalog, InventorySnapshot? invento
         return (JsonObject)J.Node(new { name = relic.Name, era = relic.Era, vaulted = relic.Vaulted, counts, image = Services.Catalog.ImageUrl(relic.Image), total, uids = relic.Uids,
             rewards, needsCount = rewards.Count(r => r.needed > r.have), slug = relicSlug, ev = ev.ToDictionary(p => p.Key, p => Math.Round(p.Value, 1, MidpointRounding.ToEven)), price = Market.Price(relicSlug, total > 0)?.Sell });
     }
-    public JsonArray Relics(bool ownedOnly)
+    public JsonArray Relics(bool ownedOnly, bool sources = false)
     {
         var needed = NeededParts(); var eras = new[] { "Lith", "Meso", "Neo", "Axi", "Requiem" };
-        return J.Array(Catalog.Relics.Values.OrderBy(r => Array.IndexOf(eras, r.Era)).ThenBy(r => r.Name, StringComparer.Ordinal).Select(r => RelicRow(r, needed)).Where(r => !ownedOnly || J.N(r, "total") > 0));
+        return J.Array(Catalog.Relics.Values.Where(r => !ownedOnly || r.Uids.Values.Any(uid => Count(uid) > 0))
+            .OrderBy(r => Array.IndexOf(eras, r.Era)).ThenBy(r => r.Name, StringComparer.Ordinal).Select(r => {
+                var row = RelicRow(r, needed);
+                if (sources)
+                {
+                    var drop = Catalog.Drops.RelicSources(r.Name).FirstOrDefault();
+                    row["source"] = J.Node(drop);
+                }
+                return row;
+            }));
     }
     public JsonNode RelicPicks()
     {

@@ -186,6 +186,7 @@ public sealed partial class CompanionRuntime : IAsyncDisposable
     public JsonNode Get(string path, IReadOnlyDictionary<string, string> query)
     {
         if (path == "state") return Summary(); if (path == "settings") return GetSettings();
+        if (path == "fissures/rotation") return World.Rotation();
         var view = View(path == "inventory/changes", out var previous, out var accountKey);
         var farming = new FarmingPlanner(view); string Q(string key) => query.GetValueOrDefault(key) ?? "";
         return path switch
@@ -195,6 +196,7 @@ public sealed partial class CompanionRuntime : IAsyncDisposable
             "inventory/changes" => view.InventoryChanges(previous),
             "foundry" => J.Node(new { accountKey, pending = view.PendingFoundry(), items = J.A(view.Craftable()).Concat(J.A(view.Crafts())) }),
             "relics" => view.Relics(Q("owned") == "1"), "trade" => J.Node(new { rows = view.Trade(), source = view.Inventory == null ? "manual" : "inventory" }),
+            "relics/guide" => J.Node(new { accountKey, relics = view.Relics(Q("owned") == "1", sources: true), coverage = view.Coverage, rotation = World.Rotation() }),
             "find" => view.Find(Q("q")), "find-task" => farming.Find(Q("q")), "tasks" => farming.Board(),
             "tasks/relics" => view.FarmingRelics(),
             "task" => farming.Detail(Q("uid"), World.OpenEras) ?? throw new InventoryException("Unknown farming task."),

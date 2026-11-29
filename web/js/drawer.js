@@ -3,9 +3,11 @@
 import { $, artUrl, act, api, art, duc, era, esc, fmt, hydrateIcons, icon, plat, statusPill, TASK_STATE, toast } from "./lib.js";
 import { ICON, gimg } from "./game.js";
 import { copyRelicName } from "./clipboard.js";
+import { activeMissions, openingLocations } from "./relic-locations.js";
 
 let stack = [];
 let requestVersion = 0;
+let missionTimer;
 
 export const isOpen = () => !$("#drawer").hidden;
 
@@ -22,6 +24,7 @@ export function openRelic(name) {
 const changed = () => window.dispatchEvent(new CustomEvent("wfp:changed"));
 
 export function close() {
+  clearInterval(missionTimer);
   requestVersion++;
   $("#drawer").hidden = true;
   $("#scrim").hidden = true;
@@ -33,6 +36,7 @@ export function close() {
 
 /** `opts.focusTarget`: for a farming task, start in its goal field. */
 export async function open(key, push = true, opts = {}) {
+  clearInterval(missionTimer);
   const version = ++requestVersion;
   if (push) stack.push(key);
   const d = $("#drawer");
@@ -66,6 +70,28 @@ export async function open(key, push = true, opts = {}) {
     </div>${body}${craftingUses(x)}`;
   hydrateIcons(d);
   wire(d, x, version);
+  if (x.kind === "relic") {
+    const panel = d.querySelector("[data-open-locations]");
+    const link = d.querySelector("[data-fissures]");
+    link.onclick = close;
+    let rotation, previous, nextRead = 0, busy = false;
+    const update = async () => {
+      if (busy || version !== requestVersion) return;
+      if (Date.now() >= nextRead) {
+        nextRead = Date.now() + 60000;
+        busy = true;
+        try { rotation = await api("fissures/rotation"); }
+        catch { rotation = { ...rotation, error: true }; }
+        finally { busy = false; }
+        if (version !== requestVersion) return;
+        previous = null;
+      }
+      const count = activeMissions(rotation, x.era).length;
+      if (count !== previous) { panel.innerHTML = openingLocations(rotation, x.era); previous = count; }
+    };
+    missionTimer = setInterval(update, 1000);
+    void update();
+  }
   // Keyboard users land in the drawer, on its close button.
   d.querySelector("[data-close]").focus();
 }
@@ -366,10 +392,11 @@ function acquisition(name, drops, coverage, extra = "") {
     ? `Some drop tables are unavailable (${coverage.available}/${coverage.total} loaded).`
     : "Drop tables do not include every purchase, quest or time-limited source.";
   return `<div class="dsec"><h2>Where to get it</h2>
-    <p class="muted" style="font-size:13px">${esc(note)} Chances are per listed reward roll; enemy chances are conditional on a mod or blueprint drop. Data from <a href="https://drops.warframestat.us/" target="_blank" rel="noopener">WFCD's drop tables</a> may be cached.</p>
+    ${coverage?.available < coverage?.total ? `<p class="muted">${fmt(coverage.available)} of ${fmt(coverage.total)} drop tables loaded.</p>` : ""}
     ${extra}${rows.length ? `<div class="list">${dropRows(rows.slice(0, 8))}</div>
       ${rows.length > 8 ? `<details class="more"><summary>Show ${rows.length - 8} more sources</summary><div class="list">${dropRows(rows.slice(8))}</div></details>` : ""}`
       : `<div class="muted">No matching direct drops in the available tables. Check any parts and the wiki for other sources.</div>`}
+    <details class="more"><summary>Drop rates and coverage</summary><p class="muted">${esc(note)} Chances are per listed reward roll. Enemy chances are conditional on a mod or blueprint drop. <a href="https://drops.warframestat.us/" target="_blank" rel="noopener">WFCD drop tables</a></p></details>
     <a class="btn ghost" style="margin-top:8px" href="${esc(wiki(name))}" target="_blank" rel="noopener">${icon("link")} ${esc(name)} on the Warframe Wiki</a></div>`;
 }
 
@@ -441,15 +468,17 @@ function relic(x) {
   return `<div class="dhead">${art(x.image, "xl")}<div class="grow"><h2>${esc(x.name)} Relic</h2>
       <button type="button" class="ghost" data-copy-relic="${esc(x.name)}" title="Copy the name for Warframe search">Copy name</button>
       <div class="row wrap">${era(x.era)}${x.vaulted ? `<span class="pill vaulted">Vaulted</span>` : ""}
-        ${x.open ? `<span class="pill lotus">${icon("fissures")} Fissure open now</span>` : ""}</div></div></div>
+        </div></div></div>
+    <section class="dsec"><h2>Where to open it now</h2><div data-open-locations role="status">Checking fissures...</div>
+      <a data-fissures href="#fissures?era=${encodeURIComponent(x.era)}">See compatible fissures</a></section>
+    ${acquisition(`${x.name} Relic`, x.drops, x.dropCoverage, x.vaulted ? '<p class="muted">Vaulted. Listed acquisition sources may be time-limited.</p>' : "")}
     <div class="kv">
       <div><span>Owned</span><b>${fmt(x.total)}</b></div>
       <div><span>Value radiant</span><b>${plat(x.ev.Radiant)}</b></div>
       <div><span>Value intact</span><b>${plat(x.ev.Intact)}</b></div>
     </div>
     <div class="dsec"><h2>Owned by refinement</h2><div class="kv" style="grid-template-columns:repeat(4,minmax(0,1fr))">${counts}</div></div>
-    ${acquisition(`${x.name} Relic`, x.drops, x.dropCoverage, x.vaulted ? `<p class="muted">This relic is vaulted; current sources may be time-limited.</p>` : "")}
-    <div class="dsec"><h2>Drops</h2><div class="list">${rows}</div></div>`;
+    <div class="dsec"><h2>Rewards inside this relic</h2><div class="list">${rows}</div></div>`;
 }
 
 function wire(d, x, version) {
