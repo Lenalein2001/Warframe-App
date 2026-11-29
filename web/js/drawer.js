@@ -267,7 +267,7 @@ function taskItem(t) {
   const materials = t.materials || [];
   const short = materials.some((m) => m.have != null && m.have < m.count) || (t.credits?.have != null && t.credits.have < t.credits.need);
   const unknown = parts.filter((p) => p.recipeUnknown && p.have >= p.need);
-  const next = t.state === "done" ? "" : missing.length ? `Consider starting with ${missing[0].name}.`
+  const next = ["done", "ready", "pending", "building"].includes(t.state) ? "" : missing.length ? `Consider starting with ${missing[0].name}.`
     : unknown.length && !short ? `The game data has no recipe for ${unknown.map((p) => p.name).join(", ")} yet: the foundry in game shows what crafting it takes.`
     : t.state === "resources" ? "Every part is there: farm the resources marked short below." : "";
   const credits = t.credits?.need ? `<div class="list-row res-row"><img class="res-pic" alt="" src="icons/credits.png">

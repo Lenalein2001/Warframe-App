@@ -1,6 +1,44 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
+test("Prime sets count missing copies, search part names, and bind tracking to the displayed account", async t => {
+  const nodes = new Map();
+  const el = key => { if (!nodes.has(key)) nodes.set(key, { append() {} }); return nodes.get(key); };
+  globalThis.document = { querySelector: el, createElement: () => ({ remove() {} }) };
+  globalThis.window = { dispatchEvent() {} };
+  globalThis.location = { hash: "#primes" };
+  t.mock.method(globalThis, "setInterval", () => 0);
+  t.mock.method(globalThis, "setTimeout", () => 0);
+  const { default: primes } = await import("../web/js/pages/primes.js");
+  const part = { uid: "/part", name: "Receiver", need: 2, have: 1 };
+  const row = { uid: "/one", name: "<First Prime>", parts: [part], have: 1, need: 2, complete: false };
+  const data = { accountKey: "one", inventoryKnown: true, tracked: [], sets: [row,
+    { ...row, uid: "/two", name: "Second Prime", have: 0, parts: [{ ...part, have: 0 }] }] };
+  let saved, refreshes = 0;
+  globalThis.fetch = async (url, options) => {
+    if (options.body) { assert.equal(url, "/api/manual/task"); saved = JSON.parse(options.body); }
+    return { ok: true, json: async () => options.body ? { ok: true } : data };
+  };
+  const app = { state: { account: { key: "one" } }, refresh: () => refreshes++ };
+  const view = { querySelector: el, querySelectorAll: () => [] };
+  await primes.render(view, {}, app);
+  el("[data-progress]").onchange({ target: { value: "near" } });
+  el("[data-search]").oninput({ target: { value: "receiver" } });
+  const sets = el("[data-sets]");
+  assert.match(sets.innerHTML, /&lt;First Prime&gt;/); assert.doesNotMatch(sets.innerHTML, /Second Prime/);
+  assert.match(sets.innerHTML, /Receiver &times;1/);
+  await sets.onclick({ target: { closest: s => s === "[data-track]" ? { dataset: { track: "/one" } } : null } });
+  assert.deepEqual(saved, { accountKey: "one", uid: "/one", onBoard: true });
+  assert.match(sets.innerHTML, /View farming goal/);
+  app.state.account.key = "two";
+  await primes.render(view, {}, app);
+  assert.match(view.innerHTML, /Updating selected account/);
+  primes.onState(app.state); assert.equal(refreshes, 1);
+  data.accountKey = "two"; data.inventoryKnown = false;
+  await primes.render(view, {}, app);
+  assert.match(sets.innerHTML, /Second Prime/); assert.match(sets.innerHTML, /Unrecorded copies/);
+});
+
 test("finished-goal preview lists the reviewed goals and submits their account and signature", async t => {
   const controls = new Map();
   function control(key) {

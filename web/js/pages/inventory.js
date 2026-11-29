@@ -5,7 +5,8 @@ import { $, act, api, artUrl, debounce, esc, fmt, ago } from "../lib.js";
 import { changesPanel, defaultChangeFilters, goalLink } from "../inventory-changes.js";
 import * as drawer from "../drawer.js";
 
-const st = { q: "", kind: "", sort: "name", tradable: false, weapons: false, mastered: false, crafting: "", limit: 240 };
+const defaults = { q: "", kind: "", sort: "name", tradable: false, tracked: false, weapons: false, mastered: false, crafting: "", limit: 240 };
+const st = { ...defaults };
 // Kinds the details panel knows; the rest have nothing more to show.
 const DETAILS = new Set(["Warframes", "Primary", "Secondary", "Melee", "Sentinels", "Archwing", "Arch-Gun", "Arch-Melee",
   "Pets", "Misc", "Prime parts", "Parts", "Relics"]);
@@ -121,6 +122,7 @@ export default {
     if (lastAccount !== app.state?.account?.key) {
       if (lastAccount != null) view.innerHTML = '<p class="muted" role="status">Updating selected account...</p>';
       changeFilters = defaultChangeFilters();
+      Object.assign(st, defaults);
       Object.assign(copyFilters, { query: "", balance: "all", limit: 80 });
     }
     lastAccount = app.state?.account?.key;
@@ -154,6 +156,7 @@ export default {
     const kinds = new Map();
     for (const x of items) kinds.set(group(x.kind), (kinds.get(group(x.kind)) || 0) + 1);
     const chips = [...kinds].sort((a, b) => b[1] - a[1]);
+    const reviewOpen = view.querySelector("#weapon-review")?.open ?? (st.weapons || st.mastered || !!st.crafting);
     view.innerHTML = `<div class="page">
       <div class="page-head"><div><h1>Inventory</h1><p>${fmt(items.length)} stacks - ${esc(data.source || "")} ${ago(data.imported)}</p></div></div>
       ${navigation(tab)}${pending}<div class="tiles cur-row">${cur("platinum", c.platinum, "Platinum")}${cur("credits", c.credits, "Credits")}${cur("endo", c.endo, "Endo")}${cur("ducats", c.ducats, "Ducats")}</div>
@@ -161,24 +164,26 @@ export default {
         <input type="search" id="q" placeholder="Search the inventory" value="${esc(st.q)}" aria-label="Search">
         <div class="seg" id="sort">${SORTS.map(([v, l]) => `<button data-v="${v}" class="${st.sort === v ? "on" : ""}">${l}</button>`).join("")}</div>
         <label class="check"><input type="checkbox" id="trade" ${st.tradable ? "checked" : ""}>Tradable</label>
+        <label class="check"><input type="checkbox" id="tracked" ${st.tracked ? "checked" : ""}>On farming board</label>
+        <button id="clear-filters" class="ghost">Clear filters</button>
         <span class="count" id="cnt"></span>
       </div>
+      <details id="weapon-review" class="inventory-review"${reviewOpen ? " open" : ""}><summary>Weapons and crafting <span data-review-count></span></summary>
       <div class="toolbar" aria-label="Inventory use filters">
         <label class="check"><input type="checkbox" id="weapons" ${st.weapons ? "checked" : ""}>Weapons</label>
         <label class="check"><input type="checkbox" id="mastered" ${st.mastered ? "checked" : ""}>Mastered</label>
         <label>Crafting use <select id="crafting">${[["", "Any"], ["used", "Used in a recipe"], ["none", "No known crafting uses"], ["unknown", "Recipe data unavailable"]].map(([v, l]) => `<option value="${v}" ${st.crafting === v ? "selected" : ""}>${l}</option>`).join("")}</select></label>
         <button id="review-weapons" class="ghost" title="Show mastered weapons with no known crafting uses">Review mastered weapons</button>
         <a class="btn ghost" href="#inventory?tab=copies&amp;review=mastered">Copies to keep for mastered weapons</a>
-        <button id="clear-filters" class="ghost">Clear filters</button>
       </div>
-      <p class="muted">Crafting uses are based on loaded recipes. Mastery is account-wide; check upgrades, loadouts and individual copies before selling in-game.</p>
+      <p class="muted">Mastery applies to the account. Check upgrades and loadouts on each copy before selling.</p></details>
       <div class="kind-chips" id="kinds"><button class="chip ${st.kind ? "" : "on"}" data-kind="">All <span>${fmt(items.length)}</span></button>
         ${chips.map(([k, n]) => `<button class="chip ${st.kind === k ? "on" : ""}" data-kind="${esc(k)}">${esc(k)} <span>${fmt(n)}</span></button>`).join("")}</div>
       <div class="inv-grid" id="grid"></div>
       <div id="more" style="margin-top:12px"></div></div>`;
     const draw = () => {
       const q = st.q.toLowerCase();
-      const rows = items.filter((x) => (!st.kind || group(x.kind) === st.kind) && (!st.tradable || x.slug)
+      const rows = items.filter((x) => (!st.kind || group(x.kind) === st.kind) && (!st.tradable || x.slug) && (!st.tracked || x.onBoard)
         && (!st.weapons || x.isWeapon) && (!st.mastered || x.mastered === true)
         && (!st.crafting || (st.crafting === "used" ? x.craftingUses > 0 : st.crafting === "none" ? x.craftingKnown && !x.craftingUses : !x.craftingKnown && !x.craftingUses))
         && (!q || x.name.toLowerCase().includes(q) || x.kind.toLowerCase().includes(q)));
@@ -186,7 +191,9 @@ export default {
         : st.sort === "value" ? (a, b) => value(b) - value(a) || (b.ducats || 0) - (a.ducats || 0)
           : (a, b) => a.name.localeCompare(b.name));
       $("#cnt").textContent = `${fmt(rows.length)} shown`;
-      $("#clear-filters").disabled = !(st.q || st.kind || st.tradable || st.weapons || st.mastered || st.crafting);
+      $("#clear-filters").disabled = !(st.q || st.kind || st.tradable || st.tracked || st.weapons || st.mastered || st.crafting);
+      const active = Number(st.weapons) + Number(st.mastered) + Number(!!st.crafting);
+      view.querySelector("[data-review-count]").textContent = active ? `(${active} active)` : "";
       $("#grid").innerHTML = rows.slice(0, st.limit).map(tile).join("")
         || `<div class="empty" style="grid-column:1/-1"><b>Nothing matches</b>Change the search or use Clear filters to show all items.</div>`;
       $("#more").innerHTML = rows.length > st.limit ? `<button id="moreBtn">Show ${fmt(Math.min(240, rows.length - st.limit))} more</button>` : "";
@@ -195,18 +202,20 @@ export default {
     };
     draw();
     $("#clear-filters").onclick = () => {
-      st.q = st.kind = st.crafting = ""; st.tradable = st.weapons = st.mastered = false; st.limit = 240;
+      st.q = st.kind = st.crafting = ""; st.tradable = st.tracked = st.weapons = st.mastered = false; st.limit = 240;
       $("#q").value = $("#crafting").value = "";
-      for (const key of ["trade", "weapons", "mastered"]) $("#" + key).checked = false;
+      for (const key of ["trade", "tracked", "weapons", "mastered"]) $("#" + key).checked = false;
       for (const chip of view.querySelectorAll("#kinds .chip")) chip.classList.toggle("on", chip.dataset.kind === "");
       draw();
     };
     $("#q").oninput = debounce((e) => { st.q = e.target.value; st.limit = 240; draw(); }, 120);
     $("#trade").onchange = (e) => { st.tradable = e.target.checked; draw(); };
+    $("#tracked").onchange = (e) => { st.tracked = e.target.checked; st.limit = 240; draw(); };
     for (const key of ["weapons", "mastered"]) $("#" + key).onchange = (e) => { st[key] = e.target.checked; st.limit = 240; draw(); };
     $("#crafting").onchange = (e) => { st.crafting = e.target.value; st.limit = 240; draw(); };
     $("#review-weapons").onclick = () => {
-      st.weapons = st.mastered = true; st.crafting = "none"; st.kind = ""; st.q = ""; st.tradable = false; st.limit = 240;
+      st.weapons = st.mastered = true; st.crafting = "none"; st.kind = ""; st.q = ""; st.tracked = st.tradable = false; st.limit = 240;
+      $("#tracked").checked = false;
       $("#weapons").checked = $("#mastered").checked = true; $("#crafting").value = "none"; $("#q").value = ""; $("#trade").checked = false;
       for (const x of view.querySelectorAll("#kinds .chip")) x.classList.toggle("on", x.dataset.kind === "");
       draw();

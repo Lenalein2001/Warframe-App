@@ -138,12 +138,13 @@ public sealed partial class GameView(Catalog catalog, InventorySnapshot? invento
     public JsonNode InventoryRows()
     {
         if (Inventory == null) return J.Node(new { accountKey = Owner, items = Array.Empty<object>(), source = (string?)null, pending = Pending.Count, pendingGroups = PendingGroups() });
+        var goals = Manual.Tasks.Select(t => t.Uid).ToHashSet(StringComparer.Ordinal);
         var entries = Inventory.Equipment.Select(p => (p.Key, p.Value.Count)).Concat(Inventory.Counts.Where(p => p.Value > 0 && !Inventory.Equipment.ContainsKey(p.Key)).Select(p => (p.Key, p.Value)));
         var rows = entries.Select(p => { var (name, kind, image) = InventoryEntry(p.Key); var slug = Market.Slug(p.Key, null, name); if (Market.Item(slug) == null) slug = null;
             var item = Catalog.Items.GetValueOrDefault(p.Key);
             var uses = Catalog.CraftingUses.GetValueOrDefault(p.Key) ?? [];
             return new { uid = p.Key, name, kind, count = p.Item2, image, price = Market.Price(slug, false)?.Sell, ducats = Market.Item(slug)?.Ducats, slug,
-                isWeapon = IsWeapon(item),
+                isWeapon = IsWeapon(item), onBoard = goals.Contains(p.Key),
                 mastered = item == null ? (bool?)null : Status(item).Status == "mastered", craftingUses = uses.Length,
                 craftingKnown = Catalog.RecipesAvailable,
                 hasDetail = item != null || Catalog.Aliases.ContainsKey(p.Key) || Catalog.RelicUids.ContainsKey(p.Key) || Catalog.Inventory.ContainsKey(p.Key) || Catalog.Lookup.ContainsKey(p.Key),

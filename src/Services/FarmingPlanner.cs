@@ -12,6 +12,9 @@ public sealed record FarmingPlan(List<PlannedPart> Parts, List<RequiredItem> Req
 
 public sealed class FarmingPlanner(GameView view)
 {
+    private HashSet<string?>? buildingOutputs;
+    private HashSet<string?> BuildingOutputs => buildingOutputs ??= (view.Inventory?.Foundry ?? [])
+        .Select(job => view.Catalog.Recipes.GetValueOrDefault(job.Recipe)?.Result).ToHashSet();
     public FarmingThing? Thing(string uid)
     {
         if (view.Catalog.Items.GetValueOrDefault(uid) is { } item) return new("item", item.Name, Catalog.ImageUrl(item.Image), item.Category, null);
@@ -75,13 +78,14 @@ public sealed class FarmingPlanner(GameView view)
             var shortfalls = plan.Materials.Values.Where(n => view.Count(n.Uid) < n.Count).Select(n => n.Name).ToList();
             if (view.Inventory?.Currencies.Credits is { } money && money < plan.Credits) shortfalls.Add("Credits");
             var unknown = plan.Parts.Count(p => p.RecipeUnknown);
-            if (st.Owned > 0 || st.Building) { state = "done"; note = st.Owned > 0 ? "Owned" : "Building in the foundry"; have = need = 1; }
+            if (st.Owned > 0) { state = "done"; note = "Owned"; have = need = 1; }
+            else if (st.Building || BuildingOutputs.Contains(item.Uid)) { state = "building"; note = "Building in the foundry"; have = need = 1; }
             else if (need == 0) { state = "missing"; note = "Not owned"; have = 0; need = 1; }
             else if (missing.Length > 0) { state = "missing"; note = missing.Length == 1 ? "Missing " + missing[0] : $"Missing {need - have} of {need} parts"; }
             else if (shortfalls.Count > 0) { state = "resources"; note = shortfalls.Count == 1 ? "Short of " + shortfalls[0] : $"Short of {shortfalls.Count} resources"; need = Math.Max(1, plan.Materials.Count + (plan.Credits > 0 ? 1 : 0)); have = Math.Max(0, need - shortfalls.Count); }
             else if (unknown > 0 || plan.Credits > 0 && view.Inventory?.Currencies.Credits == null)
             { state = "resources"; note = unknown > 0 ? $"Recipes of {unknown} parts unknown" : "Credits unknown"; have = plan.Materials.Count; need = have + Math.Max(1, unknown); }
-            else { state = "done"; note = plan.Parts.Any(p => p.Crafting > 0) ? "Ready once its parts are crafted" : "Ready to build"; have = need = 1; }
+            else { state = plan.Parts.Any(p => p.Crafting > 0) ? "building" : "ready"; note = state == "building" ? "Waiting for the parts in your foundry" : "Ready to build"; have = need = 1; }
         }
         else
         {
@@ -89,6 +93,8 @@ public sealed class FarmingPlanner(GameView view)
             state = held.Count >= target ? "done" : "missing";
             note = t.Kind is "mod" or "arcane" && target == 1 ? held.Count > 0 ? "Owned" : "Not owned" : held.Count.ToString("N0", CultureInfo.InvariantCulture) + " of " + target.ToString("N0", CultureInfo.InvariantCulture) + (t.Kind is "mod" or "arcane" ? " copies" : "");
         }
+        if (state == "done" && view.Pending.Any(a => a.Effects.Any(e => e.Uid == task.Uid && e.Change > 0)))
+        { state = "pending"; note = "Waiting for inventory confirmation"; }
         return (JsonObject)J.Node(new { uid = task.Uid, kind = t.Kind, name = t.Name, image = t.Image, sub = t.Sub, state, note, have, need });
     }
     public JsonNode Board(bool summary = false)

@@ -595,13 +595,23 @@ details.more summary:hover { color: var(--text); }
 /* One card per task, coloured by how far it is: --c is red, yellow or green. */
 #taskSearch { width: min(520px, 100%); }
 .task-results { margin: -6px 0 18px; max-width: 760px; }
-.task-legend { display: flex; flex-wrap: wrap; gap: 8px 20px; margin: 0 0 14px; font-size: 13.5px; color: var(--text-2); }
-.task-legend span { display: inline-flex; align-items: center; gap: 8px; }
-.task-legend i { width: 10px; height: 10px; border-radius: 3px; background: var(--c); }
-.task-legend b { font: 700 16px/1 var(--display); color: var(--text); }
-.task-legend .missing, .task-card.missing { --c: var(--bad); --c-bg: var(--bad-bg); }
-.task-legend .resources, .task-card.resources { --c: var(--amber); --c-bg: var(--amber-bg); }
-.task-legend .done, .task-card.done { --c: var(--good); --c-bg: var(--good-bg); }
+.inventory-review { margin: 0 0 14px; }
+.inventory-review summary { width: fit-content; cursor: pointer; color: var(--text-2); }
+.inventory-review[open] summary { margin-bottom: 12px; }
+.prime-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 295px), 1fr)); gap: 12px; }
+.prime-set { margin: 0; padding: 14px; display: grid; align-content: start; gap: 10px; min-width: 0; }
+.prime-heading, .prime-missing { display: flex; align-items: center; gap: 8px; }
+.prime-heading .relic-name { font: 600 20px/1.2 var(--display); }
+.prime-heading .grow { min-width: 0; overflow-wrap: anywhere; }
+.prime-missing { flex-wrap: wrap; font-size: 13px; color: var(--muted); }
+.prime-set > button, .prime-set > a { justify-self: start; }
+.goal-group { margin-bottom: 20px; }
+.goal-group h2 { display: flex; gap: 8px; align-items: baseline; }
+.task-card.missing { --c: var(--bad); --c-bg: var(--bad-bg); }
+.task-card.resources, .task-card.pending { --c: var(--amber); --c-bg: var(--amber-bg); }
+.task-card.ready, .task-card.building { --c: var(--lotus); --c-bg: var(--lotus-bg); }
+.task-card.done { --c: var(--good); --c-bg: var(--good-bg); }
+.task-card.no-art { grid-template-columns: minmax(0,1fr); }
 .task-board { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 12px; }
 .task-card {
   --c: var(--line-2); --c-bg: transparent;

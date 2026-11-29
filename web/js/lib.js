@@ -153,7 +153,7 @@ export const art = (src, cls = "") => (src
 
 export const STATUS = { mastered: "Mastered", leveling: "Leveling", missing: "Not levelled" };
 /** A farming task's colour (src/tasks.rs): red, yellow, green. */
-export const TASK_STATE = { missing: "Missing", resources: "Needs resources", done: "Done" };
+export const TASK_STATE = { missing: "Collect", resources: "Check requirements", ready: "Ready to build", building: "In the foundry", pending: "Awaiting sync", done: "Goal reached" };
 export const statusPill = (s) => `<span class="pill ${esc(s)}">${STATUS[s] || esc(s)}</span>`;
 export const era = (e) => `<span class="era ${esc(e)}">${esc(e)}</span>`;
 

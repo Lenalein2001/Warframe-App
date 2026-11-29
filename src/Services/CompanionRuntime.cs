@@ -192,6 +192,8 @@ public sealed partial class CompanionRuntime : IAsyncDisposable
         return path switch
         {
             "mastery" => view.Mastery(), "primes" => view.Primes(), "inventory" => view.InventoryRows(),
+            "primes/overview" => J.Node(new { accountKey, sets = view.Primes(), inventoryKnown = view.Inventory != null,
+                tracked = view.Manual.Tasks.Select(t => t.Uid), pending = view.Pending.Count }),
             "inventory/copies" => view.CopiesToKeep(accountKey),
             "inventory/changes" => view.InventoryChanges(previous),
             "foundry" => J.Node(new { accountKey, pending = view.PendingFoundry(), items = J.A(view.Craftable()).Concat(J.A(view.Crafts())) }),

@@ -18,14 +18,14 @@ let goalFilter = "all", redrawVersion = 0;
 
 function card(t) {
   const pct = t.need ? Math.min(100, Math.round((100 * t.have) / t.need)) : 0;
-  return `<button type="button" class="task-card ${esc(t.state)}" data-task="${esc(t.uid)}">
-    <span class="task-pic">${t.image ? `<img alt="" loading="lazy" decoding="async" src="${esc(artUrl(t.image, 60))}" onerror="imgFail(this)" onload="imgDone(this)">` : ""}</span>
+  return `<button type="button" class="task-card ${esc(t.state)}${t.image ? "" : " no-art"}" data-task="${esc(t.uid)}">
+    ${t.image ? `<span class="task-pic"><img alt="" loading="lazy" decoding="async" src="${esc(artUrl(t.image, 60))}" onerror="imgFail(this)" onload="imgDone(this)"></span>` : ""}
     <span class="task-body">
       <span class="task-top"><span class="task-kind">${esc(t.sub)}</span><span class="task-state">${esc(TASK_STATE[t.state] || t.state)}</span></span>
       <span class="task-name">${esc(t.name)}</span>
       ${t.cave ? `<span class="pill ${t.cave === "current" ? "lotus" : ""}">${t.cave === "current" ? "Offered in Teshin's Cave" : t.cave === "stale" ? "Previous Cave roll" : "Last recorded Cave roll"}</span>` : ""}
-      <span class="task-note">${esc(t.note)}</span>
-      <span class="bar thin"><i style="width:${pct}%"></i></span>
+      ${t.note !== TASK_STATE[t.state] ? `<span class="task-note">${esc(t.note)}</span>` : ""}
+      ${["missing","resources"].includes(t.state) ? `<span class="bar thin"><i style="width:${pct}%"></i></span>` : ""}
     </span></button>`;
 }
 
@@ -36,17 +36,16 @@ function board(data, filter) {
     return `${review}<div class="empty"><b>No tasks yet</b>Search above for equipment, a mod, an arcane or a resource,
       or choose "Add to farming" in an item's details.</div>`;
   }
-  const n = (state) => rows.filter((t) => t.state === state).length;
   const ranked = rows.some((t) => t.kind === "mod" || t.kind === "arcane");
-  const visible = rows.filter(t => filter === "unfinished" ? t.state !== "done" : filter === "cave" ? t.cave === "current" : true);
-  return `<div class="task-legend">
-      <span class="missing"><i></i>Missing parts or copies <b>${n("missing")}</b></span>
-      <span class="resources"><i></i>Parts there, resources short <b>${n("resources")}</b></span>
-      <span class="done"><i></i>Done <b>${n("done")}</b></span></div>
-    ${review}
+  const groups = [["Collect next", ["missing","resources"]], ["Foundry", ["ready","building"]], ["Awaiting confirmation", ["pending"]], ["Goals reached", ["done"]]];
+  const visible = rows.filter(t => filter === "unfinished" ? t.state !== "done" : filter === "cave" ? t.cave === "current" : filter === "foundry" ? ["ready","building"].includes(t.state) : true);
+  return `${review}
     ${!data.inventoryKnown ? `<p class="callout">No inventory loaded: the colours only use counts you set by hand.</p>` : ""}
     ${data.inventoryKnown && !data.ranksKnown && ranked ? `<p class="callout info">Ranked mods and arcanes are counted from the next inventory read; until then only unranked copies count.</p>` : ""}
-    ${visible.length ? `<div class="task-board">${visible.map(card).join("")}</div>` : '<p role="status">No farming goals match this filter.</p>'}`;
+    ${visible.length ? groups.map(([label, states]) => {
+      const goals = visible.filter(t => states.includes(t.state));
+      return goals.length ? `<section class="goal-group"><h2>${label} <span class="count">${goals.length}</span></h2><div class="task-board">${goals.map(card).join("")}</div></section>` : "";
+    }).join("") : '<p role="status">No farming goals match this filter.</p>'}`;
 }
 
 function clearPreview(data) {
@@ -117,13 +116,12 @@ export default {
       relicPlan(view, data, params.get("show") === "sources", params.get("part"));
       return;
     }
-    view.innerHTML = `<div class="page"><div class="page-head"><div><h1>Farming</h1>
-      <p>What you are farming, on one board and saved per account. Click a task for what it needs and where to get it.</p></div>
-      <span class="grow"></span><a href="#farming?plan=relics">Plan relic runs</a></div><div id="clearSlot">${clearPreview(data)}</div>
+    view.innerHTML = `<div class="page"><div class="page-head"><h1 class="grow">Farming</h1>
+      <a class="btn ghost" href="#farming?plan=relics">Plan relic runs</a></div>
       <div class="toolbar"><input id="taskSearch" type="search" aria-label="Add a task" placeholder="Add a task: equipment, mod, arcane or resource" value="${esc(query)}">
-        <label>Show <select id="goalFilter"><option value="all">All goals</option><option value="unfinished">Unfinished goals</option><option value="cave">Current Cave offers</option></select></label></div>
+        <label>Show <select id="goalFilter"><option value="all">All goals</option><option value="unfinished">Unfinished goals</option><option value="foundry">Foundry goals</option><option value="cave">Current Cave offers</option></select></label></div>
       <div id="taskResults"></div>
-      <div id="board"></div></div>`;
+      <div id="board"></div><div id="clearSlot">${clearPreview(data)}</div></div>`;
     bindBoard(data, $("#board"));
     const searchInput = $("#taskSearch");
     const search = async () => {

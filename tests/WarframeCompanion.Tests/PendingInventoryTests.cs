@@ -8,6 +8,34 @@ internal static class PendingInventoryTests
 {
     internal static void Register(Action<string, Action> test)
     {
+        test("Farming keeps ready, building and unconfirmed equipment when clearing reached goals", () =>
+        {
+            using var fixture = new Fixture();
+            fixture.Send("manual/task", J.Node(new { accountKey = "first", uid = "/Gun", onBoard = true }));
+            void Review(string expected)
+            {
+                var board = fixture.Get("tasks");
+                Check(J.S(J.A(board, "tasks").Single(), "state") == expected, "Wrong farming stage: " + expected);
+                fixture.Send("tasks/clear", J.Node(new { accountKey = "first", sig = J.S(board, "sig") }));
+                Check(J.A(fixture.Get("tasks"), "tasks").Count() == (expected == "done" ? 0 : 1), "Clear removed a goal at the wrong stage");
+            }
+            fixture.Import(fixture.At - 100, material: 4);
+            Review("ready");
+            fixture.Import(fixture.At - 60, inFoundry: true);
+            Review("building");
+            fixture.Built(fixture.Build);
+            fixture.Restart();
+            Review("pending");
+            fixture.Import(fixture.At + 30, guns: 1);
+            var item = J.A(fixture.Get("inventory"), "items").Single(r => J.S(r, "uid") == "/Gun");
+            Check(J.B(item["onBoard"]), "Tracked equipment missing from Inventory");
+            var prime = fixture.Get("primes/overview");
+            Check(J.S(prime, "accountKey") == "first" && J.A(prime, "tracked").Any(t => J.S(t) == "/Gun"), "Prime board membership missing");
+            fixture.Switch("second");
+            Check(!J.A(fixture.Get("primes/overview"), "tracked").Any(), "Prime board membership leaked across accounts");
+            fixture.Switch("first");
+            Review("done");
+        });
         test("Pending inventory picks correct and undo exactly one reward per screen", () =>
         {
             using var fixture = new Fixture();
