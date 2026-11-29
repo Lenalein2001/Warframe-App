@@ -12,6 +12,28 @@ public static class IntegrationTests
     private static void Check(bool condition, string message) { if (!condition) throw new Exception(message); }
     public static void Register(Action<string, Action> test)
     {
+        test("Installer updates bind the release, byte count and checksum before opening a file", () => InDirectory(directory =>
+        {
+            var bytes = "synthetic installer"u8.ToArray();
+            var digest = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(bytes)).ToLowerInvariant();
+            const string name = "WarframeCompanion-win-x64-Setup.exe";
+            var release = J.Node(new { tag_name = "v1.2.3", assets = new[] { new { name, size = bytes.Length, digest = "sha256:" + digest,
+                browser_download_url = "https://github.com/Lenalein2001/Warframe-App/releases/download/v1.2.3/" + name } } });
+            var asset = ReleaseInstaller.Asset(release, "1.2.3") ?? throw new Exception("Missing installer");
+            Check(ReleaseInstaller.Asset(release, "1.2.4") == null && ReleaseInstaller.Asset(release, "1.2") == null, "Tag mismatch accepted");
+            release["assets"]![0]!["browser_download_url"] = "https://example.org/" + name;
+            Check(ReleaseInstaller.Asset(release, "1.2.3") == null, "Foreign installer accepted");
+            int opens = 0;
+            void Stage(byte[] data) => ReleaseInstaller.Stage(new MemoryStream(data), asset, directory, path =>
+            { Check(File.ReadAllBytes(path).SequenceEqual(bytes), "Wrong installer opened"); opens++; }, CancellationToken.None).GetAwaiter().GetResult();
+            Stage(bytes);
+            foreach (var invalid in new[] { bytes[..^1], new byte[bytes.Length], new byte[bytes.Length + 1] })
+            {
+                try { Stage(invalid); throw new Exception("Invalid installer accepted"); } catch (InventoryException) { }
+            }
+            Check(opens == 1 && File.ReadAllBytes(Path.Combine(directory, name)).SequenceEqual(bytes) &&
+                !Directory.EnumerateFiles(directory, "*.partial").Any(), "A failed download replaced the verified file or opened setup");
+        }));
         test("Explicit PATH selects OCR ahead of the system-installation fallback", () => InDirectory(directory =>
         {
             var path = Environment.GetEnvironmentVariable("PATH");
@@ -908,6 +930,8 @@ public static class IntegrationTests
             linux["draft"] = true;
             Check(UpdateService.NewerRelease(linux, "0.9.0", "linux-x64") == null, "Draft release offered");
             var newer = release.DeepClone(); newer["tag_name"] = "v0.12.0";
+            Check(UpdateService.NewerRelease(newer, "0.9.0", "win-x64") == null, "Link to a different tag offered");
+            newer["html_url"] = "https://github.com/Lenalein2001/Warframe-App/releases/tag/v0.12.0";
             Check(J.S(UpdateService.LatestRelease([release, newer], "0.9.0", "win-x64")!, "version") == "0.12.0", "Chronology displaced newest version");
             newer["html_url"] = "https://github.com.evil.invalid/Lenalein2001/Warframe-App/releases/tag/v0.12.0";
             Check(UpdateService.NewerRelease(newer, "0.9.0", "win-x64") == null, "Foreign host offered");

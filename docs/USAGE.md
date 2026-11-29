@@ -28,7 +28,7 @@ No known crafting uses means no consuming recipes were found in the loaded catal
 
 **Changes since last sync** compares the two most recent confirmed inventories for the selected account. Filter by increases, decreases, or items linked to farming goals. The farming progress section shows all affected goals for the interval. One interval can include several missions, trades or crafts. After upgrading, the existing confirmed inventory becomes the baseline for the next sync.
 
-**Copies to keep** shows which equipment goals need each ingredient. Set a minimum to keep after those crafts. For example, if Afuris needs two Furis and you own three, a minimum of one leaves zero unreserved. Filter the table by crafting reservations, personal minimums, unreserved copies, or unknown balances. Combine these with the mastered weapons filter. Pending reward picks and builds keep unreserved quantities unknown until the next covering inventory sync.
+**Copies to keep** shows which equipment goals need each ingredient. Set a minimum to keep after those crafts. For example, if Afuris needs two Furis and you own three, a minimum of one leaves zero unreserved. Choose **Still needed for crafting** to see confirmed shortages for your goals. **Find sources** opens the catalog entry when one is available. The personal minimum is separate from the crafting shortage. Combine these with the mastered weapons filter. Pending reward picks and builds keep unreserved quantities unknown until the next covering inventory sync.
 
 ## Reward picks, finished builds and Duviri
 
@@ -46,7 +46,7 @@ The farming board groups goals by their next step. **Foundry goals** shows equip
 
 Choose **Farming > Plan relic runs** to rank the refinements you own by the chance of getting a missing part for your tracked equipment. Select a part to rank relics for that drop alone. **Other sources** lists matching relics you do not own, using Intact odds and showing vaulted status. Select a relic to copy its name and open its details.
 
-The planner uses the selected account's last confirmed sync, counts shared parts once across goals, and credits parts already building. It excludes manual counts and waits while reward picks or builds need confirmation. **Matching relics** compares the chance of seeing at least one target reward in a single run when one to four players bring the same relic and refinement. **View fissures** shows compatible missions for that era. Unknown drop odds and gaps in equipment or foundry coverage are marked.
+The planner uses the selected account's last confirmed sync, counts shared parts once across goals, and credits parts already building. It excludes manual counts and waits while reward picks or builds need confirmation. **Matching relics** compares the chance of seeing at least one target reward in a single run when one to four players bring the same relic and refinement. **Farm relic** opens the acquisition sources. **View fissures** shows compatible missions for that era. Prime sets also list a source relic beside each missing part when the catalog has one. Unknown drop odds and gaps in equipment or foundry coverage are marked.
 
 In **Farming**, matching goals show whether equipment was offered in Teshin's Cave. **World > Duviri** lists the saved offers and the weekly Circuit reset in your local time. An older or undated roll is labelled separately.
 

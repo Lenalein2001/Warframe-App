@@ -209,6 +209,18 @@ if (args.Contains("--ocr"))
 }
 string? Option(string key) { var index = Array.IndexOf(args, key); return index >= 0 && index + 1 < args.Length ? args[index + 1] : null; }
 if (Option("--ocr-package") is { } ocrPackage) OcrInstallationTests.RegisterPackage(Test, ocrPackage);
+if (Option("--verify-update-download") is { } updateVersion)
+    Test("Published update downloads and verifies without executing", () =>
+    {
+        var opened = false;
+        WarframeCompanion.Services.ReleaseInstaller.Download(updateVersion, Path.Combine(temp, "update-check"), path =>
+        {
+            using var input = File.OpenRead(path);
+            if (input.ReadByte() != 'M' || input.ReadByte() != 'Z') throw new InvalidDataException("Expected Windows setup executable");
+            opened = true;
+        }, CancellationToken.None).GetAwaiter().GetResult();
+        if (!opened) throw new Exception("Installer did not reach the verified handoff");
+    });
 if (Option("--reward-image") is { } rewardImage) IntegrationTests.RegisterRewardImage(Test, rewardImage, Option("--cache") ?? throw new ArgumentException("--cache is required"), Option("--expected-rewards")?.Split('|'));
 if (Option("--live-memory-directory") is { } liveDirectory) IntegrationTests.RegisterLiveMemory(Test, liveDirectory);
 if (Option("--filter") is { } filter) tests.RemoveAll(test => !test.Item1.Contains(filter, StringComparison.OrdinalIgnoreCase));

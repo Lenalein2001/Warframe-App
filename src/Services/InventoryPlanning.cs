@@ -107,7 +107,9 @@ public sealed partial class GameView
                 if (section != null && Inventory?.OptionalQuantitySections?.ContainsKey(section) != true) owned = null;
             }
             var masteredWeapon = IsWeapon(item) && Status(item!).Status == "mastered";
-            return new { uid, name = InventoryEntry(uid).Name, minimum, required, owned, goals, masteredWeapon,
+            var detailKey = goals.Count == 0 ? null : item != null || Catalog.Parts.ContainsKey(uid) || Catalog.Aliases.ContainsKey(uid) || Catalog.Inventory.ContainsKey(uid)
+                ? uid : Catalog.Lookup.ContainsKey(uid) ? "lookup:" + uid : null;
+            return new { uid, name = InventoryEntry(uid).Name, detailKey, minimum, required, owned, goals, masteredWeapon,
                 spare = Inventory?.Complete == true && Pending.Count == 0 && owned.HasValue && complete && required.HasValue ? (decimal?)Math.Max(0, owned.Value - required.Value - minimum) : null };
         }
         var copies = entries.Union(Manual.KeepCopies.Keys).Union(reservations.Keys).Select(Copies);

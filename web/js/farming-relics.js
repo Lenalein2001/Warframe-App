@@ -1,5 +1,5 @@
 import { esc, fmt } from "./lib.js";
-import { openRelic } from "./drawer.js";
+import { open, openRelic } from "./drawer.js";
 
 function chanceLabel(percent, matching) {
   if (!Number.isFinite(percent) || percent < 0 || percent > 100) return "Unknown";
@@ -64,7 +64,8 @@ export function relicPlan(view, data, sources, target, squad) {
         ? `<a href="#fissures?era=${tier}" aria-label="View fissures for ${esc(r.name)}">View fissures</a>` : "";
       return `<li><div><button type="button" class="relic-name" data-relic="${esc(r.name)}">${esc(r.name)}</button>
         <small>${esc(r.refinement)} / ${sources ? (r.vaulted ? "Vaulted" : "Unvaulted") : fmt(r.owned) + " owned"}</small></div>
-        <div class="run-targets">${r.parts.map(p => esc(p.name)).join(", ")}${fissures}</div>
+        <div class="run-targets">${r.parts.map(p => esc(p.name)).join(", ")}<div class="row wrap">
+          <button class="route-link" type="button" data-acquire="${esc(r.name)}">Farm relic</button>${fissures}</div></div>
         <div class="run-chance"><b>${chanceLabel(r.chance, matching)}</b><small>per run</small></div></li>`;
     }).join(""));
     shown += batch.length;
@@ -73,6 +74,8 @@ export function relicPlan(view, data, sources, target, squad) {
   next();
   more.onclick = next;
   body.onclick = e => {
+    const acquire = e.target.closest("[data-acquire]");
+    if (acquire) { open(acquire.dataset.acquire, true, { focusTarget: "sources" }); return; }
     const button = e.target.closest("[data-relic]");
     if (button) openRelic(button.dataset.relic);
   };

@@ -51,6 +51,10 @@ window.fetch = async (path, options = {}) => {
     await new Promise(resolve => { release = resolve; });
   }
   if (options.method === "POST") {
+    if (route === "update/install") {
+      check(JSON.parse(options.body).version === "9.9.9", "Installer request did not bind the reviewed version");
+      return Response.json({ error: "Fixture refused installer" }, { status: 400 });
+    }
     if (route === "settings") {
       const patch = JSON.parse(options.body);
       if (!Object.keys(patch).every(k => ["ui_theme", "ui_layout", "reward_overlay_style", "farming_overlay_enabled", "farming_overlay_anchor", "farming_overlay_display", "fissure_watch", "notify_fissures"].includes(k))) throw Error("Unexpected setting");
@@ -175,7 +179,8 @@ window.fetch = async (path, options = {}) => {
     const known = key !== uncoveredGoals;
     const sets = ["Braton Prime", "Paris Prime", "Lex Prime"].map((name, i) => {
       const parts = ["Blueprint", "Receiver", "Barrel", "Stock"].map((part, j) => ({
-        uid: name + j, name: name + " " + part, need: 1, have: Number(j < 3 - i)
+        uid: name + j, name: name + " " + part, need: 1, have: Number(j < 3 - i),
+        relics: [{ relic: "Axi V1", vaulted: true }, { relic: "Lith T1", vaulted: false }]
       }));
       return { uid: name, name, category: "Primary", parts, have: 3 - i, need: 4, complete: false };
     });
@@ -211,6 +216,17 @@ async function run() {
   check($("#view").textContent.includes("Connecting") && $("#nav").children.length >= 13, "Blank first paint");
   release();
   await until(() => ready("home"), "First account did not load");
+  fixtures.state.update = { version: "9.9.9", current: "0.2.2", canInstall: true, url: "https://github.com/Lenalein2001/Warframe-App/releases/tag/v9.9.9" };
+  document.dispatchEvent(new Event("visibilitychange"));
+  await until(() => !$("#update").hidden && $("#update [data-install]"), "Installed edition update action missing");
+  $("#update [data-install]").click();
+  await until(() => $("#update [data-update-status]").textContent.includes("Fixture refused") && !$("#update [data-install]").disabled, "Failed update could not be retried");
+  $("#update [data-later]").click();
+  fixtures.state.update.canInstall = false;
+  document.dispatchEvent(new Event("visibilitychange")); await pause(20);
+  window.dispatchEvent(new Event("wfp:review-update"));
+  check(!$("#update [data-install]") && $("#update [data-get]"), "Portable edition offered an installer action");
+  $("#update [data-later]").click(); delete fixtures.state.update;
   const firstLink = $("#nav a");
   for (const id of Object.keys(views)) {
     await visit(id);
@@ -531,7 +547,8 @@ async function run() {
   check(!reserve().closest("details").open && reserve().value === "1" && reserve().closest("tr").cells[1].textContent === "7", "Late reserve response exposed previous account data");
   for (const [page, endpoint] of [["primes", "primes/overview"], ["farming", "tasks"]]) {
     await visit(page);
-    if (page === "primes") check($("[data-sets]").textContent.includes("3 of 4 parts held"), "Confirmed Prime set balance missing");
+    if (page === "primes") check($("[data-sets]").textContent.includes("3 of 4 parts held") &&
+      $(".prime-missing [data-relic]")?.dataset.relic === "Lith T1", "Confirmed Prime shortfall or available relic source missing");
     else {
       const toggle = $("#goalFilter");
       check(toggle.value === "unfinished" && !$("#board [data-task=Forma]"), "Reached goal cluttered active list");

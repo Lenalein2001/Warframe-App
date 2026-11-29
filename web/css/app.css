@@ -656,6 +656,9 @@ details.more summary:hover { color: var(--text); }
 .prime-heading .relic-name { font: 600 20px/1.2 var(--display); }
 .prime-heading .grow { min-width: 0; overflow-wrap: anywhere; }
 .prime-missing { flex-wrap: wrap; font-size: 13px; color: var(--muted); }
+.prime-missing ul { list-style: none; margin: 0; padding: 0; flex-basis: 100%; }
+.prime-missing li { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; margin-block: 3px; }
+.inventory-table .craft-shortage { color: var(--text-2); }
 .prime-set > button, .prime-set > a { justify-self: start; }
 .goal-group { margin-bottom: 20px; }
 .goal-group h2 { display: flex; gap: 8px; align-items: baseline; }

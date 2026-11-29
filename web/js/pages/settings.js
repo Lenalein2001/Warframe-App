@@ -228,7 +228,8 @@ export default {
         ${number("price_cache_minutes", "Keep bulk prices for", "Minutes. Reward-screen prices refresh after 15 minutes regardless.", { min: 5, max: 1440 })}
         ${number("port", "Engine port", "Takes effect after a restart.", { min: 1024, max: 65535 })}`)}
 
-      <div class="row" data-settings-group="advanced"><button id="reload">Re-download game data</button><span class="faint" style="font-size:13px">Warframe Companion ${esc(S.version || "")}</span></div>
+      <div class="row" data-settings-group="advanced"><button id="reload">Re-download game data</button><span class="faint" style="font-size:13px">Warframe Companion ${esc(S.version || "")}</span>
+        ${S.update ? '<button class="ghost" data-review-update>View available update</button>' : ""}</div>
     </div></div>`;
 
     for (const group of view.querySelectorAll("[data-settings-group]")) group.hidden = group.dataset.settingsGroup !== selected;
@@ -270,6 +271,8 @@ export default {
       const r = await act("hotkeys/register");
       if (r) { toast(!r.file ? "Hotkeys registered" : r.sourced ? `Installed: ${r.file} is sourced and reloaded` : `Updated ${r.file} and reloaded`); showKeys(); }
     };
+    const reviewUpdate = view.querySelector("[data-review-update]");
+    if (reviewUpdate) reviewUpdate.onclick = () => window.dispatchEvent(new Event("wfp:review-update"));
     $("#reload").onclick = async (e) => {
       e.target.disabled = true;
       await act("data/reload", {}, "Game data downloaded again");

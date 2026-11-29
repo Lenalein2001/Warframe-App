@@ -175,12 +175,20 @@ function showUpdate(u) {
   const date = u.published ? new Date(u.published).toLocaleDateString([], { day: "numeric", month: "long", year: "numeric" }) : "";
   const notes = notesHtml(u.notes);
   box.innerHTML = `<div class="modal-head"><div class="grow"><h2 id="updateTitle">A new version is out</h2>
-      <p class="muted">warframeproject ${esc(u.version)}${date ? `, released ${esc(date)}` : ""}. You have ${esc(u.current)}.</p></div>
+      <p class="muted">Warframe Companion ${esc(u.version)}${date ? `, released ${esc(date)}` : ""}. You have ${esc(u.current)}.</p></div>
       <button class="ghost icon" type="button" data-later title="Close" aria-label="Close">${icon("x")}</button></div>
     ${u.name ? `<div class="modal-title">${esc(u.name)}</div>` : ""}
     ${notes ? `<div class="modal-notes">${notes}</div>` : ""}
     <div class="modal-foot"><button type="button" data-later>Later</button>
-      ${u.url ? `<a class="btn primary" href="${esc(u.url)}" target="_blank" rel="noopener" data-get>${icon("link")} Open the release page</a>` : ""}</div>`;
+      ${u.url ? `<a class="btn ${u.canInstall ? "ghost" : "primary"}" href="${esc(u.url)}" target="_blank" rel="noopener" data-get>${icon("link")} Release page</a>` : ""}
+      ${u.canInstall ? '<button type="button" class="primary" data-install>Download and open installer</button>' : ""}</div><p role="status" data-update-status hidden></p>`;
+  const install = box.querySelector("[data-install]");
+  if (install) install.onclick = async () => {
+    const status = box.querySelector("[data-update-status]");
+    install.disabled = true; status.hidden = false; status.textContent = "Downloading and verifying the installer...";
+    try { await api("update/install", { version: u.version }); status.textContent = "Continue in the Windows installer."; }
+    catch (error) { status.textContent = error.message; install.disabled = false; }
+  };
   for (const b of box.querySelectorAll("[data-later], [data-get]")) b.addEventListener("click", closeUpdate);
   $("#update").hidden = false;
   box.querySelector("[data-get]")?.focus();
@@ -386,6 +394,7 @@ palette.setPages(PAGES);
 // A change made in the drawer (a pin or farming goal) shows on the page behind it, and in
 // the sidebar's counts at once rather than at the next poll.
 window.addEventListener("wfp:appearance", () => poll(true));
+window.addEventListener("wfp:review-update", () => { if (app.state?.update) showUpdate(app.state.update); });
 window.addEventListener("wfp:changed", () => { app.refresh(); poll(); });
 // Another account is shown: everything on the page belongs to it.
 window.addEventListener("wfp:account", () => {

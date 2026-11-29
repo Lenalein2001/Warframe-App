@@ -282,6 +282,12 @@ public sealed partial class CompanionRuntime : IAsyncDisposable
         {
             case "farming/hud":
                 lock (sync) { RequireReviewedAccount(); return SetFarmingHudChoices(body); }
+            case "update/install":
+                if (Offline || !Desktop) throw new InventoryException("Open the installed companion to update it.");
+                try { await Updates.Install(J.S(body, "version") ?? "", Path.Combine(DataDirectory, "cache", "updates"), cancellation); }
+                catch (System.ComponentModel.Win32Exception) { throw new InventoryException("Windows did not open the installer."); }
+                catch (OperationCanceledException) when (!cancellation.IsCancellationRequested) { throw new InventoryException("The installer download timed out. Try again."); }
+                return J.Node(new { opened = true });
             case "settings":
                 MarketService? oldMarket = null;
                 lock (sync)

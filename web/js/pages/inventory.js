@@ -44,6 +44,8 @@ function navigation(tab) {
 
 let changeFilters = defaultChangeFilters();
 const copyFilters = { query: "", balance: "all", limit: 80 };
+// A spare balance is present only after the inventory, recipes and pending records agree.
+const craftingShortage = r => r.spare == null || r.required == null || r.owned == null ? null : Math.max(0, r.required - r.owned);
 function reserveDrafts(panel) {
   const drafts = new Map();
   for (const editor of panel?.querySelectorAll?.("details[open] form") ?? []) {
@@ -62,7 +64,7 @@ function copiesPanel(view, data, mastered, initialDrafts) {
     ${data.pending ? '<p class="callout">Recorded picks or builds are awaiting sync. Unreserved quantities will appear after confirmation.</p>' : ""}
     ${!data.complete ? '<p class="callout">Some planned recipes are incomplete. Unreserved quantities are unknown.</p>' : ""}
     <div class="toolbar"><input type="search" aria-label="Find an item" placeholder="Find an item" value="${esc(copyFilters.query)}">
-    <label>Show <select data-balance><option value="all">All items</option><option value="crafting">Reserved for crafting goals</option>
+    <label>Show <select data-balance><option value="all">All items</option><option value="shortage">Still needed for crafting</option><option value="crafting">Reserved for crafting goals</option>
       <option value="minimum">Personal minimum set</option><option value="unreserved">Unreserved copies</option><option value="unknown">Unknown balance</option></select></label>
     <label class="check"><input type="checkbox" data-mastered ${mastered ? "checked" : ""}>Mastered weapons only</label></div>
     <div class="inventory-table"><table><thead><tr><th>Item</th><th>Owned</th><th>For crafting</th><th>Keep after crafting</th><th>Unreserved</th></tr></thead>
@@ -71,11 +73,12 @@ function copiesPanel(view, data, mastered, initialDrafts) {
   function draw(drafts = reserveDrafts(form)) {
     const query = copyFilters.query.trim().toLowerCase();
     const rows = items.filter(r => r.name.toLowerCase().includes(query) && (!mastered || r.masteredWeapon)
-      && (copyFilters.balance === "all" || (copyFilters.balance === "crafting" && r.goals.length > 0)
+      && (copyFilters.balance === "all" || (copyFilters.balance === "shortage" && craftingShortage(r) > 0) || (copyFilters.balance === "crafting" && r.goals.length > 0)
         || (copyFilters.balance === "minimum" && r.minimum > 0) || (copyFilters.balance === "unreserved" && r.spare > 0)
         || (copyFilters.balance === "unknown" && r.spare == null)));
     form.querySelector("tbody").innerHTML = rows.slice(0, copyFilters.limit).map(r => `<tr>
-      <td>${esc(r.name)}${r.goals.map(g => `<small>${goalLink(g)} &times; ${fmt(g.count)}</small>`).join("")}</td>
+      <td>${esc(r.name)}${r.goals.map(g => `<small>${goalLink(g)} &times; ${fmt(g.count)}</small>`).join("")}
+      ${craftingShortage(r) > 0 ? `<small class="craft-shortage">Need ${fmt(craftingShortage(r))} more${r.detailKey ? ` / <button type="button" class="route-link" data-copy-source="${esc(r.detailKey)}">Find sources</button>` : ""}</small>` : ""}</td>
       <td>${r.owned == null ? "Unknown" : fmt(r.owned)}</td><td>${r.required == null ? '<span title="Blueprint reusability is unknown">Unknown</span>' : fmt(r.required)}</td><td><details class="reserve-editor">
       <summary aria-label="Edit personal minimum for ${esc(r.name)}, currently ${fmt(r.minimum)}">${fmt(r.minimum)} <span>Edit</span></summary><form data-uid="${esc(r.uid)}">
       <input type="number" required min="0" max="2147483647" step="1" value="${r.minimum}" aria-label="Copies of ${esc(r.name)} to keep">
@@ -98,6 +101,10 @@ function copiesPanel(view, data, mastered, initialDrafts) {
   balance.value = copyFilters.balance;
   balance.onchange = () => { copyFilters.balance = balance.value; copyFilters.limit = 80; draw(); };
   form.querySelector("[data-more]").onclick = () => { copyFilters.limit += 80; draw(); };
+  form.addEventListener("click", e => {
+    const source = e.target.closest("[data-copy-source]");
+    if (source) drawer.open(source.dataset.copySource, true, { focusTarget: "sources" });
+  });
   form.addEventListener("input", e => {
     if (e.target.type === "number") e.target.form.querySelector("button").disabled = !e.target.validity.valid || e.target.value === e.target.defaultValue;
   });
@@ -138,7 +145,13 @@ export default {
     const version = ++renderVersion;
     const route = location.hash;
     const tab = tabs.find(([id]) => id === params.get("tab"))?.[0] || "items";
-    lastState = signature(app.state);
+    const requestedState = signature(app.state);
+    let previousDrafts;
+    if (tab === "copies" && lastState !== requestedState) {
+      if (lastAccount === app.state?.account?.key) previousDrafts = reserveDrafts(view.querySelector?.("[data-copies]"));
+      view.innerHTML = '<p role="status">Checking crafting balances...</p>';
+    }
+    lastState = requestedState;
     if (lastAccount !== app.state?.account?.key) {
       if (lastAccount != null) view.innerHTML = '<p class="muted" role="status">Updating selected account...</p>';
       changeFilters = defaultChangeFilters();
@@ -149,14 +162,14 @@ export default {
     refreshInventory = app.refresh;
     const data = await api(tab === "items" ? "inventory" : "inventory/" + tab);
     if (app.active === false || version !== renderVersion || location.hash !== route) return;
-    if (data.accountKey !== (app.state?.account?.key ?? null)) {
+    if (data.accountKey !== (app.state?.account?.key ?? null) || requestedState !== signature(app.state)) {
       // Polling retries after the sidebar and the inventory agree on the account.
       lastState = "";
       view.innerHTML = '<p class="muted" role="status">Updating selected account...</p>';
       return;
     }
     if (tab !== "items") {
-      const drafts = tab === "copies" ? reserveDrafts(view.querySelector("[data-copies]")) : null;
+      const drafts = tab === "copies" ? previousDrafts ?? reserveDrafts(view.querySelector("[data-copies]")) : null;
       view.innerHTML = `<div class="page"><div class="page-head"><h1>Inventory</h1></div>${navigation(tab)}
         ${tab === "changes" ? '<section data-changes></section>' : '<section data-copies></section>'}</div>`;
       if (tab === "changes") changesPanel(view.querySelector("[data-changes]"), data, changeFilters);

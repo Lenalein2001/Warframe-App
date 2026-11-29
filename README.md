@@ -78,6 +78,8 @@ Settings and account data are stored outside the installation directory by defau
 | Linux | `$XDG_DATA_HOME/WarframeCompanion`, or `~/.local/share/WarframeCompanion` |
 | Portable | `data/` beside the top-level launcher |
 
+The companion checks GitHub for stable releases at startup. In the installed Windows edition, **Download and open installer** fetches the installer for the offered tag, verifies its size and SHA-256 against GitHub's release metadata, and opens Windows Setup for your confirmation. Dismissed offers are available in **Settings > Advanced**. Portable and Linux editions link to the release downloads.
+
 Updates and uninstallers preserve user data. Back up the data folder before moving profiles between machines. Existing legacy data is copied on first normal startup without changing the original files.
 
 The app combines several sources; none should be mistaken for a complete official inventory API:

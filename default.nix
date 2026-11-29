@@ -13,7 +13,8 @@ in pkgs.buildDotnetModule {
   dotnet-runtime = pkgs.dotnetCorePackages.aspnetcore_10_0;
   useAppHost = false;
   executables = [ "WarframeCompanion.Desktop" ];
-  dotnetFlags = [ "-p:RuntimeIdentifiers=linux-x64" ];
+  # Nix runs the shared-runtime DLL. Its SDK already supplies the linker pack.
+  dotnetFlags = [ "-p:RuntimeIdentifiers=linux-x64" "-p:EnableSingleFileAnalyzer=false" ];
   nativeBuildInputs = with pkgs; [ gcc cmake pkg-config wrapGAppsHook3 ];
   buildInputs = runtime.libraries ++ [ pkgs.gsettings-desktop-schemas ];
   runtimeDeps = runtime.libraries;

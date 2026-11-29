@@ -5,6 +5,12 @@ const defaults = { q: "", show: "all", unvaulted: false, unmastered: false, trac
 const filters = { ...defaults };
 const options = [["all","All sets"],["near","One copy away"],["started","In progress"],["complete","All parts collected"],["missing","No parts held"]];
 const left = r => Math.max(0, r.need - r.have);
+function missingPart(set, part) {
+  const name = part.name.startsWith(set.name + " ") ? part.name.slice(set.name.length + 1) : part.name;
+  const source = part.relics?.find(r => !r.vaulted) || part.relics?.[0];
+  return `<li><button class="chip" type="button" data-detail="${esc(part.uid)}">${esc(name)} &times;${fmt(part.need-part.have)}</button>
+    ${source ? `<button type="button" class="route-link" data-relic="${esc(source.relic)}">${esc(source.relic)}${source.vaulted ? " (vaulted)" : ""}</button>` : ""}</li>`;
+}
 const signature = s => JSON.stringify([s?.account?.key, s?.sources?.inventory?.baseline, s?.sources?.inventory?.pendingSig,
   s?.sources?.profile?.fetched, s?.tasks?.sig, s?.ready]);
 let version = 0, last, owner, refresh;
@@ -18,10 +24,12 @@ export default {
       Object.assign(filters, defaults);
       view.innerHTML = '<p role="status">Loading selected account...</p>';
     }
-    owner = key; last = signature(app.state); refresh = app.refresh;
+    const requestedState = signature(app.state);
+    if (last !== requestedState) view.innerHTML = '<p role="status">Loading set progress...</p>';
+    owner = key; last = requestedState; refresh = app.refresh;
     const data = await api("primes/overview");
     if (app.active === false || request !== version || location.hash !== route) return;
-    if (data.accountKey !== (app.state?.account?.key ?? null) || key !== data.accountKey) {
+    if (data.accountKey !== (app.state?.account?.key ?? null) || key !== data.accountKey || requestedState !== signature(app.state)) {
       last = ""; view.innerHTML = '<p role="status">Updating selected account...</p>'; return;
     }
     const tracked = new Set(data.tracked);
@@ -57,7 +65,7 @@ export default {
           ${r.vaulted ? '<span class="pill vaulted">Vaulted</span>' : ""}</div>
           <div class="row"><b class="grow">${!data.inventoryKnown ? "Awaiting inventory" : r.complete ? "All parts collected" : `${fmt(r.have)} of ${fmt(r.need)} parts held`}</b>${r.setPrice != null ? `<span title="Set price">${plat(r.setPrice)}</span>` : ""}</div>
           ${data.inventoryKnown ? `<div class="bar thin"><i style="width:${Math.min(100, Math.max(0, 100*r.have/Math.max(1,r.need)))}%"></i></div>` : ""}
-          ${missing.length ? `<div class="prime-missing"><span>Still needed</span>${missing.map(p=>`<button class="chip" type="button" data-detail="${esc(p.uid)}" title="Find sources for ${esc(p.name)}">${esc(p.name.startsWith(r.name+" ") ? p.name.slice(r.name.length+1) : p.name)} &times;${fmt(p.need-p.have)}</button>`).join("")}</div>` : ""}
+          ${missing.length ? `<div class="prime-missing"><span>Still needed</span><ul>${missing.map(p => missingPart(r, p)).join("")}</ul></div>` : ""}
           ${tracked.has(r.uid) ? `<a href="#farming?item=${encodeURIComponent("task:"+r.uid)}">View farming goal</a>` :
           data.accountKey ? `<button type="button" class="ghost" data-track="${esc(r.uid)}">Add to farming</button>` : ""}</article>`;
       }).join("") || '<p role="status">No matching Prime sets.</p>';
@@ -74,6 +82,8 @@ export default {
     };
     el("[data-more]").onclick = () => { limit += 48; draw(); };
     el("[data-sets]").onclick = async e => {
+      const relic = e.target.closest("[data-relic]");
+      if (relic) { drawer.openRelic(relic.dataset.relic); return; }
       const detail = e.target.closest("[data-detail]");
       if (detail) { drawer.open(detail.dataset.detail); return; }
       const button = e.target.closest("[data-track]");
