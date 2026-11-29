@@ -174,7 +174,7 @@ public sealed partial class CompanionRuntime : IAsyncDisposable
                 memscan = new { enabled = J.B(settings["memory_scan_enabled"]), running = ScanRunning, error = ScanError, state = !J.B(settings["memory_scan_enabled"]) ? "off" : ScanRunning ? "scanning" : ScanError != null ? "error" : lastSuccessfulScan != null ? "ok" : "idle", detail = ScanError, last = lastSuccessfulScan, canRead = GameProcess != null && account?.Id != null && account.Key == playingKey },
                 tools = new Dictionary<string, object?> { ["tesseract"] = Ocr.Executable != null, ["ocr"] = Ocr.Status(), ["screenshot"] = ScreenCapture.ScreenshotTool(J.S(settings, "screenshot_tool") ?? "auto"), ["notify-send"] = OperatingSystem.IsWindows() || ScreenCapture.Which("notify-send") != null }, market = new { error = Market.Error, queued = Market.Pending }
             };
-            return J.Node(new { ready = Catalog.LoadedAt != null, dataError = DataError, version = UpdateService.Version, os = OperatingSystem.IsWindows() ? "windows" : "linux", desktop = Desktop, updateStatus = Updates.Status,
+            return J.Node(new { ready = Catalog.LoadedAt != null, dataError = DataError, version = UpdateService.Version, os = OperatingSystem.IsWindows() ? "windows" : "linux", desktop = Desktop, updateStatus = Updates.Status, updateVersion = Updates.ReadyVersion,
                 appearance = new { theme = J.S(settings, "ui_theme"), layout = J.S(settings, "ui_layout") },
                 account = new { key = account?.Key, id = account?.Id, name = account?.Name, source = account?.Source, playing = GameProcess != null && account != null && account.Key == playingKey, logName = GameProcess != null ? Log.Player : null, evidence = account?.Evidence ?? [], profileError = account?.ProfileError },
                 accounts = registry.Accounts.Select(a => {
@@ -459,6 +459,11 @@ public sealed partial class CompanionRuntime : IAsyncDisposable
                 if (shown) ShowRequested?.Invoke();
                 return J.Node(new { ok = true, shown });
             case "quit": QuitRequested?.Invoke(); break;
+            case "update/restart":
+                if (!Desktop || Offline || QuitRequested == null) throw new InventoryException("Desktop update unavailable.");
+                Updates.RequestRestart(J.S(body, "version") ?? "");
+                QuitRequested.Invoke();
+                break;
             default: throw new NotSupportedException("This service is not attached: " + path);
         }
         return J.Node(new { ok = true });

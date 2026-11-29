@@ -9,7 +9,18 @@ using WarframeCompanion.Services;
 
 public static class IntegrationTests
 {
+    private const string UpdateVersion = "99.0.0";
     private static void Check(bool condition, string message) { if (!condition) throw new Exception(message); }
+    private static JsonArray UpdateRelease(string package) =>
+        new(J.Node(new { tag_name = "v" + UpdateVersion, html_url = "https://github.com/Lenalein2001/Warframe-App/releases/tag/v" + UpdateVersion,
+            assets = new[] { new { name = package } } }));
+    private static Task<ReleaseInstaller.Verified> StageUpdate(string directory, string package, bool truncated, CancellationToken cancellation)
+    {
+        var bytes = "update"u8.ToArray();
+        var asset = new ReleaseInstaller.DownloadAsset(new Uri("https://github.com/"), bytes.Length,
+            Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(bytes)));
+        return ReleaseInstaller.Stage(new MemoryStream(truncated ? [] : bytes), asset, directory, package, cancellation);
+    }
     public static void Register(Action<string, Action> test)
     {
         test("Installer updates bind the release, byte count and checksum before opening a file", () => InDirectory(directory =>
@@ -38,13 +49,12 @@ public static class IntegrationTests
             Check(opens == 1 && File.ReadAllBytes(Path.Combine(directory, name)).SequenceEqual(bytes) &&
                 !Directory.EnumerateFiles(directory, "*.partial").Any(), "A failed download replaced the verified file or opened setup");
         }));
-        test("Background updates stage the matching edition and apply once on clean exit", () => InDirectory(directory =>
+        test("Background updates require an explicit restart for the matching verified release", () => InDirectory(directory =>
         {
             using var cache = new CachedJson(directory, true);
             var package = OperatingSystem.IsWindows() ? ReleaseInstaller.WindowsPortable : ReleaseInstaller.LinuxPortable;
             var update = new UpdateService(cache);
-            var releases = new JsonArray(J.Node(new { tag_name = "v99.0.0", html_url = "https://github.com/Lenalein2001/Warframe-App/releases/tag/v99.0.0",
-                assets = new[] { new { name = package } } }));
+            var releases = UpdateRelease(package);
             var downloads = 0;
             var applies = 0;
             var writable = false;
@@ -54,28 +64,49 @@ public static class IntegrationTests
             Task<ReleaseInstaller.Verified> Download(string version, string dir, string name, CancellationToken token)
             {
                 downloads++;
-                Check(version == "99.0.0" && name == package, "Wrong release downloaded");
-                var bytes = "update"u8.ToArray();
-                var asset = new ReleaseInstaller.DownloadAsset(new Uri("https://github.com/"), bytes.Length, Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(bytes)));
-                return ReleaseInstaller.Stage(new MemoryStream(fail ? [] : bytes), asset, dir, name, token);
+                Check(version == UpdateVersion && name == package, "Wrong release downloaded");
+                return StageUpdate(dir, name, fail, token);
             }
             bool Prepare() => update.Prepare(releases, directory, Download, CancellationToken.None).GetAwaiter().GetResult();
-            Check(!Prepare() && downloads == 0, "A read-only edition downloaded a package");
+            void RejectRestart(string version)
+            {
+                try { update.RequestRestart(version); throw new Exception("Unexpected restart accepted for " + version); }
+                catch (InventoryException) { }
+            }
+            Check(!Prepare() && downloads == 0 && update.ReadyVersion == null, "A read-only edition offered a package");
+            RejectRestart(UpdateVersion);
             writable = true;
             fail = true;
             try { Prepare(); throw new Exception("Accepted a truncated download"); } catch (InventoryException) { }
+            Check(update.ReadyVersion == null, "A failed download advertised a restart");
+            RejectRestart(UpdateVersion);
             update.ApplyOnExit();
             Check(applies == 0, "A failed download reached activation");
             fail = false;
-            Check(Prepare() && applies == 0, "Update interrupted the running application");
+            Check(Prepare() && update.ReadyVersion == UpdateVersion && applies == 0, "Verified update was not offered while the application remained open");
+            RejectRestart("98.0.0");
+            update.ApplyOnExit();
+            Check(applies == 0, "Ordinary exit installed an update without confirmation");
+            Check(Prepare(), "Verified update did not stage again");
             writable = false;
+            RejectRestart(UpdateVersion);
             update.ApplyOnExit();
             Check(applies == 0, "Edition changed while an update was pending");
             writable = true;
+            Check(Prepare(), "Update did not stage after the edition became writable");
+            File.WriteAllText(Path.Combine(directory, package), "replaced after download");
+            RejectRestart(UpdateVersion);
+            update.ApplyOnExit();
+            Check(applies == 0, "A modified package reached activation");
             Check(Prepare(), "Retry did not stage");
+            update.RequestRestart(UpdateVersion);
+            RejectRestart(UpdateVersion);
+            Check(applies == 0, "Restart began installation before normal shutdown");
             update.ApplyOnExit(); update.ApplyOnExit();
-            Check(applies == 1, "Clean exit missed or applied the same update twice");
+            Check(applies == 1, "Requested restart missed or applied the same update twice");
         }));
+        test("Authenticated desktop update requests shut down the host before applying", () => InDirectory(directory =>
+            HttpUpdateTest(directory).GetAwaiter().GetResult()));
         test("Explicit PATH selects OCR ahead of the system-installation fallback", () => InDirectory(directory =>
         {
             var path = Environment.GetEnvironmentVariable("PATH");
@@ -1260,6 +1291,47 @@ public static class IntegrationTests
         var directory = Path.Combine(Path.GetTempPath(), "companion-integration-" + Guid.NewGuid().ToString("N")); Directory.CreateDirectory(directory);
         try { action(directory); } finally { Directory.Delete(directory, true); }
     }
+    private static async Task HttpUpdateTest(string directory)
+    {
+        using var listener = new TcpListener(IPAddress.Loopback, 0);
+        listener.Start();
+        var port = ((IPEndPoint)listener.LocalEndpoint).Port;
+        listener.Stop();
+        var server = await CompanionServer.Start(directory, offline: false, port: port, watchGame: false, deferRuntimeStart: true);
+        var quitRequests = 0;
+        var applied = 0;
+        var runtime = server.Runtime;
+        await using (server)
+        {
+            runtime.Desktop = true;
+            runtime.QuitRequested += () => Interlocked.Increment(ref quitRequests);
+            using var client = new HttpClient { BaseAddress = new Uri(server.Url), Timeout = TimeSpan.FromSeconds(10) };
+            client.DefaultRequestHeaders.TryAddWithoutValidation("Authorization", LocalApiCredential.Read(directory, port));
+            var package = OperatingSystem.IsWindows() ? ReleaseInstaller.WindowsPortable : ReleaseInstaller.LinuxPortable;
+            runtime.Updates.Package = () => package;
+            runtime.Updates.Apply = (name, path) =>
+            {
+                Check(quitRequests == 1 && name == package && File.ReadAllText(path) == "update", "Wrong update or shutdown state");
+                applied++;
+            };
+            Check(await runtime.Updates.Prepare(UpdateRelease(package), directory,
+                (_, files, name, token) => StageUpdate(files, name, false, token), CancellationToken.None), "Fixture update did not stage");
+            var state = JsonNode.Parse(await client.GetStringAsync("/api/state"));
+            Check(J.S(state, "updateVersion") == UpdateVersion, "Verified version missing from HTTP state");
+            async Task<HttpResponseMessage> Request(string version)
+            {
+                using var body = new StringContent(J.Node(new { version }).ToJsonString(), Encoding.UTF8, "application/json");
+                return await client.PostAsync("/api/update/restart", body);
+            }
+            using (var rejected = await Request("98.0.0"))
+                Check(rejected.StatusCode == HttpStatusCode.BadRequest && quitRequests == 0 && applied == 0, "Stale request started shutdown");
+            using (var accepted = await Request(UpdateVersion))
+                Check(accepted.IsSuccessStatusCode && J.B(JsonNode.Parse(await accepted.Content.ReadAsStringAsync())?["ok"]) &&
+                    quitRequests == 1 && applied == 0, "Valid request did not acknowledge shutdown before applying");
+        }
+        runtime.Updates.ApplyOnExit();
+        Check(applied == 1, "The staged update was not handed off after host disposal");
+    }
     private static async Task HttpTest(string directory)
     {
         var listener = new TcpListener(IPAddress.Loopback, 0); listener.Start(); var port = ((IPEndPoint)listener.LocalEndpoint).Port; listener.Stop();
@@ -1267,6 +1339,7 @@ public static class IntegrationTests
         using var client = new HttpClient { BaseAddress = new Uri(server.Url), Timeout = TimeSpan.FromSeconds(10) };
         using (var rejected = await client.GetAsync("/api/state")) Check(rejected.StatusCode == HttpStatusCode.Unauthorized, "Anonymous inventory access accepted");
         using (var rejected = await client.PostAsync("/api/quit", null)) Check(rejected.StatusCode == HttpStatusCode.Unauthorized, "Anonymous action accepted");
+        using (var rejected = await client.PostAsync("/api/update/restart", null)) Check(rejected.StatusCode == HttpStatusCode.Unauthorized, "Anonymous update accepted");
         client.DefaultRequestHeaders.TryAddWithoutValidation("Authorization", "Bearer wrong");
         using (var rejected = await client.GetAsync("/api/settings")) Check(rejected.StatusCode == HttpStatusCode.Unauthorized, "Invalid credential accepted");
         client.DefaultRequestHeaders.Remove("Authorization");
@@ -1284,6 +1357,7 @@ public static class IntegrationTests
             Check(response.StatusCode == status, path + " returned " + response.StatusCode); return JsonNode.Parse(await response.Content.ReadAsStringAsync())!;
         }
         foreach (var route in new[] { "state", "settings", "mastery", "primes", "inventory", "foundry", "relics", "trade", "find?q=foo", "find-task?q=foo", "tasks", "world", "fissures", "rivens", "history", "rewards", "riven/result", "hotkeys", "standing", "search?q=foo" }) await Get("/api/" + route);
+        await Post("update/restart", """{"version":"99.0.0"}""", HttpStatusCode.BadRequest);
         Check(J.A(await Get("/api/state"), "accounts").Count() == 0, "Isolated server observed the real game");
         await Post("sources/inventory", """{"accountKey":null,"file":{}}""", HttpStatusCode.BadRequest);
         Check(J.A(await Get("/api/state"), "accounts").Count() == 0, "An invalid first import created an empty account");

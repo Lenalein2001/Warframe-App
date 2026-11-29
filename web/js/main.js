@@ -116,8 +116,30 @@ document.addEventListener("click", (e) => {
   if (menu && !menu.hidden && !e.target.closest("#acct")) setAccountMenu(false);
 });
 
+let restartRequested = false;
+const updateButton = $("#updateRestart");
+updateButton.onclick = async () => {
+  const version = app.state?.updateVersion;
+  if (!version || restartRequested) return;
+  restartRequested = true;
+  renderUpdate(version);
+  if (!await act("update/restart", { version })) {
+    restartRequested = false;
+    renderUpdate(app.state?.updateVersion);
+    void poll(true);
+  }
+};
+
+function renderUpdate(version) {
+  updateButton.hidden = !version;
+  updateButton.disabled = restartRequested;
+  updateButton.textContent = restartRequested ? "Restarting..." : "Update and restart";
+  updateButton.title = version ? `Install version ${version} and reopen the companion` : "";
+}
+
 function renderRail() {
   const S = app.state;
+  renderUpdate(S?.updateVersion);
   if (!S) {
     $("#railStatus").innerHTML = `<div><span class="dot warn"></span>Engine not responding</div>`;
     return;

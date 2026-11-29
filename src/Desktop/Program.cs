@@ -20,6 +20,7 @@ internal static class Program
                 return 0;
             }
             if (DesktopCommands.Execute(args).GetAwaiter().GetResult() is { } commandResult) return commandResult;
+            if (args is ["--resume-update"]) args = DesktopUpdates.ResumeOptions();
             if (args.FirstOrDefault() == "run") args = args[1..];
             var options = new Dictionary<string, string?>();
             for (var i = 0; i < args.Length; i++)
@@ -33,6 +34,14 @@ internal static class Program
             if (options.ContainsKey("--portable") && options.ContainsKey("--data-dir")) throw new ArgumentException("Choose one data location.");
             var directory = options.GetValueOrDefault("--data-dir") ?? DesktopPaths.DefaultDirectory(options.ContainsKey("--portable"));
             dataDirectory = Path.GetFullPath(directory);
+            // Pin the resolved profile even when the original launch inferred it from an adjacent folder.
+            List<string> restartArgs = ["--data-dir", dataDirectory];
+            foreach (var (key, value) in options)
+            {
+                if (key is "--portable" or "--data-dir") continue;
+                restartArgs.Add(key);
+                if (value != null) restartArgs.Add(value);
+            }
             var port = options.GetValueOrDefault("--port") is { } p ? int.Parse(p) : (int?)null;
             var interactive = !options.ContainsKey("--headless") && !options.ContainsKey("--browser");
             timing.Mark("options-parsed");
@@ -51,7 +60,7 @@ internal static class Program
                 if (options.ContainsKey("--headless") || options.ContainsKey("--browser")) { server.WaitForShutdown().GetAwaiter().GetResult(); return 0; }
                 timing.Mark("window-configuration-start");
                 server.Runtime.Updates.Package = DesktopUpdates.Package;
-                server.Runtime.Updates.Apply = DesktopUpdates.Apply;
+                server.Runtime.Updates.Apply = (package, file) => DesktopUpdates.Apply(package, file, restartArgs);
                 var window = new PhotinoWindow { LogVerbosity = 0 }.SetIconFile(DesktopAssets.Icon(directory)).SetTitle("Warframe Companion").SetUseOsDefaultSize(false).SetSize(new Size(1280, 860)).Center()
                     .SetContextMenuEnabled(false).SetDevToolsEnabled(false).SetTemporaryFilesPath(Path.Combine(directory, "webview")).Load(server.LaunchUrl);
                 timing.Mark("window-configured");
@@ -94,14 +103,17 @@ internal static class Program
             // Database writers and the local server are closed before any program files change.
             try { server.Runtime.Updates.ApplyOnExit(); }
             catch (Exception e) when (WarframeCompanion.Services.UpdateService.ExpectedFailure(e))
-            { System.Diagnostics.Trace.TraceWarning("Update deferred: {0}", e.GetType().Name); }
+            {
+                System.Diagnostics.Trace.TraceWarning("Update deferred: {0}", e.GetType().Name);
+                DesktopUpdates.Relaunch(Environment.ProcessPath!, restartArgs);
+            }
             return 0;
         }
         catch (Exception e)
         {
             // Startup diagnostics never contain payloads or account identifiers.
             StartupFailure.Report(e, dataDirectory, !args.Contains("--headless") && !args.Contains("--browser") &&
-                !args.Any(a => a is "quit" or "trigger" or "riven" or "replay"));
+                !args.Any(a => a is "quit" or "trigger" or "riven" or "replay" or "--resume-update"));
             if (Environment.GetEnvironmentVariable("WFC_STARTUP_DIAGNOSTICS") == "1") Console.Error.WriteLine(e);
             return 1;
         }

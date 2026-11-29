@@ -10,7 +10,11 @@ public sealed class UpdateService(CachedJson cache)
     public string? Status => status;
     public Func<string?>? Package { private get; set; }
     public Action<string, string>? Apply { private get; set; }
-    private ReleaseInstaller.Verified? pending;
+    private readonly object gate = new();
+    private readonly SemaphoreSlim recheck = new(0, 1);
+    private (string Version, ReleaseInstaller.Verified File)? offer;
+    private ReleaseInstaller.Verified? requested;
+    public string? ReadyVersion { get { lock (gate) return offer?.Version; } }
     public static JsonNode? NewerRelease(JsonNode release, string current, string? platform = null)
     {
         static Version? Parse(string value) => System.Version.TryParse(value.TrimStart('v', 'V'), out var parsed) && parsed.Build >= 0 && parsed.Revision == -1 ? parsed : null;
@@ -41,7 +45,11 @@ public sealed class UpdateService(CachedJson cache)
             try
             {
                 var releases = await cache.Get("https://api.github.com/repos/Lenalein2001/Warframe-App/releases?per_page=20", TimeSpan.FromHours(1), cancellation: cancellation);
-                if (await Prepare(releases.Data, directory, ReleaseInstaller.Download, cancellation)) return;
+                if (await Prepare(releases.Data, directory, ReleaseInstaller.Download, cancellation))
+                {
+                    await recheck.WaitAsync(cancellation);
+                    continue;
+                }
             }
             catch (Exception e) when (ExpectedFailure(e))
             {
@@ -66,18 +74,48 @@ public sealed class UpdateService(CachedJson cache)
         status = $"Downloading version {version}.";
         var verified = await download(version, directory, package, cancellation);
         cancellation.ThrowIfCancellationRequested();
-        Interlocked.Exchange(ref pending, verified);
-        status = $"Version {version} is ready and will apply automatically on exit.";
+        lock (gate)
+        {
+            offer = (version, verified);
+            status = $"Version {version} is ready to install.";
+        }
         return true;
     }
 
     internal static bool ExpectedFailure(Exception e) => e is IOException or HttpRequestException or UnauthorizedAccessException or
         System.Text.Json.JsonException or TaskCanceledException or InventoryException or System.ComponentModel.Win32Exception or InvalidDataException or InvalidOperationException;
 
+    public void RequestRestart(string version)
+    {
+        lock (gate)
+        {
+            if (offer is not { } current || current.Version != version || requested != null)
+                throw new InventoryException("This update is no longer available.");
+            try
+            {
+                if (Apply == null || Package?.Invoke() != current.File.Package || !current.File.Matches())
+                    throw new InventoryException("The update could not be verified.");
+            }
+            catch (Exception e) when (ExpectedFailure(e))
+            {
+                offer = null;
+                status = "Checking for a usable update again.";
+                if (recheck.CurrentCount == 0) recheck.Release();
+                throw new InventoryException("The update is unavailable. The companion will check again.");
+            }
+            requested = current.File;
+            offer = null;
+            status = $"Restarting to install version {version}.";
+        }
+    }
+
     public void ApplyOnExit()
     {
-        var update = Interlocked.Exchange(ref pending, null);
-        if (update == null || Package?.Invoke() != update.Package || Apply is not { } apply) return;
+        ReleaseInstaller.Verified? update;
+        lock (gate) { update = requested; requested = null; }
+        if (update == null) return;
+        if (Package?.Invoke() != update.Package || Apply is not { } apply)
+            throw new InventoryException("The installation is no longer writable.");
         update.Use(path => apply(update.Package, path));
     }
 }

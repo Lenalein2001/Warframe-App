@@ -1,12 +1,28 @@
 using System.Diagnostics;
 using System.Reflection;
 using System.Security.Cryptography;
+using System.Text.Json;
 using WarframeCompanion.Services;
 
 namespace WarframeCompanion.Desktop;
 
 internal static class DesktopUpdates
 {
+    private const string RestartOptions = "WFC_UPDATE_RESTART_OPTIONS";
+    internal static string[] ResumeOptions()
+    {
+        var value = Environment.GetEnvironmentVariable(RestartOptions);
+        Environment.SetEnvironmentVariable(RestartOptions, null);
+        return JsonSerializer.Deserialize<string[]>(value ?? "") ?? throw new InvalidDataException("Missing restart options.");
+    }
+
+    internal static void Relaunch(string executable, IReadOnlyList<string> arguments)
+    {
+        var start = new ProcessStartInfo(executable) { UseShellExecute = false };
+        foreach (var argument in arguments) start.ArgumentList.Add(argument);
+        using var process = Process.Start(start) ?? throw new IOException("The companion could not restart.");
+    }
+
     private static bool SingleFile => typeof(DesktopUpdates).Assembly.GetCustomAttributes<AssemblyMetadataAttribute>()
         .Any(value => value.Key == "SingleFilePortable" && value.Value == "true");
 
@@ -33,23 +49,25 @@ internal static class DesktopUpdates
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return false; }
     }
 
-    internal static void Apply(string package, string file)
+    internal static void Apply(string package, string file, IReadOnlyList<string> arguments)
     {
         var executable = Environment.ProcessPath!;
         if (package == ReleaseInstaller.LinuxPortable)
         {
             LinuxPortableUpdate.Apply(Path.GetDirectoryName(executable)!, file);
+            Relaunch(executable, arguments);
             return;
         }
         var start = new ProcessStartInfo(file) { UseShellExecute = false, CreateNoWindow = true };
+        start.Environment[RestartOptions] = JsonSerializer.Serialize(arguments);
         if (package == ReleaseInstaller.Setup)
         {
-            foreach (var option in new[] { "/VERYSILENT", "/SUPPRESSMSGBOXES", "/SP-", "/NORESTART", "/NOCLOSEAPPLICATIONS", "/NORESTARTAPPLICATIONS", "/COMPANIONWAIT=" + Environment.ProcessId })
+            foreach (var option in new[] { "/VERYSILENT", "/SUPPRESSMSGBOXES", "/SP-", "/NORESTART", "/NOCLOSEAPPLICATIONS", "/NORESTARTAPPLICATIONS", "/COMPANIONRESTART=1", "/COMPANIONWAIT=" + Environment.ProcessId })
                 start.ArgumentList.Add(option);
         }
         else if (package == ReleaseInstaller.WindowsPortable)
         {
-            foreach (var argument in new[] { "--finish-portable-update", Environment.ProcessId.ToString(), executable, Hash(executable) })
+            foreach (var argument in new[] { "--finish-portable-update", Environment.ProcessId.ToString(), executable, Hash(executable), "--restart" })
                 start.ArgumentList.Add(argument);
         }
         else throw new InvalidDataException("Unrecognized update package.");
@@ -68,7 +86,9 @@ internal static class DesktopUpdates
     {
         try
         {
-            if (!OperatingSystem.IsWindows() || !SingleFile || args.Length != 4 || !int.TryParse(args[1], out var pid) || pid <= 0 ||
+            // Four arguments are the original 0.2.2 apply-on-exit handoff.
+            var restart = args.Length == 5 && args[4] == "--restart";
+            if (!OperatingSystem.IsWindows() || !SingleFile || (args.Length != 4 && !restart) || !int.TryParse(args[1], out var pid) || pid <= 0 ||
                 !Path.IsPathFullyQualified(args[2]) || !args[2].EndsWith(".exe", StringComparison.OrdinalIgnoreCase) ||
                 args[3].Length != 64 || !args[3].All(Uri.IsHexDigit)) return 1;
             var target = Path.GetFullPath(args[2]);
@@ -91,7 +111,7 @@ internal static class DesktopUpdates
                 while (true)
                 {
                     if (Linked(target) || !Hash(target).Equals(args[3], StringComparison.OrdinalIgnoreCase)) return 3;
-                    try { File.Replace(copy, target, null); return 0; }
+                    try { File.Replace(copy, target, null); break; }
                     catch (Exception e) when (e is IOException or UnauthorizedAccessException &&
                         (e.HResult & 0xFFFF) is 5 or 32 or 33 && wait.Elapsed < TimeSpan.FromSeconds(12))
                     {
@@ -101,6 +121,8 @@ internal static class DesktopUpdates
                 }
             }
             finally { File.Delete(copy); }
+            if (restart) Relaunch(target, ["--resume-update"]);
+            return 0;
         }
         catch (Exception e) when (UpdateService.ExpectedFailure(e)) { return 5; }
     }

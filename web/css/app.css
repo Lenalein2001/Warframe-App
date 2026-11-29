@@ -99,6 +99,7 @@ kbd { font: 600 11px/1 var(--body); color: var(--faint); border: 1px solid var(-
   font: 700 12px/1 var(--body); letter-spacing: 0; background: var(--good); color: var(--on-accent); box-shadow: 0 0 0 3px var(--good-bg); }
 .rail-status { margin-top: auto; display: grid; gap: 6px; padding: 10px; border-radius: var(--radius); background: var(--bg-2); border: 1px solid var(--line); font-size: 12.5px; color: var(--muted); }
 .rail-status div { display: flex; align-items: center; gap: 8px; }
+.rail-status .rail-readings { display: contents; }
 .dot { width: 7px; height: 7px; border-radius: 50%; background: #3a4b5a; flex: none; }
 .dot.on { background: var(--good); box-shadow: 0 0 0 3px var(--good-bg); }
 .dot.warn { background: var(--warn); box-shadow: 0 0 0 3px var(--warn-bg); }

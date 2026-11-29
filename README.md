@@ -78,7 +78,7 @@ Settings and account data are stored outside the installation directory by defau
 | Linux | `$XDG_DATA_HOME/WarframeCompanion`, or `~/.local/share/WarframeCompanion` |
 | Portable | `data/` beside the top-level launcher |
 
-The desktop app checks GitHub for stable releases in the background. The Windows installer edition and writable Windows and Linux portable copies download the matching package and verify its size and SHA-256. Closing the companion applies a ready update silently. The next launch uses the new version. Settings shows update status. Debian and Nix installations follow their package manager.
+The desktop app checks GitHub for stable releases in the background. The Windows installer edition and writable Windows and Linux portable copies download the matching package and verify its size and SHA-256. When an update is ready, select **Update and restart** in the navigation bar. The companion saves its state, applies the update silently, and reopens with the same profile. Closing the app normally defers the update. Debian and Nix installations follow their package manager.
 
 Updates and uninstallers preserve user data. Back up the data folder before moving profiles between machines. Existing legacy data is copied on first normal startup without changing the original files.
 

@@ -41,10 +41,25 @@ try {
     Invoke-RestMethod "$baseUri/settings" -Headers $headers -Method Post -ContentType application/json -Body '{"notify":true}' | Out-Null
     # Start the silent upgrade while the fixture still owns its program files.
     $log = Join-Path $testRoot 'handoff.log'
-    $handoff = Start-Process -FilePath $setup -ArgumentList @('/VERYSILENT','/SUPPRESSMSGBOXES','/SP-','/NORESTART','/NOCLOSEAPPLICATIONS','/NORESTARTAPPLICATIONS','/NOICONS',"/COMPANIONWAIT=$($process.Id)", "/DIR=`"$destination`"", "/LOG=`"$log`"") -WindowStyle Hidden -PassThru
+    $resume = ConvertTo-Json -Compress -InputObject @('--headless','--offline','--no-game','--data-dir',$data,'--port',"$port")
+    $handoff = Start-Process -FilePath $setup -ArgumentList @('/VERYSILENT','/SUPPRESSMSGBOXES','/SP-','/NORESTART','/NOCLOSEAPPLICATIONS','/NORESTARTAPPLICATIONS','/NOICONS','/COMPANIONRESTART=1',"/COMPANIONWAIT=$($process.Id)", "/DIR=`"$destination`"", "/LOG=`"$log`"") -Environment @{ WFC_UPDATE_RESTART_OPTIONS = $resume } -WindowStyle Hidden -PassThru
     Invoke-RestMethod "$baseUri/quit" -Headers $headers -Method Post -ContentType application/json -Body '{}' | Out-Null
     if (!$process.WaitForExit(15000)) { throw 'Installed application did not shut down.' }
     if (!$handoff.WaitForExit(60000) -or $handoff.ExitCode -ne 0) { throw 'Unattended setup handoff failed.' }
+    $reopened = $false
+    $auth = Join-Path $data "api-$port.auth"
+    for ($attempt = 0; $attempt -lt 150; $attempt++) {
+        try {
+            $headers = @{ Authorization = (Get-Content -Raw -LiteralPath $auth).Trim().Substring(15) }
+            $settings = Invoke-RestMethod "$baseUri/settings" -Headers $headers -TimeoutSec 2
+            $reopened = $true
+            break
+        } catch { Start-Sleep -Milliseconds 200 }
+    }
+    if (!$reopened) { throw 'Setup did not reopen the updated companion with its original profile.' }
+    Invoke-RestMethod "$baseUri/quit" -Headers $headers -Method Post -ContentType application/json -Body '{}' | Out-Null
+    for ($attempt = 0; $attempt -lt 150 -and (Test-Path -LiteralPath $auth); $attempt++) { Start-Sleep -Milliseconds 100 }
+    if ((Test-Path -LiteralPath $auth) -or !$settings.notify) { throw 'Restart failed to preserve settings or release the profile.' }
 } finally {
     if (!$process.HasExited) { Stop-Process -Id $process.Id -Force }
 }

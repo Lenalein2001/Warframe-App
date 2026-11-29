@@ -9,6 +9,8 @@ const hudChoices = new Map(["Alpha", "Beta"].map(key => [key, {
   goals: ["Forma", "Orokin Cell", "Argon Crystal", "Plastids", "Tellurium"].map(name => ({ key: key + "/" + name, name: key + " " + name }))
 }]));
 let rejectNextSetting = false;
+const restartRequests = [];
+let rejectRestart = true;
 let ownedCells = 4;
 let cellsOwner;
 let unavailableQueue, emptyQueue;
@@ -51,6 +53,11 @@ window.fetch = async (path, options = {}) => {
     await new Promise(resolve => { release = resolve; });
   }
   if (options.method === "POST") {
+    if (route === "update/restart") {
+      restartRequests.push(JSON.parse(options.body));
+      if (rejectRestart) return Response.json({ error: "Fixture could not start the update" }, { status: 400 });
+      return Response.json({ ok: true });
+    }
     if (route === "settings") {
       const patch = JSON.parse(options.body);
       if (!Object.keys(patch).every(k => ["ui_theme", "ui_layout", "reward_overlay_style", "farming_overlay_enabled", "farming_overlay_anchor", "farming_overlay_display", "fissure_watch", "notify_fissures"].includes(k))) throw Error("Unexpected setting");
@@ -212,12 +219,48 @@ async function run() {
   check($("#view").textContent.includes("Connecting") && $("#nav").children.length >= 13, "Blank first paint");
   release();
   await until(() => ready("home"), "First account did not load");
-  fixtures.state.updateStatus = "Version 9.9.9 will update automatically.";
-  document.dispatchEvent(new Event("visibilitychange")); await pause(20);
-  await visit("settings");
-  await until(() => $("[data-update-status]")?.textContent.includes("9.9.9"), "Quiet update status missing");
-  check(!document.querySelector("#update, [data-install]"), "Update interrupted navigation");
+  const desktop = fixtures.state.desktop;
+  fixtures.state.desktop = true;
+  const updateButton = () => $("#updateRestart");
+  const updateVisible = () => updateButton()?.getClientRects().length > 0;
+  const canRestart = () => updateVisible() && !updateButton().disabled;
+  check(!updateVisible(), "Update action visible without a verified release");
+  fixtures.state.updateStatus = "Downloading version 9.9.9.";
+  document.dispatchEvent(new Event("visibilitychange"));
+  await pause(20);
+  check(!updateVisible(), "Update action appeared before verification");
+  fixtures.state.updateVersion = "9.9.9";
+  document.dispatchEvent(new Event("visibilitychange"));
+  await until(canRestart, "Verified release did not offer to update and restart");
+  check(ready("home") && restartRequests.length === 0, "A ready update interrupted navigation or started without a click");
+  const initialLayout = fixtures.settings.ui_layout;
+  for (const layout of new Set(["compact", "deck", "dock", initialLayout || "sidebar"])) {
+    fixtures.settings.ui_layout = layout;
+    document.dispatchEvent(new Event("visibilitychange"));
+    await until(() => document.documentElement.dataset.layout === layout, "Update layout did not load");
+    const button = updateButton().getBoundingClientRect();
+    check(canRestart() && button.left >= 0 && button.right <= innerWidth && button.top >= 0 && button.bottom <= innerHeight,
+      "Update action is inaccessible in " + layout);
+  }
+  fixtures.settings.ui_layout = initialLayout;
+  holdNext("POST update/restart");
+  updateButton().click();
+  await requested;
+  document.dispatchEvent(new Event("visibilitychange"));
+  await pause(20);
+  check(!canRestart(), "A state refresh let the user start a duplicate update");
+  updateButton()?.click();
+  check(restartRequests.length === 0, "A second update request escaped while the first was pending");
+  release();
+  await until(() => canRestart() && restartRequests.length === 1 &&
+    document.body.textContent.includes("Fixture could not start the update"), "A rejected update did not report the error and allow retry");
+  rejectRestart = false;
+  updateButton().click();
+  await until(() => restartRequests.length === 2 && !canRestart(), "A successful request did not leave the button disabled during restart");
+  check(restartRequests.every(request => request.version === "9.9.9"), "Update request did not bind the displayed release");
+  delete fixtures.state.updateVersion;
   delete fixtures.state.updateStatus;
+  fixtures.state.desktop = desktop;
   const firstLink = $("#nav a");
   for (const id of Object.keys(views)) {
     await visit(id);

@@ -144,8 +144,10 @@ with tempfile.TemporaryDirectory(prefix='wfc-single-file-') as temporary:
                     payload.write(b'portable-update-fixture')
                 original = hashlib.sha256(exe.read_bytes()).hexdigest().upper()
                 lingering_handle = exe.open('rb')
-                updater = subprocess.Popen([str(staged), '--finish-portable-update', str(process.pid), str(exe), original],
-                    env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, creationflags=subprocess.CREATE_NO_WINDOW)
+                resume = ['--headless', '--offline', '--no-game', '--data-dir', str(data), '--port', str(port)]
+                updater = subprocess.Popen([str(staged), '--finish-portable-update', str(process.pid), str(exe), original, '--restart'],
+                    env={**env, 'WFC_UPDATE_RESTART_OPTIONS': json.dumps(resume)},
+                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, creationflags=subprocess.CREATE_NO_WINDOW)
             quit = subprocess.run([str(exe), 'quit', '--port', str(port)], env=env, capture_output=True, timeout=15, creationflags=subprocess.CREATE_NO_WINDOW)
             assert quit.returncode == 0, 'Command did not select adjacent portable data'
             assert process.wait(timeout=15) == 0
@@ -155,6 +157,21 @@ with tempfile.TemporaryDirectory(prefix='wfc-single-file-') as temporary:
                 lingering_handle.close()
                 result = updater.wait(timeout=40)
                 assert result == 0 and exe.read_bytes() == staged.read_bytes(), f'Portable update handoff failed (exit {result})'
+                deadline = time.monotonic() + 45
+                while True:
+                    try:
+                        settings = request('api/settings')
+                        break
+                    except OSError:
+                        if time.monotonic() >= deadline:
+                            raise RuntimeError('Updated portable did not restart on the original port and profile')
+                        time.sleep(.1)
+                try:
+                    assert settings['notify'] is True, 'Updated portable restarted with the wrong profile'
+                finally:
+                    request('api/quit', {})
+                    while (data / f'api-{port}.auth').exists() and time.monotonic() < deadline:
+                        time.sleep(.05)
                 refused = subprocess.run([str(staged), '--finish-portable-update', str(process.pid), str(exe), original],
                     env=env, capture_output=True, timeout=15, creationflags=subprocess.CREATE_NO_WINDOW)
                 assert refused.returncode != 0, 'Obsolete portable handoff accepted'

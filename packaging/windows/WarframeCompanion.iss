@@ -10,6 +10,7 @@ SetupIconFile=..\..\assets\icon.ico
 #ifdef IsolatedTest
 AppId={{6FB7A1A8-614C-464E-A5A3-7E0A767D8BB3}
 UninstallDisplayName=Warframe Companion isolated installer test
+CreateUninstallRegKey=no
 #else
 AppId={{6D29E832-E0CD-4E76-BA73-A379438BFB5C}
 #endif
@@ -54,9 +55,12 @@ Type: files; Name: "{app}\Portable.cmd"
 Source: "{#PayloadDirectory}\*"; DestDir: "{app}"; Excludes: "*.pdb,*.sqlite,*.sqlite-wal,*.sqlite-shm,Portable.cmd"; Flags: ignoreversion recursesubdirs createallsubdirs
 
 [Icons]
+#ifndef IsolatedTest
 Name: "{group}\Warframe Companion"; Filename: "{app}\WarframeCompanion.Desktop.exe"
+#endif
 
 [Run]
+Filename: "{app}\WarframeCompanion.Desktop.exe"; Parameters: "--resume-update"; Flags: nowait skipifnotsilent; Check: RestartAfterUpdate
 Filename: "{app}\WarframeCompanion.Desktop.exe"; Description: "Open Warframe Companion"; Flags: nowait postinstall skipifsilent
 
 ; Settings and account databases live outside the installation directory.
@@ -73,6 +77,12 @@ var
   RuntimePage: TWizardPage;
   RuntimeStatus: TNewStaticText;
   DotNetButton, WebViewButton: TNewButton;
+
+function RestartAfterUpdate: Boolean;
+begin
+  Result := (ExpandConstant('{param:COMPANIONRESTART|0}') = '1') and
+    (GetEnv('WFC_UPDATE_RESTART_OPTIONS') <> '');
+end;
 
 function OpenProcess(Access: LongWord; Inherit: Integer; Pid: LongWord): THandle;
   external 'OpenProcess@kernel32.dll stdcall';
