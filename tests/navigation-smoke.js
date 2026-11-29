@@ -4,6 +4,10 @@ const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
 const fixtures = await fetch("/fixture.json").then(r => r.json());
 let owner = "Alpha", catalogReady = true, catalogError = null, offline = false, checks = 0, hold, requested, release;
 const issues = [];
+const hudChoices = new Map(["Alpha", "Beta"].map(key => [key, {
+  accountKey: key, revision: 1, mode: "all", keys: [],
+  goals: ["Forma", "Orokin Cell", "Argon Crystal", "Plastids", "Tellurium"].map(name => ({ key: key + "/" + name, name: key + " " + name }))
+}]));
 let rejectAppearance = false;
 window.addEventListener("error", e => { if (e.message) issues.push(e.message); });
 window.addEventListener("unhandledrejection", e => issues.push(String(e.reason)));
@@ -26,22 +30,28 @@ function holdNext(route) {
 window.fetch = async (path, options = {}) => {
   const route = path.replace(/^\/api\//, "").split("?")[0];
   const key = owner;
+  if (hold === (options.method === "POST" ? "POST " + route : route)) {
+    hold = null;
+    holdNext.started();
+    await new Promise(resolve => { release = resolve; });
+  }
   if (options.method === "POST") {
     if (route === "settings") {
       const patch = JSON.parse(options.body);
-      if (!Object.keys(patch).every(k => ["ui_theme", "ui_layout", "reward_overlay_style", "farming_overlay_enabled"].includes(k))) throw Error("Unexpected setting");
+      if (!Object.keys(patch).every(k => ["ui_theme", "ui_layout", "reward_overlay_style", "farming_overlay_enabled", "farming_overlay_anchor", "farming_overlay_display"].includes(k))) throw Error("Unexpected setting");
       if (rejectAppearance) { rejectAppearance = false; return Response.json({ error: "Fixture refused change" }, { status: 400 }); }
       Object.assign(fixtures.settings, patch);
       return Response.json({ ok: true });
     }
+    if (route === "farming/hud") {
+      const patch = JSON.parse(options.body), model = hudChoices.get(owner);
+      if (patch.accountKey !== owner || patch.revision !== model.revision) return Response.json({ error: "Stale selection" }, { status: 400 });
+      Object.assign(model, { mode: patch.mode, keys: patch.keys, revision: model.revision + 1 });
+      return Response.json(model);
+    }
     if (route !== "account/switch") throw Error("Unexpected write " + route);
     owner = JSON.parse(options.body).key;
     return Response.json({ ok: true });
-  }
-  if (hold === route) {
-    hold = null;
-    holdNext.started();
-    await new Promise(resolve => { release = resolve; });
   }
   if (offline) throw Error("Fixture disconnected");
   let data = structuredClone(fixtures[route]);
@@ -50,7 +60,8 @@ window.fetch = async (path, options = {}) => {
     data.appearance = { theme: fixtures.settings.ui_theme, layout: fixtures.settings.ui_layout };
     data.account = { ...data.account, key, name: key };
     data.accounts = ["Alpha", "Beta"].map(k => ({ key: k, name: k, active: key === k, masteryRank: 10 }));
-  } else if (route === "item") {
+  } else if (route === "farming/hud") data = structuredClone(hudChoices.get(key));
+  else if (route === "item") {
     data = { kind: "drop", key: "test", name: "Detail for " + key, drops: [], accountKey: key };
   } else if (route === "find") data = [];
   else if (!data) throw Error("Unexpected read " + route);
@@ -197,6 +208,46 @@ async function run() {
   const farm = $('[data-k="farming_overlay_enabled"]');
   check(!farm.checked && $("#farmingPreview .farming-hud"), "Missing farming HUD preview or incorrect default");
   farm.click(); await until(() => !farm.disabled && fixtures.settings.farming_overlay_enabled, "Farming HUD did not save");
+  const anchor = $('[data-k="farming_overlay_anchor"]'), display = $('[data-k="farming_overlay_display"]');
+  for (const position of ["top-left", "top-center", "top-right", "bottom-left", "bottom-center", "bottom-right"]) {
+    anchor.value = position; anchor.dispatchEvent(new Event("change"));
+    await until(() => !anchor.disabled && $("#farmingPreview").dataset.anchor === position, "Position preview did not save");
+    const preview = getComputedStyle($("#farmingPreview .farming-hud"));
+    check(preview.alignSelf === (position.startsWith("top") ? "start" : "end"), "Vertical anchor mismatch");
+    check(preview.justifySelf === ({ left: "start", center: "center", right: "end" })[position.split("-")[1]], "Horizontal anchor mismatch");
+  }
+  display.value = "companion"; display.dispatchEvent(new Event("change"));
+  await until(() => !display.disabled && fixtures.settings.farming_overlay_display === "companion", "Display choice failed");
+  const custom = () => $('[name="farming-goal-mode"][value="selected"]');
+  const goalInputs = () => [...document.querySelectorAll('#farmingGoals [name="farming-goal"]')];
+  const apply = () => $("[data-save-farming-goals]").click();
+  const firstOwner = owner, otherOwner = owner === "Alpha" ? "Beta" : "Alpha";
+  async function switchGoals(name) {
+    $("#acctBtn").click(); $("#acctMenu [data-acct=" + name + "]").click();
+    await until(() => ready("settings") && $("#farmingGoals h3")?.textContent.includes(name), "Picker did not follow account");
+  }
+  await until(custom, "Goal picker did not load");
+  custom().click();
+  goalInputs().slice(0, 4).forEach(input => input.click());
+  check(goalInputs()[4].disabled && $("[data-farming-count]").textContent.includes("4 of 4"), "Goal cap failed");
+  apply();
+  await until(() => $("[data-farming-message]").textContent.includes("saved"), "Goal selection failed");
+  goalInputs()[0].click();
+  holdNext("POST farming/hud"); apply(); await requested;
+  const lateSave = release;
+  await switchGoals(otherOwner); lateSave(); await pause(15);
+  check(!custom().checked && !$("#farmingGoals").textContent.includes(firstOwner), "Late save repainted previous account");
+  custom().click(); apply(); await until(() => $("[data-farming-message]").textContent.includes("hidden"), "Empty selection did not save");
+  await switchGoals(firstOwner);
+  check(custom().checked && goalInputs().filter(input => input.checked).length === 4, "Switch lost saved selection");
+  hudChoices.get(firstOwner).revision++;
+  goalInputs()[0].click(); apply();
+  await until(() => $("[data-farming-message]").textContent.includes("changed"), "Stale list did not reload");
+  check(goalInputs()[0].checked, "Stale save silently applied");
+  holdNext("farming/hud"); window.dispatchEvent(new Event("wfp:changed")); await requested;
+  const lateGoals = release;
+  await switchGoals(otherOwner); lateGoals(); await pause(15);
+  check(custom().checked && !goalInputs().some(input => input.checked) && !$("#farmingGoals").textContent.includes(firstOwner), "Delayed goal list exposed another account");
   const style = $('[data-k="reward_overlay_style"]');
   check($("#rewardPreview .slot") && !$("#rewardPreview .compact"), "Missing detailed reward preview");
   await until(() => getComputedStyle($("#rewardPreview .slot")).position === "absolute", "Missing preview stylesheet");
@@ -230,7 +281,10 @@ async function run() {
   await choose("theme", innerWidth >= 1000 ? "orbiter" : "lotus");
   await choose("layout", innerWidth >= 1000 ? "deck" : "sidebar");
   await settingsSection("overlays");
-  $("#view").scrollTop = 0;
+  await until(custom, "Final preview failed to load");
+  goalInputs()[0].click(); goalInputs()[1].click(); apply();
+  await until(() => $("[data-farming-message]").textContent === "Goals saved.", "Final selected goals failed to save");
+  $("#farmingGoals").closest("[data-settings-group]").scrollIntoView({ block: "start" });
   check(issues.length === 0, issues.join("; "));
 }
 try {

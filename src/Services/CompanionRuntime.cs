@@ -187,6 +187,7 @@ public sealed partial class CompanionRuntime : IAsyncDisposable
     public JsonNode Get(string path, IReadOnlyDictionary<string, string> query)
     {
         if (path == "state") return Summary(); if (path == "settings") return GetSettings();
+        if (path == "farming/hud") { lock (sync) return FarmingHudChoices(); }
         if (path == "fissures/rotation") return World.Rotation();
         var view = View(path == "inventory/changes", out var previous, out var accountKey);
         var farming = new FarmingPlanner(view); string Q(string key) => query.GetValueOrDefault(key) ?? "";
@@ -228,7 +229,13 @@ public sealed partial class CompanionRuntime : IAsyncDisposable
         world["duviri"] = view.CaveRoll is { } offers ? WorldService.Duviri(view, offers, view.SpiralStart) : null;
         if (world["nightwave"] is JsonObject nightwave) nightwave["mine"] = J.A(new StandingService(view).Summary(view.Profile?.MasteryRank ?? view.Inventory?.MasteryRank, World.NightwaveTag), "syndicates").FirstOrDefault(s => J.S(s, "kind") == "nightwave")?.DeepClone(); return world;
     }
-    private void SaveRegistry(RegistryState next) { store.Write("registry", next); registry = next; RefreshFarmingHud(); }
+    private void SaveRegistry(RegistryState next)
+    {
+        store.Write("registry", next);
+        if (registry.Active != next.Active) farmingEditorEpoch++;
+        registry = next;
+        RefreshFarmingHud();
+    }
     private void EditAccount(Action<AccountState> edit)
     {
         lock (sync)
@@ -236,7 +243,15 @@ public sealed partial class CompanionRuntime : IAsyncDisposable
             var next = JsonSerializer.Deserialize<RegistryState>(JsonSerializer.Serialize(registry, J.Options), J.Options)!;
             var account = next.Accounts.FirstOrDefault(a => a.Key == next.Active);
             if (account == null) { account = new() { Key = "account-" + Guid.NewGuid().ToString("N"), Name = "Account 1", Source = "local" }; next.Accounts.Add(account); next.Active = account.Key; }
-            edit(account); SaveRegistry(next);
+            edit(account);
+            if (account.Manual.FarmingHudSelection is { Count: > 0 } selected && Active is { } previous &&
+                (!previous.Manual.Pinned.SequenceEqual(account.Manual.Pinned) || !previous.Manual.Tasks.SequenceEqual(account.Manual.Tasks)))
+            {
+                var view = new GameView(Catalog, null, null, account.Manual, Market);
+                var removed = view.HudGoalKeys(previous.Manual).Except(view.HudGoalKeys(account.Manual)).ToHashSet();
+                selected.RemoveAll(key => removed.Contains(view.HudGoalKey(key)));
+            }
+            SaveRegistry(next);
         }
     }
     public async Task<JsonNode> Post(string path, JsonNode body, CancellationToken cancellation)
@@ -254,6 +269,8 @@ public sealed partial class CompanionRuntime : IAsyncDisposable
         string Uid() => J.S(body, "uid") ?? throw new InventoryException("uid is required.");
         switch (path)
         {
+            case "farming/hud":
+                lock (sync) { RequireReviewedAccount(); return SetFarmingHudChoices(body); }
             case "settings":
                 MarketService? oldMarket = null;
                 lock (sync)
@@ -267,7 +284,8 @@ public sealed partial class CompanionRuntime : IAsyncDisposable
                         store.Write("settings", updated); oldMarket = Market; Market = nextMarket; World = new(cache, platform); Rivens.SetPlatform(platform);
                     }
                     if (oldMarket == null) store.Write("settings", updated); settings = updated;
-                    if (J.Get(body, "farming_overlay_enabled") != null) RefreshFarmingHud();
+                    if (J.Get(body, "farming_overlay_enabled") != null || J.Get(body, "farming_overlay_anchor") != null ||
+                        J.Get(body, "farming_overlay_display") != null) RefreshFarmingHud();
                     if (!J.B(settings["memory_scan_enabled"]))
                     {
                         pendingMemory = null;

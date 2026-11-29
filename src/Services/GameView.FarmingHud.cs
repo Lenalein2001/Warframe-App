@@ -4,21 +4,29 @@ namespace WarframeCompanion.Services;
 
 public sealed partial class GameView
 {
+    internal string HudGoalKey(string raw)
+    {
+        var uid = raw.StartsWith("lookup:", StringComparison.Ordinal) ? raw[7..] : raw;
+        return Catalog.Aliases.GetValueOrDefault(uid) ?? uid;
+    }
+
+    internal string[] HudGoalKeys(ManualState goals) =>
+        goals.Pinned.Concat(goals.Tasks.Select(t => t.Uid)).Select(HudGoalKey).Distinct().ToArray();
+
+    internal string HudGoalName(string uid, FarmingThing? thing) => thing?.Name ??
+        (Catalog.Relics.ContainsKey(uid) ? uid + " Relic" : Catalog.Crafts.FirstOrDefault(c => c.Uid == uid)?.Name ?? Catalog.NameOf(uid));
+
     internal JsonNode? FarmingHudGoals(ManualState goals, bool confirmed)
     {
-        string Key(string raw)
-        {
-            var uid = raw.StartsWith("lookup:", StringComparison.Ordinal) ? raw[7..] : raw;
-            return Catalog.Aliases.GetValueOrDefault(uid) ?? uid;
-        }
-        var tasks = goals.Tasks.DistinctBy(t => Key(t.Uid)).ToDictionary(t => Key(t.Uid));
-        var keys = goals.Pinned.Select(Key).Concat(tasks.Keys).Distinct().ToArray();
+        var available = HudGoalKeys(goals);
+        var keys = goals.FarmingHudSelection is { } chosen ? chosen.Select(HudGoalKey).Intersect(available).Take(4).ToArray() : available;
         if (keys.Length == 0) return null;
+        var tasks = goals.Tasks.DistinctBy(t => HudGoalKey(t.Uid)).ToDictionary(t => HudGoalKey(t.Uid));
         var planner = new FarmingPlanner(this);
         var rows = keys.Take(4).Select(uid =>
         {
             var thing = planner.Thing(uid);
-            var name = thing?.Name ?? (Catalog.Relics.ContainsKey(uid) ? uid + " Relic" : Catalog.NameOf(uid));
+            var name = HudGoalName(uid, thing);
             var detail = "";
             if (confirmed && Inventory != null)
             {
@@ -51,7 +59,6 @@ public sealed partial class GameView
                 }
                 else if (Catalog.Crafts.FirstOrDefault(c => c.Uid == uid) is { } craft)
                 {
-                    name = craft.Name;
                     var missing = craft.Needs.FirstOrDefault(n => Count(n.Uid) < n.Count);
                     detail = missing != null ? $"Need {missing.Count - Count(missing.Uid):N0} {missing.Name}"
                         : craft.Needs.Count > 0 ? "Ingredients collected" : "Recipe unavailable";

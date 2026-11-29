@@ -13,6 +13,8 @@ public sealed class ManualState
     public Dictionary<string, ManualCount> Counts { get; set; } = [];
     public Dictionary<string, double> Mastered { get; set; } = [];
     public List<string> Pinned { get; set; } = [];
+    // Null follows the board automatically. An empty selection hides all goals.
+    public List<string>? FarmingHudSelection { get; set; }
     public List<FarmingTask> Tasks { get; set; } = [];
     public Dictionary<string, int> KeepCopies { get; set; } = [];
 }

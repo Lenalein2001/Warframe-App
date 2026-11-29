@@ -4,6 +4,22 @@ namespace WarframeCompanion.Services;
 
 public static class OverlayLayout
 {
+    public static Rectangle FarmingDisplay(Rectangle window, Rectangle primary, IEnumerable<(Rectangle Bounds, Rectangle Work)> displays)
+    {
+        var best = primary;
+        long largest = 0;
+        foreach (var (bounds, work) in displays)
+        {
+            if (work.Width <= 0 || work.Height <= 0) continue;
+            var overlap = Rectangle.Intersect(window, bounds);
+            var pixels = (long)overlap.Width * overlap.Height;
+            if (pixels <= 0 || pixels < largest || pixels == largest && work != primary) continue;
+            largest = pixels;
+            best = work;
+        }
+        return best;
+    }
+
     public static Rectangle[] Boxes(OverlayRequest request)
     {
         var u = request.Unit; var midX = request.X + request.Width / 2.0; var midY = request.Y + request.Height / 2.0;
@@ -14,7 +30,15 @@ public static class OverlayLayout
             var width = Math.Clamp(Scale(370), 1, request.Width);
             var height = Math.Clamp(Scale(27 + 34 * rows + (J.N(request.Result, "more") > 0 ? 22 : 0)), 1, request.Height);
             var margin = Scale(16);
-            return [new(request.X + Math.Max(0, request.Width - width - margin), request.Y + Math.Min(margin, request.Height - height), width, height)];
+            var spaceX = request.Width - width;
+            var spaceY = request.Height - height;
+            var x = request.FarmingAnchor switch {
+                "top-left" or "bottom-left" => Math.Min(margin, spaceX),
+                "top-center" or "bottom-center" => spaceX / 2,
+                _ => Math.Max(0, spaceX - margin)
+            };
+            var y = request.FarmingAnchor.StartsWith("bottom-", StringComparison.Ordinal) ? Math.Max(0, spaceY - margin) : Math.Min(margin, spaceY);
+            return [new(request.X + x, request.Y + y, width, height)];
         }
         if (request.Kind == "riven") return [new((int)(midX + 162 * u), (int)(midY - 95 * u), (int)(330 * u), (int)((154 + 44 * Math.Max(1, J.A(request.Result, "stats").Count())) * u))];
         var cards = (int)J.N(request.Result, "cards"); var count = cards == 0 ? 1 : cards; var cardWidth = cards == 0 ? 484.0 : 242.0;

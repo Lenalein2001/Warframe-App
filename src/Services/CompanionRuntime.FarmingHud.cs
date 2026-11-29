@@ -1,10 +1,12 @@
 using System.Text.Json.Nodes;
+using System.Text.Json;
+using System.Security.Cryptography;
 using WarframeCompanion.Core;
 using WarframeCompanion.Persistence;
 
 namespace WarframeCompanion.Services;
 
-public sealed record FarmingHudFrame(long Revision, long Mission, JsonNode? Result, int Seconds, string Backend);
+public sealed record FarmingHudFrame(long Revision, long Mission, JsonNode? Result, int Seconds, string Backend, string Anchor, string Display);
 
 public sealed partial class CompanionRuntime
 {
@@ -15,6 +17,47 @@ public sealed partial class CompanionRuntime
     private bool farmingSyncUncertain;
     private bool farmingAwaitingConfirmation;
     private double farmingObservedAt;
+    private readonly Guid farmingEditorSession = Guid.NewGuid();
+    private long farmingEditorEpoch;
+
+    private JsonNode FarmingHudChoices()
+    {
+        var account = Active;
+        var manual = account?.Manual ?? new();
+        var view = new GameView(Catalog, null, null, manual, Market);
+        var planner = new FarmingPlanner(view);
+        var available = view.HudGoalKeys(manual);
+        var mode = manual.FarmingHudSelection == null ? "all" : "selected";
+        string[] keys = manual.FarmingHudSelection?.Select(view.HudGoalKey).Intersect(available).Take(4).ToArray() ?? [];
+        // Bind the reviewed list to this app session, login, account, and board contents.
+        var revision = Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(
+            new { farmingEditorSession, farmingEditorEpoch, gameSession, account?.Key, account?.Id, available, mode, keys })));
+        return J.Node(new { accountKey = account?.Key, revision, mode, keys,
+            goals = available.Select(key => new { key, name = view.HudGoalName(key, planner.Thing(key)) }) });
+    }
+
+    private JsonNode SetFarmingHudChoices(JsonNode body)
+    {
+        if (Active == null) throw new InventoryException("Select an account first.");
+        var current = FarmingHudChoices();
+        if (!JsonNode.DeepEquals(body["revision"], current["revision"]))
+            throw new InventoryException("The account or its goals changed. Reload the list and try again.");
+        var mode = J.S(body, "mode");
+        if (mode is not ("all" or "selected") || body["keys"] is not JsonArray values || values.Count > 4)
+            throw new InventoryException("Choose automatic goals or select up to four.");
+        var available = J.A(current, "goals").Select(g => J.S(g, "key")).ToHashSet();
+        var selected = new List<string>();
+        foreach (var node in values)
+        {
+            if (node is not JsonValue value || !value.TryGetValue<string>(out var key) || !available.Contains(key) || selected.Contains(key))
+                throw new InventoryException("Choose distinct goals from the current account's list.");
+            selected.Add(key);
+        }
+        if (mode == "all" && selected.Count != 0) throw new InventoryException("Automatic mode follows the farming board.");
+        EditAccount(a => a.Manual.FarmingHudSelection = mode == "all" ? null : selected);
+        farmingEditorEpoch++;
+        return FarmingHudChoices();
+    }
     internal Func<long> FarmingClock { get; set; } = static () => Environment.TickCount64;
     // Subscribers enqueue a refresh. The desktop rechecks the revision before showing any data.
     public event Action? FarmingHudChanged;
@@ -22,7 +65,7 @@ public sealed partial class CompanionRuntime
     private void StartFarmingHud(LogSignal signal)
     {
         if (!CanShowFarmingHud() || signal.CatchUp || Active is not { Id: { } id } owner ||
-            owner.Manual.Pinned.Count + owner.Manual.Tasks.Count == 0) return;
+            owner.Manual.Pinned.Count + owner.Manual.Tasks.Count == 0 || owner.Manual.FarmingHudSelection is { Count: 0 }) return;
         var at = signal.Time ?? J.Now;
         var now = FarmingClock();
         if (at < J.Now - 20 || at > J.Now + 2) return;
@@ -92,8 +135,10 @@ public sealed partial class CompanionRuntime
         lock (sync)
         {
             var backend = J.S(settings, "overlay_backend") ?? "auto";
+            var anchor = J.S(settings, "farming_overlay_anchor") ?? "top-right";
+            var display = J.S(settings, "farming_overlay_display") ?? "primary";
             if (farmingMission is not { } m || !IsFarmingHudCurrent(farmingRevision))
-                return new(farmingRevision, 0, null, 0, backend);
+                return new(farmingRevision, 0, null, 0, backend, anchor, display);
             var working = snapshots.Working(m.Owner, m.Identity);
             var snapshot = working.Snapshot;
             var confirmed = !farmingSyncUncertain && working.Pending.Count == 0 &&
@@ -105,7 +150,7 @@ public sealed partial class CompanionRuntime
             var view = new GameView(Catalog, confirmed ? snapshot : null, null, new(), Market);
             var result = view.FarmingHudGoals(manual, confirmed);
             var seconds = Math.Max(1, (int)Math.Ceiling((m.Until - FarmingClock()) / 1000.0));
-            return new(farmingRevision, m.Number, result, seconds, backend);
+            return new(farmingRevision, m.Number, result, seconds, backend, anchor, display);
         }
     }
 }

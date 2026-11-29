@@ -235,6 +235,24 @@ public static class ServiceTests
             var box = OverlayLayout.Boxes(new("farming", hud, -1200, 60, 1200, 800, 1, 20, false)).Single();
             Equal(-386, box.X); Equal(76, box.Y); Equal(185, box.Height);
         }));
+        test("Farming overlay positions respect work areas and select the display containing most of the companion", () =>
+        {
+            var primary = new System.Drawing.Rectangle(0, 20, 1000, 700);
+            var left = new System.Drawing.Rectangle(-1000, -40, 1000, 760);
+            var displays = new[] { (left, left with { Height = 720 }), (primary with { Y = 0, Height = 720 }, primary) };
+            Equal(displays[0].Item2, OverlayLayout.FarmingDisplay(new(-600, 30, 800, 400), primary, displays));
+            Equal(primary, OverlayLayout.FarmingDisplay(new(-400, 30, 800, 400), primary, displays));
+            Equal(primary, OverlayLayout.FarmingDisplay(new(2100, 30, 80, 40), primary, displays));
+            var request = new OverlayRequest("farming", Json("""{"rows":[{},{}]}"""), -1000, -40, 1000, 720, 1, 20, false);
+            foreach (var (anchor, x, y) in new[] { ("top-left", -984, -24), ("top-center", -685, -24), ("top-right", -386, -24),
+                ("bottom-left", -984, 569), ("bottom-center", -685, 569), ("bottom-right", -386, 569) })
+            {
+                var box = OverlayLayout.Boxes(request with { FarmingAnchor = anchor }).Single();
+                Equal(new System.Drawing.Rectangle(x, y, 370, 95), box);
+                var small = OverlayLayout.Boxes(request with { Width = 140, Height = 70, Unit = 1.5, FarmingAnchor = anchor }).Single();
+                Equal(new System.Drawing.Rectangle(-1000, -40, 140, 70), small);
+            }
+        });
         test("Overlay layout keeps four ordered panels aligned at game scale and monitor origin", () =>
         {
             var request = new OverlayRequest("rewards", Json("""{"cards":4}"""), -1920, 80, 1920, 1080, 1, 15, false);

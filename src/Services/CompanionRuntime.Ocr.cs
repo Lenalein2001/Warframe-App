@@ -5,7 +5,7 @@ using WarframeCompanion.Core;
 namespace WarframeCompanion.Services;
 
 public sealed record OverlayRequest(string Kind, JsonNode Result, int X, int Y, int Width, int Height, double Unit, int Seconds, bool Above,
-    string Backend = "auto", double CoordinateScale = 1, string RewardStyle = "detailed");
+    string Backend = "auto", double CoordinateScale = 1, string RewardStyle = "detailed", string FarmingAnchor = "top-right");
 public sealed partial class CompanionRuntime
 {
     private readonly SemaphoreSlim ocrGate = new(1);

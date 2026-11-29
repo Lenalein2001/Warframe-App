@@ -910,8 +910,9 @@ public static class IntegrationTests
                 var initial = Read("settings");
                 Check(J.S(initial, "ui_theme") == "orbiter" && J.S(initial, "ui_layout") == "sidebar" && J.S(initial, "reward_overlay_style") == "detailed", "Legacy defaults missing");
                 Check(JsonNode.DeepEquals(saved, store.Read<JsonObject>("settings")), "Opening a profile rewrote its preferences");
-                Send("settings", J.Node(new { ui_theme = "lotus", ui_layout = "deck", reward_overlay_style = "compact" }));
-                foreach (var key in new[] { "ui_theme", "ui_layout", "reward_overlay_style" })
+                Check(J.S(initial, "farming_overlay_display") == "primary" && J.S(initial, "farming_overlay_anchor") == "top-right", "Legacy HUD placement changed");
+                Send("settings", J.Node(new { ui_theme = "lotus", ui_layout = "deck", reward_overlay_style = "compact", farming_overlay_anchor = "bottom-center", farming_overlay_display = "companion" }));
+                foreach (var key in new[] { "ui_theme", "ui_layout", "reward_overlay_style", "farming_overlay_anchor", "farming_overlay_display" })
                 {
                     try { Send("settings", new JsonObject { ["hotkey_rewards"] = "F8", [key] = "unknown" }); throw new Exception("Invalid appearance accepted"); }
                     catch (InventoryException) { }
@@ -922,8 +923,68 @@ public static class IntegrationTests
                 var state = Read("state"); var settings = Read("settings");
                 Check(J.S(state["account"], "key") == "second" && J.S(state["appearance"], "theme") == "lotus" && J.S(state["appearance"], "layout") == "deck", "Shell preferences did not follow the selected account after restart");
                 Check(J.S(settings, "hotkey_rewards") == "F12" && J.S(settings, "reward_overlay_style") == "compact", "Refused or unrelated preferences were applied");
+                Check(J.S(settings, "farming_overlay_anchor") == "bottom-center" && J.S(settings, "farming_overlay_display") == "companion", "Global placement failed to persist");
             }
             finally { runtime.DisposeAsync().AsTask().GetAwaiter().GetResult(); }
+        }));
+        test("Farming overlay choices survive restart and reject foreign, stale, and invalid selections", () => InDirectory(directory =>
+        {
+            var store = new StateStore(Path.Combine(directory, "state.sqlite"));
+            var app = new CompanionRuntime(directory, offline: true);
+            JsonNode Read() => app.Get("farming/hud", new Dictionary<string, string>());
+            JsonNode Send(string route, object value) => app.Post(route, J.Node(value), CancellationToken.None).GetAwaiter().GetResult();
+            JsonNode Choose(JsonNode reviewed, string mode, params string[] keys) => Send("farming/hud",
+                new { accountKey = J.S(reviewed, "accountKey"), revision = J.S(reviewed, "revision"), mode, keys });
+            void Refuses(Action write)
+            {
+                try { write(); throw new Exception("Unsafe overlay change accepted"); }
+                catch (InventoryException) { }
+            }
+            try
+            {
+                Refuses(() => Choose(Read(), "selected"));
+                Check(!J.A(Read(), "goals").Any() && store.Read<RegistryState>("registry") == null, "No-account request created data");
+                app.DisposeAsync().AsTask().GetAwaiter().GetResult();
+                store.Write("registry", new RegistryState { Active = "a", Accounts = [
+                    new() { Key = "a", Manual = new() { Pinned = ["lookup:/A", "/B", "/C", "/D"], Tasks = [new("/A", 3, 5), new("/E", 2, 10)] } },
+                    new() { Key = "b", Manual = new() { Pinned = ["/Other"] } }] });
+                app = new CompanionRuntime(directory, offline: true);
+                var initial = Read();
+                Check(J.S(initial, "mode") == "all" && J.A(initial, "goals").Count() == 5, "Legacy automatic mode or alias deduplication failed");
+                Refuses(() => Choose(initial, "selected", "/A", "/B", "/C", "/D", "/E"));
+                Refuses(() => Choose(initial, "selected", "/A", "/A"));
+                Refuses(() => Choose(initial, "selected", "/Other"));
+                Refuses(() => Choose(initial, "invalid"));
+                var chosen = Choose(initial, "selected", "/E", "/A");
+                Refuses(() => Choose(initial, "all"));
+                var manual = store.Read<RegistryState>("registry")!.Accounts[0].Manual;
+                Check(manual.Pinned.Count == 4 && manual.Tasks.Count == 2 && manual.Tasks[0].Target == 3, "Choosing goals changed the farming board");
+                Send("account/switch", new { key = "b" });
+                Refuses(() => Choose(chosen, "all"));
+                var other = Read();
+                Check(J.S(other, "mode") == "all" && J.A(other, "goals").Single()?["key"]?.ToString() == "/Other", "First account leaked into second");
+                Choose(other, "selected");
+                Send("account/switch", new { key = "a" });
+                Refuses(() => Choose(chosen, "all"));
+                Check(J.A(Read(), "keys").Select(x => x!.ToString()).SequenceEqual(["/E", "/A"]), "Returning to account lost the saved order");
+                var preEdit = Read();
+                Send("manual/pin", new { accountKey = "a", uid = "/C", pinned = false });
+                Refuses(() => Choose(preEdit, "selected", "/A"));
+                Send("manual/pin", new { accountKey = "a", uid = "lookup:/A", pinned = false });
+                Check(J.A(Read(), "keys").Count() == 2, "Unpinning also removed an active board goal");
+                var preRestart = Choose(Read(), "selected", "/B");
+                app.DisposeAsync().AsTask().GetAwaiter().GetResult();
+                app = new CompanionRuntime(directory, offline: true);
+                Refuses(() => Choose(preRestart, "all"));
+                Check(J.A(Read(), "keys").Single()!.ToString() == "/B", "Restart lost the selection");
+                Send("manual/pin", new { accountKey = "a", uid = "/B", pinned = false });
+                Send("manual/pin", new { accountKey = "a", uid = "/B", pinned = true });
+                Check(J.S(Read(), "mode") == "selected" && !J.A(Read(), "keys").Any(), "A removed goal silently rejoined the overlay");
+                Choose(Read(), "all");
+                Send("account/switch", new { key = "b" });
+                Check(J.S(Read(), "mode") == "selected" && !J.A(Read(), "keys").Any(), "Other account lost its empty selection");
+            }
+            finally { app.DisposeAsync().AsTask().GetAwaiter().GetResult(); }
         }));
         test("Settings reject fractional values and allow disabling hotkeys", () =>
         {

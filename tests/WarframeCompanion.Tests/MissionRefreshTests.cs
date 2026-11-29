@@ -109,8 +109,18 @@ internal static class MissionRefreshTests
             Post("settings", new { memory_scan_enabled = false, farming_overlay_enabled = true });
             app.LogSignal(new("identity", Id: Account));
             Post("manual/pin", new { accountKey = "fixture", uid = "/First", pinned = true });
+            Post("manual/pin", new { accountKey = "fixture", uid = "/Hidden", pinned = true });
+            var reviewed = app.Get("farming/hud", new Dictionary<string, string>());
+            Post("farming/hud", new { accountKey = "fixture", revision = J.S(reviewed, "revision"), mode = "selected", keys = new[] { "/First" } });
             app.LogSignal(new("sync"));
             var first = app.FarmingHud();
+            if (first.Result == null || J.B(first.Result["confirmed"]) || J.A(first.Result, "rows").Count() != 1 ||
+                first.Result.ToString().Contains("Hidden") || !first.Result.ToString().Contains("First"))
+                throw new Exception("Unconfirmed mission showed an unselected goal");
+            Post("settings", new { farming_overlay_anchor = "bottom-center", farming_overlay_display = "companion" });
+            var moved = app.FarmingHud();
+            if (moved.Mission != first.Mission || moved.Revision == first.Revision || moved.Anchor != "bottom-center" || moved.Display != "companion")
+                throw new Exception("Active overlay did not adopt its new placement");
             app.LogSignal(new("login", "Other", SecondAccount));
             var other = J.S(app.Summary()["account"], "key");
             Post("manual/pin", new { accountKey = other, uid = "/Second", pinned = true });

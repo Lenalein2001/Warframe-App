@@ -10,7 +10,11 @@ Open **Settings > Appearance** to choose Orbiter (midnight blue), Lotus (amethys
 
 In **Settings > Overlays and hotkeys**, **Reward display** switches between detailed cards and a shorter compact strip. The preview uses sample rewards and works with the game closed. Existing profiles start with Orbiter, the sidebar and detailed reward cards.
 
-Turn on **Show pinned goals after a mission** for a 20-second panel in the upper-right corner of the primary display. It lists up to four Overview pins and farming goals, with pins first and duplicates shown once. The game log opens it after a mission on the selected, identified account. A fresh, verified inventory sync supplies remaining quantities. While confirmation is pending, the panel shows goal names. If the sync arrives after the panel closes but within 90 seconds of the mission, the updated goals appear once for 10 seconds. This overlay works with OCR disabled.
+Turn on **Show pinned goals after a mission** under **Settings > Overlays and hotkeys**. Choose a position on the primary display or the display containing most of the companion window. A minimized or offscreen window uses the primary display. The default is the top right of the primary display. Placement applies to every account.
+
+**Automatic** shows up to four goals, starting with Overview pins and then farming board goals. To choose a different set for the current account, select **Choose up to four**, check your goals and select **Apply goals**. An empty selection hides the panel for that account. Your pins and farming board stay intact.
+
+The panel opens for 20 seconds after a mission on the selected, identified account. It shows goal names while waiting for a fresh, verified inventory sync. If the sync arrives after the panel closes but within 90 seconds of the mission, the remaining quantities appear once for 10 seconds. This overlay works with OCR disabled.
 
 ## Inventory and crafting uses
 

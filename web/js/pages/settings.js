@@ -1,4 +1,4 @@
-// Settings: where the data comes from, and how the app behaves. Every control saves on change.
+// Settings for data sources and app behavior. Goal selections have an explicit Apply action.
 
 import { $, act, ago, api, esc, fmt, pickJson, toast } from "../lib.js";
 import { gimg, ICON, mrBadge } from "../game.js";
@@ -6,6 +6,10 @@ import { gimg, ICON, mrBadge } from "../game.js";
 import { sectionNav } from "../account-report.js";
 
 const groups = [["accounts", "Accounts and inventory"], ["appearance", "Appearance"], ["overlays", "Overlays and hotkeys"], ["notifications", "Notifications"], ["advanced", "Files and advanced"]];
+const farmingAnchors = [
+  ["top-left", "Top left"], ["top-center", "Top center"], ["top-right", "Top right"],
+  ["bottom-left", "Bottom left"], ["bottom-center", "Bottom center"], ["bottom-right", "Bottom right"]
+];
 let s = {}, version = 0, pendingClear = null;
 let readingMemory = false;
 
@@ -137,16 +141,23 @@ export default {
   icon: "settings",
   async render(view, params, app) {
     const render = ++version, route = location.hash;
+    const owner = app.state.account?.key ?? null;
     const selected = groups.some(([v]) => v === params.get("section")) ? params.get("section") : "accounts";
-    const [result, overlay] = await Promise.all([api("settings"), selected === "overlays" ? import("../overlay-render.mjs") : null]);
-    if (app.active === false || render !== version || location.hash !== route) return;
+    const overlays = selected === "overlays";
+    const [result, overlay, farmingSettings] = await Promise.all([
+      api("settings"),
+      overlays ? import("../overlay-render.mjs") : null,
+      overlays ? import("../farming-hud-settings.js") : null
+    ]);
+    const isCurrent = () => app.active !== false && render === version && location.hash === route && (app.state?.account?.key ?? null) === owner;
+    if (!isCurrent()) return;
     s = result;
     pendingClear = null;
     const S = app.state;
     const tools = S.sources.tools || {};
     // Windows copies the screen itself and has one kind of overlay, so those choices are Linux's.
     const linux = S.os !== "windows";
-    view.innerHTML = `<div class="page"><div class="page-head"><div><h1>Settings</h1><p>Changes save as you make them.</p></div></div>
+    view.innerHTML = `<div class="page"><div class="page-head"><div><h1>Settings</h1>${overlays ? "" : "<p>Changes save as you make them.</p>"}</div></div>
     ${sectionNav("settings", "section", groups, selected, "Settings sections")}
     <div class="settings">
       ${section("appearance", "Companion appearance", appearanceChoices("ui_theme", "Colour theme", [
@@ -173,7 +184,17 @@ export default {
       ${section("overlays", "Farming overlay", `
         ${toggle("farming_overlay_enabled", "Show pinned goals after a mission", "Shows up to four goals. Remaining amounts update when your inventory syncs.")}
         ${overlay ? '<link rel="stylesheet" href="/css/farming-overlay.css">' : ""}
-        <div id="farmingPreview" aria-label="Farming overlay preview with sample goals">${overlay?.renderFarmingPreview() ?? ""}</div>`)}
+        <div class="farming-placement">
+          <div>
+            ${select("farming_overlay_display", "Display", "", [["primary", "Primary display"], ["companion", "Display with the companion window"]])}
+            ${select("farming_overlay_anchor", "Position", "", farmingAnchors)}
+          </div>
+          <figure class="farming-placement-preview">
+            <div id="farmingPreview" data-anchor="${esc(s.farming_overlay_anchor || "top-right")}">${overlay?.renderFarmingPreview() ?? ""}</div>
+            <figcaption class="muted">Sample placement</figcaption>
+          </figure>
+        </div>
+        <div id="farmingGoals"></div>`)}
 
       ${section("overlays", "Reward screen and riven overlays", `
         <div id="ocrSetup">${ocrSetup(tools)}</div>
@@ -220,12 +241,13 @@ export default {
         el.disabled = true;
         const ok = await act("settings", { [k]: v });
         el.disabled = false;
-        if (render !== version || route !== location.hash) return;
+        if (!isCurrent()) return;
         if (!ok) {
           if (el.type === "checkbox") el.checked = !!s[k]; else el.value = s[k];
           return;
         }
         s[k] = v;
+        if (k === "farming_overlay_anchor") view.querySelector("#farmingPreview").dataset.anchor = v;
         if (k === "reward_overlay_style" && overlay) $("#rewardPreview").innerHTML = overlay.renderRewardPreview(v);
         toast("Saved");
         if (k === "memory_scan_enabled") {
@@ -269,6 +291,7 @@ export default {
     view.append(legal);
     wireSources($("#sources"), S);
     wireAccounts($("#accounts"), S.account?.key ?? null);
+    if (farmingSettings) void farmingSettings.wireFarmingGoals(view.querySelector("#farmingGoals"), S.account, isCurrent);
   },
 
   onState(S) {

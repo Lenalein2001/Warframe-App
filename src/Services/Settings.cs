@@ -12,6 +12,7 @@ public static class Settings
          "memory_scan_enabled":false,"ocr_enabled":true,"screenshot_tool":"auto","notify":false,"notify_fissures":false,
          "fissure_watch":[],"notify_baro":false,"notify_foundry":false,"overlay_enabled":true,"overlay_seconds":15,
          "ui_theme":"orbiter","ui_layout":"sidebar","reward_overlay_style":"detailed","farming_overlay_enabled":false,
+         "farming_overlay_anchor":"top-right","farming_overlay_display":"primary",
          "overlay_position":"below","overlay_backend":"auto","price_cache_minutes":360}
         """)!;
     public static JsonObject WithDefaults(JsonObject? saved)
@@ -42,6 +43,9 @@ public static class Settings
         if (J.S(updated, "ui_theme") is not ("orbiter" or "lotus" or "orokin")) throw new InventoryException("Unknown companion theme.");
         if (J.S(updated, "ui_layout") is not ("sidebar" or "deck")) throw new InventoryException("Unknown navigation layout.");
         if (J.S(updated, "reward_overlay_style") is not ("detailed" or "compact")) throw new InventoryException("Unknown reward overlay style.");
+        if (J.S(updated, "farming_overlay_anchor") is not ("top-left" or "top-center" or "top-right" or "bottom-left" or "bottom-center" or "bottom-right"))
+            throw new InventoryException("Unknown farming overlay position.");
+        if (J.S(updated, "farming_overlay_display") is not ("primary" or "companion")) throw new InventoryException("Unknown farming overlay display.");
         if (!new[] { "below", "above" }.Contains(J.S(updated, "overlay_position"))) throw new InventoryException("Unknown overlay position.");
         if (!new[] { "auto", "layer-shell", "x11" }.Contains(J.S(updated, "overlay_backend"))) throw new InventoryException("Unknown overlay backend.");
         if (!new[] { "auto", "grim", "spectacle", "gnome-screenshot", "maim", "scrot", "import" }.Contains(J.S(updated, "screenshot_tool"))) throw new InventoryException("Unknown screenshot tool.");

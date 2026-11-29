@@ -33,10 +33,13 @@ internal sealed class NativeOverlay(PhotinoWindow parent, string url, string dir
                     return;
                 }
                 var area = parent.MainMonitor.WorkArea;
+                if (frame.Display == "companion" && !parent.Minimized)
+                    area = OverlayLayout.FarmingDisplay(new Rectangle(parent.Location, parent.Size), area,
+                        parent.Monitors.Select(m => (m.MonitorArea, m.WorkArea)));
                 if (area.Width < 1 || area.Height < 1) return;
                 var unit = Math.Clamp(Math.Min(area.Width / 1920d, area.Height / 1080d), .85, 2);
                 var request = new OverlayRequest("farming", frame.Result, area.X, area.Y, area.Width, area.Height,
-                    unit, frame.Seconds, false, frame.Backend);
+                    unit, frame.Seconds, false, frame.Backend, FarmingAnchor: frame.Anchor);
                 farmingRevision = frame.Revision;
                 if (current?.Kind == "farming" && farmingMission == frame.Mission && OverlayLayout.Boxes(request).SequenceEqual(currentBoxes))
                 {
@@ -44,7 +47,11 @@ internal sealed class NativeOverlay(PhotinoWindow parent, string url, string dir
                     SendUpdate("farming", frame.Result);
                     return;
                 }
-                if (frame.Seconds < 3) return;
+                if (frame.Seconds < 3)
+                {
+                    if (current?.Kind == "farming") HideOnUi();
+                    return;
+                }
                 farmingMission = frame.Mission;
                 ShowOnUi(request);
             });
