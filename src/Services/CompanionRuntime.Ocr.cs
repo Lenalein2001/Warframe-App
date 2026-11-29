@@ -24,6 +24,8 @@ public sealed partial class CompanionRuntime
         var next = (gameSession, playingKey ?? registry.Active);
         if (overlayContext == next) return;
         overlayContext = next;
+        Interlocked.Increment(ref rewardGeneration);
+        rivenGeneration++;
         ScanContextChanged?.Invoke();
     }
     public bool IsScanOverlayCurrent(string kind, JsonNode result)
@@ -200,7 +202,7 @@ public sealed partial class CompanionRuntime
             var weapon = RivenService.Weapon(Catalog, best.Weapon); var (pos, neg, unread) = RivenService.Infer(weapon, best.Stats);
             var graded = best.Stats.Select(s => RivenService.Roll(weapon, s.Stat, s.Value, pos, neg, s.Negative)).OfType<GradedStat>().ToArray();
             var result = J.Node(new { t = J.Now, weapon = weapon.Name, image = Catalog.ImageUrl(weapon.Image), positives = pos, negatives = neg, unread, stats = graded,
-                overall = graded.Length > 0 && graded.All(g => !g.OutOfRange && !g.SignConflict) ? RivenService.Grade(graded.Average(g => g.Deviation)) : null, traded = Rivens.Traded(weapon.Name), market = (object?)null, marketError = (string?)null, ocr = raw, error = (string?)null });
+                overall = graded.Length > 0 && graded.All(g => !g.OutOfRange && !g.SignConflict) ? RivenService.Grade(graded.Average(g => g.Deviation)) : null, traded = Rivens.Traded(weapon.Name), market = (object?)null, marketError = Offline ? "Listings unavailable offline." : null, ocr = raw, error = (string?)null });
             if (!StoreRiven(capture, result)) return new JsonObject();
             if (savedImage == null && J.B(config["riven_overlay_enabled"])) OverlayRequested?.Invoke(new("riven", result.DeepClone(), frame.X, frame.Y, frame.Bitmap.Width, frame.Bitmap.Height, unit, (int)J.N(config, "riven_overlay_seconds", 20), false, J.S(config, "overlay_backend") ?? "auto", frame.CoordinateScale));
             if (!Offline)

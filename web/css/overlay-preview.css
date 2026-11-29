@@ -49,6 +49,22 @@
 .scan-hud .compact .ducats { margin-left: 0; font-size: calc(13 * var(--u)); }
 .scan-hud .compact .info { flex: 1; text-align: right; }
 
+.scan-hud .collection { justify-content: space-between; gap: calc(2 * var(--u)); }
+.scan-hud .collection .name { flex: none; }
+.collection-counts, .collection-wait {
+  display: grid; align-items: center; margin: 0; padding: calc(3 * var(--u)) 0;
+  border-block: 1px solid var(--hud-line); min-height: calc(31 * var(--u));
+}
+.collection-counts { grid-template-columns: 1fr 1fr; }
+.collection-counts > div { min-width: 0; }
+.collection-counts > div + div { padding-inline-start: calc(8 * var(--u)); border-left: 1px solid var(--hud-line); }
+.collection-counts dt { color: var(--hud-muted); font-size: calc(10 * var(--u)); line-height: 1; }
+.collection-counts dd { margin: 0; font: 700 calc(18 * var(--u))/1.1 Rajdhani,sans-serif; }
+.collection-wait { color: var(--hud-muted); }
+.collection-quote { display: flex; align-items: center; gap: calc(4 * var(--u)); font-size: calc(12 * var(--u)); }
+.scan-hud .collection-quote img { height: calc(13 * var(--u)); }
+.scan-hud .collection-quote .ducats { font-size: calc(13 * var(--u)); }
+
 .scan-hud .riven { max-height: 100%; display: grid; align-content: start; gap: calc(6 * var(--u)); padding: calc(9 * var(--u)); }
 .scan-hud .rhead img { width: calc(36 * var(--u)); height: calc(36 * var(--u)); object-fit: contain; }
 .scan-hud .names, .scan-hud .stat { min-width: 0; flex: 1; }
@@ -59,8 +75,10 @@
 .scan-hud .grade.b, .scan-hud .price .v { color: var(--hud-price); }
 .scan-hud .stat { font-size: calc(14 * var(--u)); }
 .scan-hud .roll { height: calc(3 * var(--u)); background: var(--hud-line); position: relative; }
-.scan-hud .roll i { position: absolute; inset: 0 auto 0 0; background: var(--hud-muted); }
-.scan-hud .roll b { position: absolute; inset: 0 auto 0 50%; width: 1px; background: var(--hud-surface); }
+.scan-hud .roll i { position: absolute; inset-block: 0; background: var(--hud-muted); }
+.scan-hud .roll i.above { left: 50%; }
+.scan-hud .roll i.below { right: 50%; }
+.scan-hud .roll b { position: absolute; inset: -1px auto -1px 50%; width: 1px; background: var(--hud-text); }
 .scan-hud .price img { height: calc(16 * var(--u)); }
 .scan-hud .price .v { font: 700 calc(17 * var(--u))/1 Rajdhani,sans-serif; }
 

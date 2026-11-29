@@ -1,14 +1,17 @@
 """Measure native Win32 window show and app script readiness on a private desktop.
 
-Each fresh-profile run gets an empty WebView2 and bundle extraction cache. Only
-the first run can measure a previously unseen binary hash. This does not flush
-OS file caches or measure pixels displayed on the interactive desktop.
+Each fresh-profile run gets empty WebView2 and bundle extraction directories.
+A locally built portable ZIP is extracted to a new directory for every fresh run.
+Those copies have the same binary hash. Only its first launch can measure a
+previously unseen build. This does not flush OS file caches or measure pixels
+displayed on the interactive desktop.
 """
 
 import argparse
 from contextlib import closing
 import ctypes
 from ctypes import wintypes as w
+from datetime import datetime, timezone
 import hashlib
 import json
 import os
@@ -21,6 +24,7 @@ import tempfile
 import time
 import urllib.request
 import uuid
+import zipfile
 
 
 class StartupInfo(ctypes.Structure):
@@ -193,6 +197,7 @@ def measure(executable, profile, timeout, restart=False):
                "WFC_CREATE_FILETIME": str(time.time_ns() // 100 + 116444736000000000)}
         environment = ctypes.create_unicode_buffer("\0".join(
             f"{key}={value}" for key, value in sorted(env.items(), key=lambda pair: pair[0].casefold())) + "\0")
+        started_at = datetime.now(timezone.utc).isoformat(timespec="milliseconds")
         started = time.perf_counter()
         checked(create_process(str(executable), args, None, None, False, BENCHMARK_PROCESS_FLAGS,
                                ctypes.cast(environment, ctypes.c_void_p), str(executable.parent),
@@ -229,7 +234,7 @@ def measure(executable, profile, timeout, restart=False):
         checked(get_exit_code(proc.process, ctypes.byref(exit_code)))
         if exit_code.value:
             raise RuntimeError(f"Desktop process returned exit code {exit_code.value}")
-        return {"process_creation_ms": round(creation * 1000), "window_shown_ms": round(shown * 1000),
+        return {"started_at_utc": started_at, "process_creation_ms": round(creation * 1000), "window_shown_ms": round(shown * 1000),
                 "ui_script_ready_ms": round(ready * 1000), "window_class": "Photino", "stages": log}
     finally:
         try:
@@ -251,31 +256,51 @@ def measure(executable, profile, timeout, restart=False):
                 checked(close_desktop(desktop))
 
 
+def digest(path):
+    with path.open("rb") as stream:
+        return hashlib.file_digest(stream, "sha256").hexdigest()
+
+
+def extract_portable(source, directory):
+    started = time.perf_counter()
+    with zipfile.ZipFile(source) as archive:
+        manifest = json.loads(archive.read("build-manifest.json"))
+        if manifest.get("runtime") != "win-x64" or manifest.get("edition") not in ("split-portable", "single-file-portable"):
+            raise ValueError("Choose a Windows split or single-file portable ZIP.")
+        archive.extractall(directory)
+    return directory / "Start Warframe Companion.exe", round((time.perf_counter() - started) * 1000)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("executable", type=Path, help="Windows package entry point")
+    parser.add_argument("package", type=Path, help="Windows package entry point or portable ZIP")
     parser.add_argument("--runs", type=int, choices=range(1, 6), default=3, help="number of fresh profiles")
     parser.add_argument("--timeout", type=float, default=35)
     parser.add_argument("--report", type=Path)
     args = parser.parse_args()
-    executable = args.executable.resolve(strict=True)
+    package = args.package.resolve(strict=True)
+    zipped = package.suffix.lower() == ".zip"
+    if zipped and Path(str(package) + ":Zone.Identifier").is_file():
+        parser.error("Pass the executable from your normal Windows extraction for a downloaded ZIP.")
     with tempfile.TemporaryDirectory(prefix="wfc-window-") as scratch:
+        root = Path(scratch)
         runs = []
         for index in range(args.runs):
-            profile = Path(scratch) / str(index)
+            profile = root / f"profile-{index}"
+            executable, extraction = extract_portable(package, root / f"package-{index}") if zipped else (package, None)
             result = measure(executable, profile, args.timeout)
+            extracted = f", {extraction} ms ZIP extraction" if extraction is not None else ""
             print(f"Fresh profile {index + 1}: {result['process_creation_ms']} ms CreateProcess, "
-                  f"{result['window_shown_ms']} ms window, {result['ui_script_ready_ms']} ms script", flush=True)
-            runs.append({"restart": False, **result})
+                  f"{result['window_shown_ms']} ms window, {result['ui_script_ready_ms']} ms script{extracted}", flush=True)
+            runs.append({"restart": False, "archive_extraction_ms": extraction, **result})
         result = measure(executable, profile, args.timeout, restart=True)
         print(f"Repeat profile: {result['process_creation_ms']} ms CreateProcess, "
               f"{result['window_shown_ms']} ms window, {result['ui_script_ready_ms']} ms script", flush=True)
-        runs.append({"restart": True, **result})
-    if args.report:
-        with executable.open("rb") as binary:
-            digest = hashlib.file_digest(binary, "sha256").hexdigest()
-        report = {"binary_sha256": digest, "runs": runs}
-        args.report.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
+        runs.append({"restart": True, "archive_extraction_ms": None, **result})
+        if args.report:
+            report = {"binary_sha256": digest(executable), "archive_sha256": digest(package) if zipped else None,
+                      "runs": runs}
+            args.report.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
 
 
 if __name__ == "__main__":

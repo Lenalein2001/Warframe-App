@@ -19,7 +19,7 @@ function rivenCard(r) {
       <span class="grow">${g.value < 0 ? "-" : "+"}<b>${Math.abs(g.value)}${esc(g.unit ?? UNITS[g.stat] ?? "%")}</b> ${esc(g.stat)}</span><span class="muted num">${g.deviation > 0 ? "+" : ""}${g.deviation.toFixed(1)}%</span>
       <div class="riv-roll ${gradeClass(g.grade)}"><i style="width:${Math.max(0, Math.min(100, (g.deviation + 10) * 5))}%"></i></div></div>`).join("")}</div>
     <div class="tiles" style="margin-top:12px">
-      <div class="tile"><b>${m?.count ? plat(m.lowest) : "Unknown"}</b><span>${m ? `lowest of ${fmt(m.count)} listed with these positives` : r.marketError ? "warframe.market did not answer" : "No listing data"}</span></div>
+      <div class="tile"><b>${m?.count ? plat(m.lowest) : "Unknown"}</b><span>${m ? `lowest of ${fmt(m.count)} listed with these positives` : esc(r.marketError || "No listing data")}</span></div>
       <div class="tile"><b>${m?.median != null ? plat(m.median) : "Unknown"}</b><span>median listing</span></div>
       <div class="tile"><b>${med("rerolled") != null ? plat(Math.round(med("rerolled"))) : "Unknown"}</b><span>weapon trade median, rerolled</span></div>
       <div class="tile"><b>${med("unrolled") != null ? plat(Math.round(med("unrolled"))) : "Unknown"}</b><span>weapon trade median, unrolled</span></div></div>

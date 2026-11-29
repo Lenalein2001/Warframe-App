@@ -260,12 +260,14 @@ public static class ServiceTests
             Equal(displays[0].Item2, OverlayLayout.FarmingDisplay(new(-600, 30, 800, 400), primary, displays));
             Equal(primary, OverlayLayout.FarmingDisplay(new(-400, 30, 800, 400), primary, displays));
             Equal(primary, OverlayLayout.FarmingDisplay(new(2100, 30, 80, 40), primary, displays));
-            var request = new OverlayRequest("farming", Json("""{"rows":[{},{}]}"""), -1000, -40, 1000, 720, 1, 20, false);
+            var request = new OverlayRequest("farming", Json("""{"confirmed":true,"rows":[{},{}]}"""), -1000, -40, 1000, 720, 1, 20, false);
             foreach (var (anchor, x, y) in new[] { ("top-left", -984, -24), ("top-center", -685, -24), ("top-right", -386, -24),
                 ("bottom-left", -984, 569), ("bottom-center", -685, 569), ("bottom-right", -386, 569) })
             {
                 var box = OverlayLayout.Boxes(request with { FarmingAnchor = anchor }).Single();
                 Equal(new System.Drawing.Rectangle(x, y, 370, 95), box);
+                var waiting = OverlayLayout.Boxes(request with { FarmingAnchor = anchor, Result = Json("""{"rows":[{},{}],"confirmed":false}""") }).Single();
+                Equal(box, waiting);
                 var small = OverlayLayout.Boxes(request with { Width = 140, Height = 70, Unit = 1.5, FarmingAnchor = anchor }).Single();
                 Equal(new System.Drawing.Rectangle(-1000, -40, 140, 70), small);
             }
@@ -277,6 +279,7 @@ public static class ServiceTests
             Equal(4, boxes.Length); Equal(-1440, boxes[0].X); Equal(568, boxes[0].Y);
             Equal(234, boxes[0].Width); Equal(86, boxes[0].Height);
             for (var i = 1; i < boxes.Length; i++) Equal(242, boxes[i].X - boxes[i - 1].X);
+            Equal(true, boxes.SequenceEqual(OverlayLayout.Boxes(request with { RewardStyle = "collection" })));
             var compact = OverlayLayout.Boxes(request with { RewardStyle = "compact" });
             Equal(48, compact[0].Height); Equal(boxes[0].X, compact[0].X); Equal(boxes[0].Width, compact[0].Width);
             Equal(boxes[0].Y, compact[0].Y);

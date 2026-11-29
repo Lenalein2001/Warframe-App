@@ -42,7 +42,7 @@ public static class Settings
         if (!new[] { "pc", "ps4", "xb1", "swi" }.Contains(J.S(updated, "platform"))) throw new InventoryException("Unknown platform.");
         if (J.S(updated, "ui_theme") is not ("orbiter" or "lotus" or "abyssal" or "verdigris" or "orokin")) throw new InventoryException("Unknown companion theme.");
         if (J.S(updated, "ui_layout") is not ("sidebar" or "compact" or "deck" or "dock")) throw new InventoryException("Unknown navigation layout.");
-        if (J.S(updated, "reward_overlay_style") is not ("detailed" or "compact")) throw new InventoryException("Unknown reward overlay style.");
+        if (J.S(updated, "reward_overlay_style") is not ("detailed" or "compact" or "collection")) throw new InventoryException("Unknown reward overlay style.");
         if (J.S(updated, "farming_overlay_anchor") is not ("top-left" or "top-center" or "top-right" or "bottom-left" or "bottom-center" or "bottom-right"))
             throw new InventoryException("Unknown farming overlay position.");
         if (J.S(updated, "farming_overlay_display") is not ("primary" or "companion")) throw new InventoryException("Unknown farming overlay display.");

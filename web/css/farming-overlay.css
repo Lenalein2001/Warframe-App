@@ -13,7 +13,8 @@
   color: var(--hud-text);
   font: 400 calc(13 * var(--u)) / 1.12 "Source Sans 3", "Segoe UI", sans-serif;
 }
-#root .farming-hud { --u: inherit; }
+#root .farming-hud { --u: inherit; position: absolute; height: auto; max-height: 100%; top: 0; }
+#root .farming-hud[data-edge="bottom"] { top: auto; bottom: 0; }
 .farming-hud__head {
   display: flex;
   align-items: center;
@@ -35,6 +36,7 @@
   border-top: 1px solid var(--hud-line);
   box-sizing: border-box;
 }
+.farming-hud[data-confirmed="false"] .farming-hud__goal { height: calc(24 * var(--u)); }
 .farming-hud__name, .farming-hud__detail {
   overflow: hidden;
   text-overflow: ellipsis;

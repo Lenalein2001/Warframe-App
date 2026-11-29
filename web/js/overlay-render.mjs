@@ -13,13 +13,24 @@ export function renderRewards(result, boxes, style = "detailed") {
     if (!item) continue;
     const best = topPrice > 0 && item.price === topPrice;
     const label = best ? '<span class="tag">Top quote</span>' : "";
+    const ducats = item.ducats > 0 ? `<span class="ducats"><img src="/icons/ducats.png" alt="Ducats">${esc(item.ducats)}</span>` : "";
+    if (style === "collection") {
+      const counts = item.have == null && item.needed == null
+        ? '<div class="collection-wait">Awaiting sync</div>'
+        : `<dl class="collection-counts"><div><dt>Owned</dt><dd>${esc(item.have ?? "Unknown")}</dd></div>
+            <div${item.needed > 0 ? ' class="needed"' : ""}><dt>Set need</dt><dd>${esc(item.needed ?? "Unknown")}</dd></div></dl>`;
+      slots.push(`<div class="slot collection${best ? " best" : ""}" style="${at(boxes[k])}">
+        <div class="name">${esc(item.name)}</div>${counts}
+        <div class="collection-quote"><img class="p" src="/icons/platinum.png" alt="Platinum"><b>${esc(item.price ?? "?")}</b>${label}
+        ${item.vaulted === true ? '<span class="vaulted">Vaulted</span>' : ""}${ducats}</div></div>`);
+      continue;
+    }
     if (style === "compact") {
       const tags = [];
       if (item.needed > 0) tags.push(`<span class="needed">needed ${esc(item.needed)}</span>`);
       else if (item.have != null) tags.push(`owned ${esc(item.have)}`);
       else tags.push("Awaiting sync");
       if (item.vaulted === true) tags.push(`<span class="vaulted">vaulted</span>`);
-      const ducats = item.ducats > 0 ? `<span class="ducats"><img src="/icons/ducats.png" alt="">${esc(item.ducats)}</span>` : "";
       slots.push(`<div class="slot compact${best ? " best" : ""}" style="${at(boxes[k])}">
         <div class="top"><span class="name">${esc(item.name)}</span></div>
         <div class="compact-meta"><span class="compact-price"><img src="/icons/platinum.png" alt=""><b class="plat${item.price == null ? " none" : ""}">${item.price == null ? "?" : esc(item.price)}</b></span>${label}${ducats}<span class="info">${tags.join(" | ")}</span></div></div>`);
@@ -28,7 +39,6 @@ export function renderRewards(result, boxes, style = "detailed") {
     const info = [item.have == null ? "Awaiting sync" : `owned ${esc(item.have)}`];
     if (item.needed > 0) info.push(`<span class="needed">needed ${esc(item.needed)}</span>`);
     if (item.vaulted === true) info.push(`<span class="vaulted">vaulted</span>`);
-    const ducats = item.ducats > 0 ? `<span class="ducats"><img src="/icons/ducats.png" alt="">${esc(item.ducats)}</span>` : "";
     slots.push(`<div class="slot${best ? " best" : ""}" style="${at(boxes[k])}">
       <div class="top"><span class="name">${esc(item.name)}</span></div>
       <div class="money"><img class="p" src="/icons/platinum.png" alt=""><span class="plat${item.price == null ? " none" : ""}">${item.price == null ? "?" : esc(item.price)}</span>${label}${ducats}</div>
@@ -50,7 +60,7 @@ export function renderRewardPreview(style = "detailed") {
   const compact = style === "compact";
   const panelHeight = compact ? 48 : 86;
   const boxes = previewResult.items.map((_, i) => [i * 220, 0, 214, panelHeight]);
-  return `<div class="reward-preview ${compact ? "is-compact" : "is-detailed"}" aria-label="Synthetic relic reward overlay preview">
+  return `<div class="reward-preview is-${compact ? "compact" : style === "collection" ? "collection" : "detailed"}" aria-label="Synthetic relic reward overlay preview">
     <div class="reward-preview__track scan-hud">${renderRewards(previewResult, boxes, style)}</div></div>`;
 }
 
@@ -59,7 +69,7 @@ export function renderFarming(result) {
   if (!rows.length) return "";
   const confirmed = result.confirmed === true;
   const more = Math.max(0, result.rows.length - rows.length) + (Number.isSafeInteger(result.more) && result.more > 0 ? result.more : 0);
-  return `<section class="farming-hud" aria-label="Pinned farming goals">
+  return `<section class="farming-hud" data-confirmed="${confirmed}" data-edge="${result.anchor?.startsWith("bottom-") ? "bottom" : "top"}" aria-label="Pinned farming goals">
     <header class="farming-hud__head"><strong class="farming-hud__title">Pinned farming goals</strong>${confirmed ? "" : '<span class="farming-hud__status">Inventory sync pending</span>'}</header>
     <ul class="farming-hud__goals">${rows.map(row => `<li class="farming-hud__goal">
       <span class="farming-hud__name" title="${esc(row.name)}">${esc(row.name)}</span>
@@ -80,19 +90,19 @@ export function renderRiven(r) {
     ${r.overall ? `<span class="overall ${gradeClass(r.overall)}" title="The average roll">${esc(r.overall)}</span>` : ""}</div>`;
   if (r.error) return `<div class="riven">${head}<div class="err">${esc(r.error)}</div></div>`;
   const rows = r.stats.map((stat) => {
-    const color = gradeClass(stat.grade), amount = Math.max(0, Math.min(100, (stat.deviation + 10) * 5));
+    const color = gradeClass(stat.grade), amount = Math.min(50, Math.abs(stat.deviation) * 5);
     const uncertain = stat.outOfRange || stat.signConflict;
     return `<div class="rule"><div class="line"><span class="grade ${uncertain ? "c" : color}">${uncertain ? "Check" : esc(stat.grade)}</span>
       <span class="stat">${stat.value < 0 ? "-" : "+"}<b>${Math.abs(stat.value)}${esc(stat.unit ?? units[stat.stat] ?? "%")}</b> ${esc(stat.stat)}</span>
       ${uncertain ? "" : `<span class="dev">${stat.deviation > 0 ? "+" : ""}${stat.deviation.toFixed(1)}%</span>`}</div>
-      ${uncertain ? "" : `<div class="roll ${color}"><i style="width:${amount}%"></i><b></b></div>`}</div>`;
+      ${uncertain ? "" : `<div class="roll ${color}" aria-hidden="true"><i class="${stat.deviation < 0 ? "below" : "above"}" style="width:${amount}%"></i><b></b></div>`}</div>`;
   }).join("");
   const warning = r.stats.some(stat => stat.outOfRange || stat.signConflict)
     ? '<div class="err">Check the marked values on the card.</div>' : "";
   const market = r.market;
   const listed = market && market.count > 0
     ? `<span class="v">${esc(market.lowest)}</span><span class="sub">lowest${market.median != null ? ` | ${esc(market.median)} median` : ""}${market.lowestOnline != null ? ` | ${esc(market.lowestOnline)} in game` : ""} | ${esc(market.count)} listed</span>`
-    : `<span class="sub">${market ? "No listings with these positives" : r.marketError ? "warframe.market did not answer" : "Looking up listings..."}</span>`;
+    : `<span class="sub">${market ? "No listings with these positives" : esc(r.marketError || "Looking up listings...")}</span>`;
   const median = (key) => r.traded?.[key]?.median;
   const sold = [median("unrolled") != null ? `${Math.round(median("unrolled"))} unrolled` : "", median("rerolled") != null ? `${Math.round(median("rerolled"))} rerolled` : ""].filter(Boolean).join(" | ");
   return `<div class="riven">${head}${rows}${warning}<div class="rule"><div class="price"><img src="/icons/platinum.png" alt="">${listed}</div>
@@ -102,6 +112,6 @@ export function renderRiven(r) {
 export function renderRivenPreview() {
   return renderRiven({ weapon: "Rubico", positives: 2, negatives: 0, overall: "B",
     stats: [{ stat: "Critical Chance", value: 101.2, grade: "A", deviation: 6 },
-      { stat: "Critical Damage", value: 80.5, grade: "B", deviation: 1.5 }],
+      { stat: "Critical Damage", value: 80.5, grade: "B", deviation: -1.5 }],
     market: { lowest: 34, count: 3 }, traded: {} });
 }

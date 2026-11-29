@@ -149,6 +149,7 @@ public sealed partial class CompanionRuntime
             // Display confirmed game quantities. Hand-entered counts and pending projections belong on the board.
             var view = new GameView(Catalog, confirmed ? snapshot : null, null, new(), Market);
             var result = view.FarmingHudGoals(manual, confirmed);
+            if (result != null) result["anchor"] = anchor;
             var seconds = Math.Max(1, (int)Math.Ceiling((m.Until - FarmingClock()) / 1000.0));
             return new(farmingRevision, m.Number, result, seconds, backend, anchor, display);
         }

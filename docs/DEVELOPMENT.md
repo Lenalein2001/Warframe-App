@@ -84,7 +84,7 @@ The separate `src/App` CLI remains available for inventory validation, explicit 
 
 Run the regression and package smoke tests before distributing a build. Headless checks do not establish visual or live-game behavior.
 
-On Windows, run `python tools/measure-first-window.py "<packaged EXE>" --report timing.json` to time native window visibility and UI script startup on a private desktop. The tool uses offline disposable profiles with hotkeys disabled. Run it before other launch tests to capture the first execution of a new binary. Repeat profiles show how much cache reuse affects the result.
+On Windows, run `python tools/measure-first-window.py "<local portable ZIP or EXE>" --report timing.json` to time process creation, native window visibility and UI script startup on a private desktop with offline disposable profiles. Each local ZIP run extracts a fresh copy and measures extraction separately. For a downloaded ZIP, use your regular Windows extraction and pass in the resulting executable. Run the benchmark before smoke tests to capture the first execution of a newly built binary. Further runs reuse its hash, and the final restart reuses both the extraction and profile.
 
 ## Inspecting the application
 

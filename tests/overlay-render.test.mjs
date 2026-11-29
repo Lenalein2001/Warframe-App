@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { renderFarming, renderRewards, renderRewardPreview } from "../web/js/overlay-render.mjs";
+import { renderFarming, renderRewards, renderRewardPreview, renderRiven } from "../web/js/overlay-render.mjs";
 
 const boxes = Array.from({ length: 4 }, (_, i) => [i * 240, 0, 232, 48]);
 const result = { cards: 4, best: "C", items: [
@@ -34,9 +34,9 @@ test("detailed remains the default and preview uses synthetic sample data", () =
   assert.match(renderRewardPreview("detailed"), /reward-preview is-detailed/);
 });
 
-test("both overlay styles leave an unknown inventory shortage open", () => {
+test("all overlay styles leave an unknown inventory shortage open", () => {
   const noInventory = { items: [{ slot: 0, name: "Part", have: null, needed: null }] };
-  for (const style of ["detailed", "compact"]) {
+  for (const style of ["detailed", "compact", "collection"]) {
     assert.doesNotMatch(renderRewards(noInventory, boxes, style), /owned 0|class="needed"/);
     assert.match(renderRewards(noInventory, boxes, style), /Awaiting sync/);
     const tie = { best: "A", items: [{ name: "A", price: 10 }, { name: "B", price: 10 }, { name: "Z", price: null }] };
@@ -65,4 +65,29 @@ test("farming overlay keeps pinned goals visible and omits stale details while w
   assert.match(html, /Inventory sync pending/);
   assert.doesNotMatch(html, /Stale confirmation/);
   assert.equal(renderFarming({ rows: [], confirmed: true }), "");
+});
+
+test("collection cards distinguish confirmed zero, partial counts and missing quotes", () => {
+  const html = renderRewards({ items: [
+    { slot: 0, name: "<Part>", have: 0, price: 0 },
+    { slot: 2, name: "Reward", needed: 0 }
+  ] }, boxes, "collection");
+  assert.match(html, /&lt;Part&gt;/);
+  assert.match(html, /Owned<\/dt><dd>0<\/dd>/);
+  assert.match(html, /Set need<\/dt><dd>Unknown<\/dd>/);
+  assert.match(html, /Owned<\/dt><dd>Unknown<\/dd>/);
+  assert.match(html, /Set need<\/dt><dd>0<\/dd>/);
+  assert.match(html, /left:480px/);
+  assert.doesNotMatch(html, /left:240px|class="needed"/);
+  assert.match(renderRewardPreview("collection"), /reward-preview is-collection/);
+});
+
+test("Riven rolls extend from neutral, clamp at the edge and explain an offline quote", () => {
+  const stats = [-8, 0, 15].map(deviation => ({ stat: "Range", grade: "B", value: 10, deviation }));
+  const html = renderRiven({ positives: 3, negatives: 0, stats, marketError: "Listings unavailable offline." });
+  assert.match(html, /class="below" style="width:40%"/);
+  assert.match(html, /class="above" style="width:0%"/);
+  assert.match(html, /class="above" style="width:50%"/);
+  assert.match(html, /Listings unavailable offline/);
+  assert.doesNotMatch(html, /Looking up/);
 });

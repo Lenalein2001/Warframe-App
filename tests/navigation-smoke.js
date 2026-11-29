@@ -421,6 +421,9 @@ async function run() {
   await until(() => !style.disabled && $("#rewardPreview .compact"), "Missing compact reward preview");
   check($("#rewardPreview").querySelectorAll(".slot").length === 4, "Incomplete reward preview");
   check(detailedHeight > $("#rewardPreview").offsetHeight && $("#view").scrollWidth <= $("#view").clientWidth + 1, "Preview failed to shrink or overflowed the settings page");
+  style.value = "collection"; style.dispatchEvent(new Event("change"));
+  await until(() => !style.disabled && $("#rewardPreview .collection-counts"), "Collection preview unavailable");
+  check($("#rewardPreview").offsetHeight === detailedHeight, "Collection preview has incorrect bounds");
   const frame = document.createElement("iframe");
   frame.hidden = true; frame.src = "/fixture-overlay.html"; document.body.append(frame);
   await until(() => frame.contentDocument?.body?.dataset.bridge === "ready", "Packaged overlay did not open its message bridge");
@@ -433,6 +436,9 @@ async function run() {
   reward.price = 12;
   check(deliver("compact", 48)?.querySelector(".plat")?.textContent === "12", "Delayed overlay price was lost");
   check(deliver("detailed", 86)?.querySelector(".money"), "Detailed overlay failed after compact");
+  check(deliver("collection", 86)?.querySelector(".needed dd")?.textContent === "1", "Confirmed set shortage missing");
+  reward.have = null; reward.needed = null;
+  check(deliver("collection", 86)?.querySelector(".collection-wait") && !frame.contentDocument.querySelector(".collection-counts"), "Partial sync retained the previous counts");
   function farmFrame(name, detail, confirmed) {
     frame.contentWindow.deliver(JSON.stringify({kind:"farming", unit:1, boxes:[[0,0,370,61]], result:{rows:[{name, detail}], confirmed, more:0}}));
     return frame.contentDocument.querySelector(".farming-hud");
@@ -642,22 +648,26 @@ async function run() {
   }
   const wide = innerWidth >= 1000, count = wide ? 4 : 2, step = 226;
   const items = [{name:"Ash Prime Systems Blueprint", price:24, have:1, needed:2, ducats:65}, {name:"Forma Blueprint", price:null, have:null},
-    {name:"Braton Prime Barrel", price:4, have:2, ducats:15}, {name:"Fragor Prime Head", price:8, have:0, vaulted:true, ducats:45}].slice(0, count);
-  const rewards = await hud(stage.querySelector("[data-reward-frame]"), "rewards", step*count, wide ? 86 : 48,
-    {items, best:items[0].name}, items.map((_,i) => [i*step,0,step-6,wide ? 86 : 48]), wide ? "detailed" : "compact");
+    {name:"Braton Prime Barrel", price:4, have:2, needed:0, ducats:15}, {name:"Fragor Prime Head", price:8, have:0, vaulted:true, ducats:45}].slice(0, count);
+  const rewards = await hud(stage.querySelector("[data-reward-frame]"), "rewards", step*count, 86,
+    {items, best:items[0].name}, items.map((_,i) => [i*step,0,step-6,86]), "collection");
   check(rewards.querySelectorAll(".slot").length === count && rewards.body.textContent.includes("Awaiting sync"), "Missing incomplete reward slot");
   const name = rewards.querySelector(".best .name");
   await rewards.fonts.load(rewards.defaultView.getComputedStyle(name).font, name.textContent);
   check(name.clientWidth > 0 && name.scrollWidth <= name.clientWidth, "Top quote cut off the sample reward name");
   const base = frame => frame.defaultView.getComputedStyle(frame.querySelector(".slot,.riven,.farming-hud")).backgroundColor;
-  const riven = await hud(stage.querySelector("[data-secondary]"), "riven", 330, 242,
+  const riven = await hud(stage.querySelector("[data-secondary]"), "riven", 330, 286,
     {weapon:"Rubico", positives:2, negatives:0, stats:[{stat:"Critical Chance",grade:"A",value:101.2,deviation:6},
-      {stat:"Critical Damage",grade:"C",value:80.5,deviation:12,outOfRange:true}],market:{lowest:34,count:3}}, []);
-  check(riven.querySelectorAll(".roll").length === 1 && riven.querySelector(".grade.c").textContent === "Check" &&
-    riven.querySelector(".riven").scrollHeight <= 242, "Uncertain Riven grade or clipped panel");
+      {stat:"Critical Damage",grade:"B",value:80.5,deviation:-3},
+      {stat:"Zoom",grade:"C",value:12,deviation:12,outOfRange:true}],market:{lowest:34,count:3}}, []);
+  check(riven.querySelectorAll(".roll").length === 2 && riven.querySelector(".roll .below") && riven.querySelector(".grade.c").textContent === "Check" &&
+    riven.querySelector(".riven").scrollHeight <= 286, "Uncertain Riven grade or clipped panel");
   const farming = await hud(stage.querySelector("[data-secondary]"), "farming", 370, 95,
-    {rows:[{name:"Ash Prime", detail:"Need 2 systems"},{name:"Forma",detail:"1 still needed"}],confirmed:wide}, []);
+    {rows:[{name:"Ash Prime", detail:"Need 2 systems"},{name:"Forma",detail:"1 still needed"}],confirmed:wide,anchor:"bottom-right"}, []);
   check(farming.body.textContent.includes("Need 2 systems") === wide, "Incomplete farming detail shown");
+  check(farming.querySelector(".farming-hud__goal").getBoundingClientRect().height === (wide ? 34 : 24), "Incorrect goal height");
+  const panel = farming.querySelector(".farming-hud").getBoundingClientRect();
+  check(panel.bottom === 95 && (wide || panel.height <= 75), "Waiting panel lost its bottom anchor or reserved empty rows");
   check(base(riven) === base(farming) && base(riven) !== "rgba(0, 0, 0, 0)", "HUD palettes differ or are transparent");
   await pause(200);
   check(issues.length === 0, issues.join("; "));

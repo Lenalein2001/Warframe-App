@@ -65,6 +65,7 @@ public sealed partial class CompanionRuntime : IAsyncDisposable
             if (migrated is { } data) { registry = data.Registry; settings = Settings.WithDefaults(data.Settings); store.Write("registry", registry); store.Write("settings", settings); Event("Copied existing Rust accounts and settings. Original files were preserved.", "info"); }
         }
         RepairAccountNames();
+        overlayContext = (gameSession, playingKey ?? registry.Active);
         History = new(store);
         if (migrateLegacy) History.ImportLegacy(Path.Combine(LegacyMigration.DefaultPaths().Data, "rewards.jsonl"));
         cache = new(Path.Combine(DataDirectory, "cache"), offline); loader = new(cache);

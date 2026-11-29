@@ -28,6 +28,7 @@ public static class OverlayLayout
             int Scale(double n) => (int)Math.Round(n * u);
             var rows = Math.Clamp(J.A(request.Result, "rows").Count(), 1, 4);
             var width = Math.Clamp(Scale(370), 1, request.Width);
+            // Reserve room for confirmed counts so a late sync can update the existing window.
             var height = Math.Clamp(Scale(27 + 34 * rows + (J.N(request.Result, "more") > 0 ? 22 : 0)), 1, request.Height);
             var margin = Scale(16);
             var spaceX = request.Width - width;

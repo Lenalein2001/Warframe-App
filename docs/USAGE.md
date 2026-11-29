@@ -8,7 +8,7 @@ The Windows single-file portable is `WarframeCompanion-win-x64.exe`. Launch it d
 
 In **Settings > Appearance**, choose Orbiter (charcoal), Lotus (plum), Abyssal (ink blue), Verdigris (pine), or Orokin (ivory). Use the sidebar or compact sidebar for left-hand navigation. The navigation deck and bottom dock give tables the full window width. Your choices apply across accounts.
 
-In **Settings > Overlays and hotkeys**, preview detailed or compact reward cards and Riven grades with the game closed. The panels follow your dark theme. With Orokin selected, they use charcoal to stay readable over the game.
+In **Settings > Overlays and hotkeys**, choose detailed, compact, or collection comparison reward cards and preview them with the game closed. Collection comparison puts your owned count and remaining set need side by side. The Riven preview shows how far each readable roll falls above or below average. The panels follow your dark theme. With Orokin selected, they use charcoal to stay readable over the game.
 
 **Top quote** marks the highest available platinum quote, including ties. **Owned** counts copies of the exact reward. **Needed** accounts for both a blueprint and its crafted component when they can satisfy the same set requirement. The panel waits for confirmed inventory before showing quantities. A Riven stat marked **Check** needs a second look at the in-game card.
 

@@ -200,7 +200,7 @@ export default {
         <div id="ocrSetup">${ocrSetup(tools)}</div>
         ${toggle("ocr_enabled", "Read the reward screen when it opens", "Triggered by the game log; the hotkey below works any time.")}
         ${toggle("overlay_enabled", "Show prices over the game", "A panel under each reward card, gone when the reward screen closes. Clicks pass through to the game.")}
-        ${select("reward_overlay_style", "Reward display", "", [["detailed", "Detailed cards"], ["compact", "Compact strip"]])}
+        ${select("reward_overlay_style", "Reward display", "", [["detailed", "Detailed cards"], ["compact", "Compact strip"], ["collection", "Collection comparison"]])}
         ${overlay ? '<link rel="stylesheet" href="/css/overlay-preview.css">' : ""}
         <div id="rewardPreview" aria-label="Sample rewards">${overlay?.renderRewardPreview(s.reward_overlay_style) ?? ""}</div>
         ${select("overlay_position", "Price panels", "Above the cards leaves the row under them in view, where it shows what the squad picks.", [["below", "Under the cards"], ["above", "Above the cards"]])}

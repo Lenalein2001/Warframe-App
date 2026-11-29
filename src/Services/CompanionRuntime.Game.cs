@@ -93,7 +93,6 @@ public sealed partial class CompanionRuntime
             known.Name = GameLog.PlayerName(pending.Name) ?? known.Name;
             RepairAccountNames();
             gameSession++; memoryCancellation?.Cancel();
-            Interlocked.Increment(ref rewardGeneration);
             lastSuccessfulScan = null; ScanError = null;
             SaveRegistry(registry);
         }
@@ -132,7 +131,7 @@ public sealed partial class CompanionRuntime
                     LinkLogAccount(account, signal.Id);
                 }
                 account.Seen = signal.Time ?? account.Seen;
-                if (playingKey != account.Key) { Interlocked.Increment(ref rewardGeneration); lastSuccessfulScan = null; ScanError = null; }
+                if (playingKey != account.Key) { lastSuccessfulScan = null; ScanError = null; }
                 playingKey = account.Key;
                 if (!signal.Historical || next.Active == null || (signal.Time ?? 0) > next.Switched) { next.Active = account.Key; next.Switched = signal.Time ?? J.Now; }
                 SaveRegistry(next);
@@ -218,7 +217,6 @@ public sealed partial class CompanionRuntime
             RefreshFarmingHud();
             pendingMemory = null;
             lastSuccessfulScan = null; ScanError = null; duviri = null; rewardScreenId = null;
-            Interlocked.Increment(ref rewardGeneration);
         }
     }
     internal Func<int?> FindGameProcess { get; set; } = MemoryProvider.GamePid;

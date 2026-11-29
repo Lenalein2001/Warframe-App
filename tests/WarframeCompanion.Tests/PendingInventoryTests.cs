@@ -14,12 +14,13 @@ internal static class PendingInventoryTests
             var first = f.ScanMissingRewardImage();
             Check(J.S(first, "error") != null && J.S(f.Get("rewards"), "accountKey") == "first", "Missing first account scan");
             var frame = J.Node(new { accountKey = "first", scanSession = 0, scanGeneration = 0 });
-            Check(f.CurrentFrame(frame), "Current frame rejected");
+            Check(f.CurrentFrame(frame) && f.CurrentFrame(frame, "riven"), "Current frame rejected");
             f.Switch("second");
             Check(f.Get("rewards").AsObject().Count == 0 && !f.CurrentFrame(frame), "Previous account scan remained available");
             f.Import(f.At, complete: false);
             Check(f.Get("rewards").AsObject().Count == 0, "Partial sync exposed another account's scan");
             f.Switch("first");
+            Check(!f.CurrentFrame(frame) && !f.CurrentFrame(frame, "riven"), "An old overlay became current after switching away and back");
             Check(J.S(f.Get("rewards"), "accountKey") == "first", "Switch back lost the owner's scan");
         });
         test("Standing waits for confirmed rank and inventory on each account", () =>
@@ -740,7 +741,7 @@ internal static class PendingInventoryTests
         internal long At { get; } = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
         internal GameView View => runtime.View();
         internal JsonNode ScanMissingRewardImage() => runtime.ScanRewards(false, CancellationToken.None, Path.Combine(directory, "missing-fixture.png")).GetAwaiter().GetResult();
-        internal bool CurrentFrame(JsonNode frame) => runtime.IsScanOverlayCurrent("rewards", frame);
+        internal bool CurrentFrame(JsonNode frame, string kind = "rewards") => runtime.IsScanOverlayCurrent(kind, frame);
         internal JsonNode Get(string route, string key = "") => runtime.Get(route, new Dictionary<string,string> { ["key"] = key });
         internal JsonNode Query(string route, string name, string value) => runtime.Get(route, new Dictionary<string,string> { [name] = value });
         internal void Send(string route, JsonNode body) => Post(route, body);
