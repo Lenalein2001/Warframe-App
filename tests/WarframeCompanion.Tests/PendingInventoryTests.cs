@@ -8,6 +8,55 @@ internal static class PendingInventoryTests
 {
     internal static void Register(Action<string, Action> test)
     {
+        test("Prime set parts follow confirmed inventory while pending picks, partial reads and account switches overlap", () =>
+        {
+            using var f = new Fixture();
+            f.View.Catalog.Items["/Prime"] = new() { Uid = "/Prime", Name = "Test Prime", IsPrime = true, Category = "Primary", Kind = "Rifle",
+                Components = [new("/Reward", 2, "part", "Receiver")] };
+            JsonNode Report() => f.Get("primes/overview");
+            long Held() => J.N(J.A(Report(), "sets").Single(), "have");
+            f.Send("manual/task", J.Node(new { accountKey = "first", uid = "/Prime", onBoard = true }));
+            f.Import(f.At - 90, reward: 1);
+            f.Send("manual/count", J.Node(new { accountKey = "first", uid = "/Reward", count = 9 }));
+            Check(Held() == 1 && f.View.HandCount("/Reward") == 9 && J.S(J.A(f.Get("tasks"), "tasks").Single(), "state") == "missing",
+                "A legacy count overrode synced parts, changed goal progress or was erased by reading the report");
+            var screen = f.Screen(f.At - 60);
+            f.Pick(screen, "/Reward");
+            f.Import(f.At - 40, reward: 2, complete: false);
+            Check(Held() == 1 && J.N(Report(), "pending") == 1, "Projected or partial count replaced confirmed parts");
+            Check(J.S(J.A(f.Get("tasks"), "tasks").Single(), "state") == "pending", "An unconfirmed ingredient made the goal ready to build");
+            f.Switch("second");
+            Check(!J.B(Report()["inventoryKnown"]) && J.N(Report(), "pending") == 0, "First account's progress leaked");
+            f.Import(f.At - 10, reward: 2);
+            Check(Held() == 2, "Second account did not load");
+            f.Switch("first");
+            Check(Held() == 1, "Switch back discarded the baseline");
+            f.Import(f.At, reward: 2);
+            f.Import(f.At, reward: 2);
+            Check(Held() == 2 && J.N(Report(), "pending") == 0, "Covering sync missed or duplicated the pick");
+            Check(J.S(J.A(f.Get("tasks"), "tasks").Single(), "state") == "ready", "Covering sync did not update the farming goal");
+        });
+        test("Farming retains targets through depletion, partial syncs, missing equipment coverage and account switches", () =>
+        {
+            using var f = new Fixture();
+            void Goal(string uid, int target) => f.Send("manual/task", J.Node(new { accountKey = "first", uid, target, onBoard = true }));
+            string? Stage(string uid) => J.S(J.A(f.Get("tasks"), "tasks").Single(t => J.S(t, "uid") == uid), "state");
+            Goal("/Metal", 4);
+            Goal("/Gun", 1);
+            Check(Stage("/Metal") == "pending" && Stage("/Gun") == "pending", "First sync invented shortages");
+            f.Import(f.At - 60, material: 4, includeWeapons: false);
+            Check(Stage("/Metal") == "done" && Stage("/Gun") == "pending", "Missing weapon section treated as known");
+            f.Import(f.At - 50, material: 0, complete: false);
+            Check(Stage("/Metal") == "done", "Partial sync reopened a confirmed goal");
+            f.Switch("second");
+            Check(!J.A(f.Get("tasks"), "tasks").Any(), "Switched account inherited goals");
+            f.Switch("first"); f.Restart();
+            f.Import(f.At - 30, material: 2, includeFoundry: false);
+            Check(Stage("/Metal") == "missing" && Stage("/Gun") == "pending", "Depleted target lost or unknown queue treated as idle");
+            f.Import(f.At, material: 4, guns: 1);
+            f.Import(f.At, material: 4, guns: 1);
+            Check(J.N(f.Get("tasks"), "done") == 2 && J.A(f.Get("tasks"), "tasks").Count() == 2, "Repeat sync removed or duplicated a goal");
+        });
         test("Foundry follows confirmed snapshots without recording claims across accounts and restarts", () =>
         {
             using var f = new Fixture();

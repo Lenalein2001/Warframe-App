@@ -127,15 +127,15 @@ public sealed partial class CompanionRuntime : IAsyncDisposable
     }
     private AccountState? Active => registry.Accounts.FirstOrDefault(a => a.Key == registry.Active);
     public GameView View() => View(false, out _, out _);
-    private GameView View(bool compare, out InventorySnapshot? previous, out string? accountKey)
+    private GameView View(bool compare, out InventorySnapshot? previous, out string? accountKey, bool syncedCountsOnly = false)
     {
         lock (sync)
         {
             accountKey = Active?.Key;
-            return ViewOf(Active, compare, out previous);
+            return ViewOf(Active, compare, out previous, syncedCountsOnly);
         }
     }
-    private GameView ViewOf(AccountState? account, bool compare, out InventorySnapshot? previous)
+    private GameView ViewOf(AccountState? account, bool compare, out InventorySnapshot? previous, bool syncedCountsOnly = false)
     {
         previous = null;
         if (account == null) return new(Catalog, null, null, new(), Market);
@@ -148,7 +148,9 @@ public sealed partial class CompanionRuntime : IAsyncDisposable
             return new(Catalog, pair.Current, copy.Profile, copy.Manual, Market) { Owner = copy.Key };
         }
         var working = snapshots.Working(copy.Key, identity);
-        return new(Catalog, GameView.ApplyPending(working, copy.Manual), copy.Profile, copy.Manual, Market) {
+        // The Prime set report uses synced quantities. Only this detached view drops older count overrides.
+        if (syncedCountsOnly) copy.Manual.Counts.Clear();
+        return new(Catalog, syncedCountsOnly ? working.Snapshot : GameView.ApplyPending(working, copy.Manual), copy.Profile, copy.Manual, Market) {
             Owner = copy.Key, OwnerName = copy.Name, Baseline = working.Baseline, ConfirmedJobs = working.Snapshot?.Foundry ?? [],
             Pending = working.Pending, CaveRoll = copy.Duviri,
             SpiralStart = World.SpiralBegan, SpiralEnd = World.SpiralEnds
@@ -189,7 +191,7 @@ public sealed partial class CompanionRuntime : IAsyncDisposable
         if (path == "state") return Summary(); if (path == "settings") return GetSettings();
         if (path == "farming/hud") { lock (sync) return FarmingHudChoices(); }
         if (path == "fissures/rotation") return World.Rotation();
-        var view = View(path == "inventory/changes", out var previous, out var accountKey);
+        var view = View(path == "inventory/changes", out var previous, out var accountKey, syncedCountsOnly: path == "primes/overview");
         var farming = new FarmingPlanner(view); string Q(string key) => query.GetValueOrDefault(key) ?? "";
         return path switch
         {
@@ -197,7 +199,8 @@ public sealed partial class CompanionRuntime : IAsyncDisposable
             "mastery/overview" => J.Node(new { accountKey, items = view.Mastery(), inventoryKnown = view.Inventory != null }),
             "overview/details" => J.Node(new { accountKey, fissures = World.Fissures(view, GetSettings()["fissure_watch"]),
                 world = WorldSummary(view), history = RewardSelections(accountKey), standing = Standing(view) }),
-            "primes/overview" => J.Node(new { accountKey, sets = view.Primes(), inventoryKnown = view.Inventory != null,
+            "primes/overview" => J.Node(new { accountKey, sets = view.Primes(), inventoryKnown = view.Inventory?.Complete == true,
+                synced = view.Inventory?.SourceTimestamp, masteryKnown = view.Profile != null || view.Inventory?.Complete == true,
                 tracked = view.Manual.Tasks.Select(t => t.Uid), pending = view.Pending.Count }),
             "inventory/copies" => view.CopiesToKeep(accountKey),
             "inventory/changes" => view.InventoryChanges(previous),

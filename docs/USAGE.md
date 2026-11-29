@@ -38,9 +38,9 @@ In **Overview > Recent relic rewards**, use **Pick** beside the reward you took.
 
 Open **records awaiting inventory sync** in Inventory to review relic picks and any outstanding build records saved by earlier versions for the selected account. Repeated records for the same item appear together. The farming board links to this list while records are pending, and items on the board link back to their goals.
 
-In **Prime sets**, choose **One copy away** to find sets missing exactly one blueprint or component copy. Select a missing part for its sources, or **Add to farming** to track the whole set. In **Inventory**, **On farming board** shows held items you track directly. Open **Weapons and crafting** for the mastered-weapon review.
+**Prime sets** uses the latest confirmed inventory for the selected account. Pending reward picks appear in the totals after sync. Choose **One copy away** to find sets missing exactly one blueprint or component copy. Select a missing part for its sources, or **Add to farming** to track the whole set. In **Inventory**, **On farming board** shows held items you track directly. Open **Weapons and crafting** for the mastered-weapon review.
 
-The farming board groups goals by their next step. **Foundry goals** shows equipment ready to build and jobs or parts already building. **Review finished goals** only includes reached targets. An unconfirmed collection stays on the board until inventory syncs. Use **Current Cave offers** to see the current Duviri roll.
+The farming board groups goals by their next step. **Foundry goals** shows equipment ready to build and jobs or parts already building. **Active goals** is the default. Confirmed targets move to **Reached goals** automatically and return if your inventory falls below target. Your goal stays saved until you remove it. An unconfirmed collection stays on the board until inventory syncs. Use **Current Cave offers** to see the current Duviri roll.
 
 Choose **Farming > Plan relic runs** to rank the refinements you own by the chance of getting a missing part for your tracked equipment. Select a part to rank relics for that drop alone. **Other sources** lists matching relics you do not own, using Intact odds and showing vaulted status. Select a relic to copy its name and open its details.
 

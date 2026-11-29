@@ -1,8 +1,4 @@
-// Farming tasks: a board of what the account shown is after - equipment, mods, arcanes and
-// resources - each card coloured by how far along it is (src/tasks.rs). A task's details open in
-// the drawer.
-
-import { $, act, api, art, artUrl, debounce, esc, TASK_STATE, toast } from "../lib.js";
+import { $, act, api, art, artUrl, debounce, esc, TASK_STATE } from "../lib.js";
 import * as drawer from "../drawer.js";
 import { relicPlan } from "../farming-relics.js";
 
@@ -14,7 +10,7 @@ let shown = "", shownAccount, refreshFarming;
 let renderVersion = 0;
 let planState;
 const planSignature = s => JSON.stringify([s?.account?.key, s?.sources?.inventory?.baseline, s?.sources?.inventory?.pendingSig, s?.tasks?.sig, s?.ready]);
-let goalFilter = "all", redrawVersion = 0;
+let goalFilter = "unfinished", redrawVersion = 0;
 
 function card(t) {
   const pct = t.need ? Math.min(100, Math.round((100 * t.have) / t.need)) : 0;
@@ -33,31 +29,25 @@ function board(data, filter) {
   const rows = data.tasks;
   const review = data.pending ? `<p class="callout info"><a href="#inventory?pending=1">Review ${data.pending} ${data.pending === 1 ? "record" : "records"} awaiting inventory sync</a></p>` : "";
   if (!rows.length) {
-    return `${review}<div class="empty"><b>No tasks yet</b>Search above for equipment, a mod, an arcane or a resource,
+    return `${review}<div class="empty"><b>No farming goals yet</b>Search above for equipment, a mod, an arcane or a resource,
       or choose "Add to farming" in an item's details.</div>`;
   }
-  const ranked = rows.some((t) => t.kind === "mod" || t.kind === "arcane");
+  const reached = rows.filter(t => t.state === "done").length;
   const groups = [["Collect next", ["missing","resources"]], ["Foundry", ["ready","building"]], ["Awaiting confirmation", ["pending"]], ["Goals reached", ["done"]]];
-  const visible = rows.filter(t => filter === "unfinished" ? t.state !== "done" : filter === "cave" ? t.cave === "current" : filter === "foundry" ? ["ready","building"].includes(t.state) : true);
+  const visible = rows.filter(t => filter === "unfinished" ? t.state !== "done" : filter === "reached" ? t.state === "done" : filter === "cave" ? t.cave === "current" : filter === "foundry" ? ["ready","building"].includes(t.state) : true);
   return `${review}
     ${!data.inventoryKnown ? `<p class="callout">Waiting for inventory sync to confirm farming progress.</p>` : ""}
-    ${data.inventoryKnown && !data.ranksKnown && ranked ? `<p class="callout info">Ranked mods and arcanes are counted from the next inventory read; until then only unranked copies count.</p>` : ""}
     ${visible.length ? groups.map(([label, states]) => {
       const goals = visible.filter(t => states.includes(t.state));
       return goals.length ? `<section class="goal-group"><h2>${label} <span class="count">${goals.length}</span></h2><div class="task-board">${goals.map(card).join("")}</div></section>` : "";
-    }).join("") : '<p role="status">No farming goals match this filter.</p>'}`;
-}
-
-function clearPreview(data) {
-  if (!data.done) return "";
-  return `<details class="finished-goals"><summary>Review finished goals (${data.done})</summary>
-    <ul>${data.tasks.filter(t => t.state === "done").map(t => `<li>${esc(t.name)} - ${esc(t.note)}</li>`).join("")}</ul>
-    <button type="button" data-clear data-account="${esc(data.accountKey)}" data-sig="${esc(data.sig)}">Remove from board (${data.done})</button></details>`;
+    }).join("") : filter === "unfinished" && reached === rows.length
+      ? '<p class="empty" role="status"><b>All goals reached</b>Goals return here if their inventory drops below target.</p>'
+      : '<p role="status">No farming goals match this filter.</p>'}`;
 }
 
 function bindBoard(data, element) {
   if (shownAccount !== data.accountKey) {
-    goalFilter = "all";
+    goalFilter = "unfinished";
     query = "";
     $("#taskSearch").value = "";
     $("#taskResults").innerHTML = "";
@@ -65,6 +55,8 @@ function bindBoard(data, element) {
   shownAccount = data.accountKey;
   shown = data.sig;
   const filter = $("#goalFilter");
+  const reached = filter.querySelector?.('[value="reached"]');
+  if (reached) reached.textContent = `Reached goals (${data.done})`;
   filter.value = goalFilter;
   filter.onchange = () => { goalFilter = filter.value; element.innerHTML = board(data, goalFilter); };
   element.innerHTML = board(data, goalFilter);
@@ -78,7 +70,6 @@ async function redraw() {
   const data = await api("tasks").catch(() => null);
   if (!data || data.loading || !boardElement.isConnected || version !== redrawVersion || data.accountKey !== shownAccount) return;
   bindBoard(data, boardElement);
-  $("#clearSlot").innerHTML = clearPreview(data);
 }
 
 export default {
@@ -106,22 +97,22 @@ export default {
       return;
     }
     if (data.loading) {
-      view.innerHTML = `<div class="page"><div class="empty"><b>Loading game data…</b>${esc(data.error || "")}</div></div>`;
+      view.innerHTML = `<div class="page"><div class="empty"><b>Loading game data...</b>${esc(data.error || "")}</div></div>`;
       setTimeout(() => app.refresh(), 2500);
       return;
     }
     if (planning) {
-      if (shownAccount !== data.accountKey) { query = ""; goalFilter = "all"; }
+      if (shownAccount !== data.accountKey) { query = ""; goalFilter = "unfinished"; }
       shownAccount = data.accountKey;
       relicPlan(view, data, params.get("show") === "sources", params.get("part"));
       return;
     }
-    view.innerHTML = `<div class="page"><div class="page-head"><h1 class="grow">Farming</h1>
+    view.innerHTML = `<div class="page"><div class="page-head"><div class="grow"><h1>Farming</h1><p>Goals move between active and reached as your inventory changes.</p></div>
       <a class="btn ghost" href="#farming?plan=relics">Plan relic runs</a></div>
-      <div class="toolbar"><input id="taskSearch" type="search" aria-label="Add a task" placeholder="Add a task: equipment, mod, arcane or resource" value="${esc(query)}">
-        <label>Show <select id="goalFilter"><option value="all">All goals</option><option value="unfinished">Unfinished goals</option><option value="foundry">Foundry goals</option><option value="cave">Current Cave offers</option></select></label></div>
+      <div class="toolbar"><input id="taskSearch" type="search" aria-label="Find a goal to add" placeholder="Find a goal to add" value="${esc(query)}">
+        <label>Show <select id="goalFilter"><option value="unfinished">Active goals</option><option value="reached">Reached goals</option><option value="all">All goals</option><option value="foundry">Foundry goals</option><option value="cave">Current Cave offers</option></select></label></div>
       <div id="taskResults"></div>
-      <div id="board"></div><div id="clearSlot">${clearPreview(data)}</div></div>`;
+      <div id="board"></div></div>`;
     bindBoard(data, $("#board"));
     const searchInput = $("#taskSearch");
     const search = async () => {
@@ -154,19 +145,11 @@ export default {
           add.disabled = false;
           return;
         }
-        changed();
+        if (app.active === false || version !== renderVersion || route !== location.hash || data.accountKey !== (app.state?.account?.key ?? null)) return;
         // A resource is farmed to an amount: ask for it right away.
         if (add.dataset.kind === "resource") drawer.open("task:" + add.dataset.add, true, { focusTarget: true });
+        changed();
         return;
-      }
-      const clear = e.target.closest("[data-clear]");
-      if (clear) {
-        clear.disabled = true;
-        const r = await act("tasks/clear", { accountKey: clear.dataset.account, sig: clear.dataset.sig });
-        if (r) {
-          toast(`Took ${r.removed} finished task${r.removed === 1 ? "" : "s"} off the board`);
-          changed();
-        } else { clear.disabled = false; await redraw(); }
       }
     };
   },

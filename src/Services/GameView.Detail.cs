@@ -78,7 +78,7 @@ public sealed partial class GameView
             var row = (JsonObject)J.Node(new { kind = "item", key = it.Uid, uid = it.Uid, name = it.Name, category = it.Category, type = it.Kind, image = Services.Catalog.ImageUrl(it.Image), isPrime = it.IsPrime, vaulted = it.Vaulted,
                 masteryReq = it.MasteryReq, maxRank = it.MaxRank, points = st.Rank * (long)(it.XpFactor / 5), maxPoints = it.MaxRank * (long)(it.XpFactor / 5), setSlug, setPrice = Market.Price(setSlug)?.Sell,
                 parts, buildable = parts.Length > 0 && parts.All(p => J.N(p, "have") >= J.N(p, "need")), recipesAvailable = Catalog.RecipesAvailable, drops = Catalog.Drops.ForName(it.Name), dropCoverage = Coverage,
-                requires = it.Components.Where(c => c.Kind == "item").Select(c => new { uid = c.Uid, name = c.Name, count = c.Count, status = Catalog.Items.TryGetValue(c.Uid, out var req) ? Status(req).Status : null, have = Owned(c.Uid) }),
+                requires = it.Components.Where(c => c.Kind == "item").Select(c => new { uid = c.Uid, name = c.Name, count = c.Count, status = Catalog.Items.TryGetValue(c.Uid, out var req) ? Status(req).Status : null, have = RecordedOwnership(c.Uid) }),
                 resources = it.Components.Where(c => c.Kind == "resource").Select(c => new { uid = c.Uid, name = c.Name, count = c.Count, have = IngredientCount(c.Uid), image = IconOf(c.Uid, c.Name), drops = Catalog.Drops.ForName(c.Name) }),
                 disposition = it.Disposition == null ? null : (double?)Math.Round(it.Disposition.Value, 3), dots = it.DispoDots });
             MergeStatus(row, st); return WithCommon(row);

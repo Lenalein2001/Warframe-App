@@ -36,10 +36,10 @@ test("Prime sets count missing copies, search part names, and bind tracking to t
   primes.onState(app.state); assert.equal(refreshes, 1);
   data.accountKey = "two"; data.inventoryKnown = false;
   await primes.render(view, {}, app);
-  assert.match(sets.innerHTML, /Second Prime/); assert.match(sets.innerHTML, /Unrecorded copies/);
+  assert.match(sets.innerHTML, /Second Prime/); assert.match(sets.innerHTML, /Awaiting inventory/); assert.doesNotMatch(sets.innerHTML, /Still needed|parts held|class="bar/);
 });
 
-test("finished-goal preview lists the reviewed goals and submits their account and signature", async t => {
+test("Farming files reached goals without writing, restores depleted goals and resets filters on switch", async t => {
   const controls = new Map();
   function control(key) {
     if (!controls.has(key)) controls.set(key, {});
@@ -76,21 +76,20 @@ test("finished-goal preview lists the reviewed goals and submits their account a
   assert.doesNotMatch(control("#board").innerHTML, /data-task="[ac]"/);
   await farming.render(view, {}, app);
   assert.equal(filter.value, "cave");
-  const preview = view.innerHTML.match(/<details class="finished-goals">([\s\S]*?)<\/details>/)[1];
-  assert.match(preview, /&lt;Zephyr&gt; - Owned/);
-  assert.doesNotMatch(preview, /Cell|<Zephyr>/);
-  const [, account, sig] = preview.match(/data-account="([^"]+)" data-sig="([^"]+)"/);
-  const click = control(".page").onclick;
-  await click({ target: { closest: () => null } }); // Opening the disclosure performs no mutation.
-  assert.ok(requests.every(([url]) => url === "/api/tasks"));
-  const button = { dataset: { account, sig } };
-  await click({ target: { closest: selector => selector === "[data-clear]" ? button : null } });
-  assert.equal(button.disabled, true);
-  assert.deepEqual(requests.at(-1), ["/api/tasks/clear", JSON.stringify({ accountKey: "example", sig: "board-version" })]);
+  filter.value = "reached"; filter.onchange();
+  assert.match(control("#board").innerHTML, /&lt;Zephyr&gt;/);
+  assert.doesNotMatch(control("#board").innerHTML, /Cell/);
+  assert.doesNotMatch(view.innerHTML, /data-clear/);
+  board.tasks[0].state = "missing"; board.done = 0;
+  await farming.render(view, {}, app);
+  assert.doesNotMatch(control("#board").innerHTML, /data-task="a"/);
+  filter.value = "unfinished"; filter.onchange();
+  assert.match(control("#board").innerHTML, /data-task="a"/);
+  assert.ok(requests.every(([url,body]) => url === "/api/tasks" && !body));
   board.accountKey = "another";
   app.state.account.key = "another";
   await farming.render(view, {}, app);
-  assert.equal(filter.value, "all");
+  assert.equal(filter.value, "unfinished");
 });
 
 test("drawer controls submit the account from the detail response and reject invalid targets", async t => {

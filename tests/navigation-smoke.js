@@ -12,6 +12,7 @@ let rejectAppearance = false;
 let ownedCells = 4;
 let cellsOwner;
 let unavailableQueue, emptyQueue;
+let uncoveredGoals;
 window.addEventListener("error", e => { if (e.message) issues.push(e.message); });
 window.addEventListener("unhandledrejection", e => issues.push(String(e.reason)));
 
@@ -105,6 +106,25 @@ window.fetch = async (path, options = {}) => {
   }
   if (route === "trade/review") {
     Object.assign(data, { complete: true, recipesKnown: true, rows: [{ name: key + " Prime Grip", uid: "/Grip", have: 2, reserve: 1, spare: 1, price: 12, ducats: 15 }] });
+  }
+  if (route === "primes/overview") {
+    const known = key !== uncoveredGoals;
+    const sets = ["Braton Prime", "Paris Prime", "Lex Prime"].map((name, i) => {
+      const parts = ["Blueprint", "Receiver", "Barrel", "Stock"].map((part, j) => ({
+        uid: name + j, name: name + " " + part, need: 1, have: Number(j < 3 - i)
+      }));
+      return { uid: name, name, category: "Primary", parts, have: 3 - i, need: 4, complete: false };
+    });
+    Object.assign(data, { sets, synced: known ? Date.now() / 1000 - 90 : null, inventoryKnown: known, masteryKnown: known, pending: 0, tracked: ["Braton Prime"] });
+  }
+  if (route === "tasks") {
+    const known = key !== uncoveredGoals;
+    const tasks = [["Orokin Cell", "Resource", "missing", "2 of 4"], ["Braton Prime", "Primary", "ready", "Ready to build"],
+      ["Forma", "Resource", "done", "4 of 4"]].map(([name, sub, stage, note]) => ({
+        uid: name, name, sub, have: 2, need: 4, kind: sub === "Primary" ? "item" : "resource",
+        state: known ? stage : "pending", note: known ? note : "Waiting for a confirmed inventory count"
+      }));
+    Object.assign(data, { tasks, done: known ? 1 : 0, sig: key + known, inventoryKnown: known, ranksKnown: true });
   }
   return Response.json(data);
 };
@@ -415,7 +435,29 @@ async function run() {
   await until(() => $("#acctBtn")?.textContent.includes(targetOwner) && reserve()?.value === "1", "Reserve draft followed account switch");
   lateCopies(); await pause(15);
   check(!reserve().closest("details").open && reserve().value === "1" && reserve().closest("tr").cells[1].textContent === "7", "Late reserve response exposed previous account data");
-  if (innerWidth >= 1000) await visit("foundry");
+  for (const [page, endpoint] of [["primes", "primes/overview"], ["farming", "tasks"]]) {
+    await visit(page);
+    if (page === "primes") check($("[data-sets]").textContent.includes("3 of 4 parts held"), "Confirmed Prime set balance missing");
+    else {
+      const toggle = $("#goalFilter");
+      check(toggle.value === "unfinished" && !$("#board [data-task=Forma]"), "Reached goal cluttered active list");
+      toggle.value = "reached"; toggle.dispatchEvent(new Event("change"));
+      check($("#board [data-task=Forma]") && !$("#board [data-task='Orokin Cell']"), "Reached filter lost its goal");
+    }
+    holdNext(endpoint); window.dispatchEvent(new Event("wfp:changed")); await requested;
+    const finishOld = release;
+    uncoveredGoals = owner === "Alpha" ? "Beta" : "Alpha";
+    $("#acctBtn").click(); $("#acctMenu [data-acct=" + uncoveredGoals + "]").click();
+    await until(() => ready(page) && $("#acctBtn").textContent.includes(uncoveredGoals) &&
+      (page === "primes" ? $("[data-progress]").disabled : !!$("#board .pending")), "Uncovered goal state did not load");
+    finishOld(); await pause(20);
+    if (page === "primes") check(!$("[data-sets] .prime-missing") && !$("[data-sets] .bar"), "Old set progress appeared without a baseline");
+    else check($("#goalFilter").value === "unfinished" && !$("#board .done, #board .ready"), "Account switch leaked the old filter or stage");
+    uncoveredGoals = null;
+    window.dispatchEvent(new Event("wfp:changed"));
+    await until(() => ready(page) && (page === "primes" ? !$("[data-progress]").disabled : !!$("#board .ready")), "Covering sync did not restore progress");
+  }
+  if (innerWidth >= 1000) await visit("primes");
   await pause(200);
   check(issues.length === 0, issues.join("; "));
 }

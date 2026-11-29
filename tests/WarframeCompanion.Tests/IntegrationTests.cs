@@ -215,7 +215,7 @@ public static class IntegrationTests
         test("Clearing finished goals requires the reviewed account and board", () => InDirectory(directory =>
         {
             AccountState Account(string key) => new() { Key = key, Manual = new() {
-                Tasks = [new("/Cell", 1, 1), new("/Other", 2, 2)], Counts = new() { ["/Cell"] = new(1, 1) } } };
+                Tasks = [new("/Cell", 1, 1), new("/Other", 2, 2)] } };
             new StateStore(Path.Combine(directory, "state.sqlite")).Write("registry",
                 new RegistryState { Active = "first", Accounts = [Account("first"), Account("second")] });
             var runtime = new CompanionRuntime(directory, true);
@@ -231,11 +231,14 @@ public static class IntegrationTests
                     catch (InventoryException) { return; }
                     throw new Exception("A stale or unbound request cleared the board");
                 }
+                var snapshot = JsonNode.Parse("""{"LastInventorySync":100,"MiscItems":[{"ItemType":"/Cell","ItemCount":1}],"Suits":[],"Recipes":[],"XPInfo":[]}""")!;
+                Post("inventory/import", snapshot);
                 var board = Board();
                 Check(J.S(board, "accountKey") == "first" && J.N(board, "done") == 1, "Wrong review snapshot");
                 var review = new { accountKey = "first", sig = J.S(board, "sig") };
                 Reject(new { });
                 Post("account/switch", new { key = "second" });
+                Post("inventory/import", snapshot);
                 Check(J.S(Board(), "sig") == review.sig, "Fixture must have identical board signatures across accounts");
                 Reject(review);
                 Check(J.A(Board(), "tasks").Count() == 2, "Another account lost a goal");

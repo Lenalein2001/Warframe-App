@@ -15,6 +15,8 @@ public sealed class FarmingPlanner(GameView view)
     private HashSet<string?>? buildingOutputs;
     private HashSet<string?> BuildingOutputs => buildingOutputs ??= (view.Inventory?.Foundry ?? [])
         .Select(job => view.Catalog.Recipes.GetValueOrDefault(job.Recipe)?.Result).ToHashSet();
+    private long CraftingStock(string uid) => checked(view.HeldStack(uid) +
+        (view.Catalog.Parts.GetValueOrDefault(uid)?.Alt is { } alternate && alternate != uid ? view.HeldStack(alternate) : 0));
     public FarmingThing? Thing(string uid)
     {
         if (view.Catalog.Items.GetValueOrDefault(uid) is { } item) return new("item", item.Name, Catalog.ImageUrl(item.Image), item.Category, null);
@@ -22,7 +24,7 @@ public sealed class FarmingPlanner(GameView view)
         {
             var name = e.Name ?? view.Catalog.Lookup.GetValueOrDefault(uid)?.Name; if (name == null) return null;
             var label = e.Kind == "Mods" ? "Mod" : "Arcane";
-            return new(e.Kind == "Mods" ? "mod" : "arcane", name, e.Icon, e.Rarity == null ? label : label + " · " + e.Rarity, e.Rank);
+            return new(e.Kind == "Mods" ? "mod" : "arcane", name, e.Icon, e.Rarity == null ? label : label + " - " + e.Rarity, e.Rank);
         }
         if (view.Catalog.Lookup.GetValueOrDefault(uid) is { Category: "Mods" } mod) return new("mod", mod.Name, null, "Mod", null);
         if (!view.Catalog.Resources.TryGetValue(uid, out var resource)) return null;
@@ -37,7 +39,7 @@ public sealed class FarmingPlanner(GameView view)
         var plan = Plan(item);
         var shortages = plan.Parts.Select(p => (p.Name, Left: p.Need - p.Have))
             .Concat(plan.Requires.Select(r => (r.Name, Left: r.Count - r.Owned.GetValueOrDefault())))
-            .Concat(plan.Materials.Values.Select(m => (m.Name, Left: m.Count - view.Count(m.Uid))))
+            .Concat(plan.Materials.Values.Select(m => (m.Name, Left: m.Count - CraftingStock(m.Uid))))
             .Where(s => s.Left > 0).ToList();
         if (view.Inventory?.Currencies.Credits is long credits && plan.Credits > credits)
             shortages.Add(("Credits", plan.Credits - credits));
@@ -54,7 +56,7 @@ public sealed class FarmingPlanner(GameView view)
     }
     public (long Count, List<long>? Ranks, bool ByHand) Held(string uid, string kind)
     {
-        if (view.HandCount(uid) is { } hand) return (hand, null, true);
+        if (view.Inventory?.Complete != true && view.HandCount(uid) is { } hand) return (hand, null, true);
         var ranks = kind is "mod" or "arcane" && view.Inventory?.Upgrades != null ? view.Inventory.Upgrades.GetValueOrDefault(uid) ?? [] : null;
         var ranked = ranks?.Sum(r => kind == "arcane" ? ArcaneCopies(r) : 1) ?? 0;
         return (checked(view.HeldStack(uid) + ranked), ranks, false);
@@ -68,7 +70,7 @@ public sealed class FarmingPlanner(GameView view)
         {
             var alt = view.Catalog.Parts.GetValueOrDefault(c.Uid)?.Alt; var ids = new[] { c.Uid, alt }.OfType<string>().ToArray();
             var crafting = ids.Sum(id => pending.GetValueOrDefault(id));
-            long Crafted(string result) => (view.HandCount(c.Uid) != null ? 0 : view.HeldStack(result)) + crafting;
+            long Crafted(string result) => checked(view.HeldStack(result) + crafting);
             long builds = 0; var unknown = false;
             if (view.RecipeForPart(c.Uid) is { } recipe)
             {
@@ -77,13 +79,14 @@ public sealed class FarmingPlanner(GameView view)
                 credits = checked(credits + (recipe.Credits ?? 0) * builds);
             }
             else if (ids.FirstOrDefault(id => id.EndsWith("Component", StringComparison.Ordinal)) is { } component && !c.Name.EndsWith(item.Name + " Blueprint", StringComparison.Ordinal)) unknown = Crafted(component) < c.Count;
-            parts.Add(new(c.Uid, c.Name, c.Count, view.Count(c.Uid) + crafting, crafting, builds, unknown));
+            parts.Add(new(c.Uid, c.Name, c.Count, CraftingStock(c.Uid) + crafting, crafting, builds, unknown));
         }
         foreach (var c in item.Components.Where(c => c.Kind == "resource")) Add(c.Uid, c.Name, c.Count);
         var final = item.Components.Where(c => c.Kind == "part").SelectMany(c => new[] { c.Uid, view.Catalog.Parts.GetValueOrDefault(c.Uid)?.Alt }).OfType<string>()
             .Select(id => view.Catalog.Recipes.GetValueOrDefault(id)).OfType<PartRecipe>().FirstOrDefault(r => r.Result == item.Uid);
         credits = checked(credits + (final?.Credits ?? 0));
-        return new(parts, item.Components.Where(c => c.Kind == "item").Select(c => new RequiredItem(c.Name, c.Count, view.Owned(c.Uid))).ToList(), materials.OrderBy(p => p.Value.Name, StringComparer.Ordinal).ToDictionary(p => p.Key, p => p.Value), credits);
+        return new(parts, item.Components.Where(c => c.Kind == "item").Select(c => new RequiredItem(c.Name, c.Count, view.RecordedOwnership(c.Uid))).ToList(),
+            materials.OrderBy(p => p.Value.Name, StringComparer.Ordinal).ToDictionary(p => p.Key, p => p.Value), credits);
     }
     public JsonObject Row(FarmingTask task)
     {
@@ -96,23 +99,32 @@ public sealed class FarmingPlanner(GameView view)
             need = plan.Parts.Sum(p => p.Need) + plan.Requires.Sum(r => r.Count); have = plan.Parts.Sum(p => Math.Min(p.Have, p.Need)) + plan.Requires.Sum(r => Math.Min(r.Owned ?? 0, r.Count));
             var missing = plan.Parts.Where(p => p.Have < p.Need).Select(p => p.Name.StartsWith(item.Name, StringComparison.Ordinal) ? p.Name[item.Name.Length..].TrimStart() : p.Name)
                 .Concat(plan.Requires.Where(r => (r.Owned ?? 0) < r.Count).Select(r => r.Name)).ToArray();
-            var shortfalls = plan.Materials.Values.Where(n => view.Count(n.Uid) < n.Count).Select(n => n.Name).ToList();
+            var shortfalls = plan.Materials.Values.Where(n => CraftingStock(n.Uid) < n.Count).Select(n => n.Name).ToList();
             if (view.Inventory?.Currencies.Credits is { } money && money < plan.Credits) shortfalls.Add("Credits");
             var unknown = plan.Parts.Count(p => p.RecipeUnknown);
             if (st.Owned > 0) { state = "done"; note = "Owned"; have = need = 1; }
             else if (st.Building || BuildingOutputs.Contains(item.Uid)) { state = "building"; note = "Building in the foundry"; have = need = 1; }
-            else if (need == 0) { state = "missing"; note = "Not owned"; have = 0; need = 1; }
+            else if (!view.OwnershipKnown(item) || view.Inventory?.FoundryCaptured != true || plan.Requires.Any(r => r.Owned == null))
+            { state = "pending"; note = "Waiting for equipment and Foundry coverage"; }
+            else if (need == 0 && plan.Materials.Count == 0) { state = "missing"; note = "Not owned"; have = 0; need = 1; }
             else if (missing.Length > 0) { state = "missing"; note = missing.Length == 1 ? "Missing " + missing[0] : $"Missing {need - have} of {need} parts"; }
             else if (shortfalls.Count > 0) { state = "resources"; note = shortfalls.Count == 1 ? "Short of " + shortfalls[0] : $"Short of {shortfalls.Count} resources"; need = Math.Max(1, plan.Materials.Count + (plan.Credits > 0 ? 1 : 0)); have = Math.Max(0, need - shortfalls.Count); }
             else if (unknown > 0 || plan.Credits > 0 && view.Inventory?.Currencies.Credits == null)
             { state = "resources"; note = unknown > 0 ? $"Recipes of {unknown} parts unknown" : "Credits unknown"; have = plan.Materials.Count; need = have + Math.Max(1, unknown); }
             else { state = plan.Parts.Any(p => p.Crafting > 0) ? "building" : "ready"; note = state == "building" ? "Waiting for the parts in your foundry" : "Ready to build"; have = need = 1; }
+            if (state != "done" && view.Pending.Any(a => a.Effects.Any(e => e.Change != 0 &&
+                (e.Uid == item.Uid || plan.Materials.ContainsKey(e.Uid) || e.Kind == "credits" && plan.Credits > 0 ||
+                 item.Components.Any(c => c.Uid == e.Uid || view.Catalog.Parts.GetValueOrDefault(c.Uid)?.Alt == e.Uid)))))
+            { state = "pending"; note = "Waiting for inventory confirmation"; }
         }
         else
         {
             var held = Held(task.Uid, t.Kind); var target = task.Target ?? DefaultTarget(t); have = Math.Min(held.Count, target); need = target;
             state = held.Count >= target ? "done" : "missing";
             note = t.Kind is "mod" or "arcane" && target == 1 ? held.Count > 0 ? "Owned" : "Not owned" : held.Count.ToString("N0", CultureInfo.InvariantCulture) + " of " + target.ToString("N0", CultureInfo.InvariantCulture) + (t.Kind is "mod" or "arcane" ? " copies" : "");
+            if (held.ByHand || view.Inventory?.Complete != true || (have < target && t.Kind is ("mod" or "arcane") &&
+                (view.Inventory.Upgrades == null || view.Inventory.OptionalQuantitySections?.ContainsKey("RawUpgrades") != true)))
+            { state = "pending"; note = "Waiting for a confirmed inventory count"; }
         }
         if (state == "done" && view.Pending.Any(a => a.Effects.Any(e => e.Uid == task.Uid && e.Change > 0)))
         { state = "pending"; note = "Waiting for inventory confirmation"; }
@@ -146,7 +158,7 @@ public sealed class FarmingPlanner(GameView view)
             foreach (var part in J.A(detail, "parts").OfType<JsonObject>()) if (plan.Parts.FirstOrDefault(p => p.Uid == J.S(part, "uid")) is { } pp)
             { part["have"] = pp.Have; part["crafting"] = pp.Crafting; part["builds"] = pp.Builds; part["recipeUnknown"] = pp.RecipeUnknown; }
             row["item"] = detail;
-            row["materials"] = J.Array(plan.Materials.Values.Select(n => new { uid = n.Uid, name = n.Name, count = n.Count, have = view.Inventory != null || view.Manual.Counts.ContainsKey(n.Uid) ? view.Count(n.Uid) : (long?)null, image = view.IconOf(n.Uid, n.Name), drops = view.Catalog.Drops.ForName(n.Name) }));
+            row["materials"] = J.Array(plan.Materials.Values.Select(n => new { uid = n.Uid, name = n.Name, count = n.Count, have = view.Inventory?.Complete == true ? CraftingStock(n.Uid) : (long?)null, image = view.IconOf(n.Uid, n.Name), drops = view.Catalog.Drops.ForName(n.Name) }));
             row["credits"] = J.Node(new { need = plan.Credits, have = view.Inventory?.Currencies.Credits });
         }
         else
