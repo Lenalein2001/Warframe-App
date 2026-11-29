@@ -933,6 +933,10 @@ public static class IntegrationTests
             Check(!history.Entries.ToJsonString().Contains("discard"), "Unrecognized history field retained");
             Check(J.A(history.Read("another", 0), "entries").Count() == 0, "History leaked across accounts");
             history.ImportLegacy(historyPath); Check(history.Entries.Count == 1, "History imported twice");
+            history.Record(J.Node(new { t = 101, items = new[] { new { uid = "/Unassigned", name = "Unassigned" } } }), null);
+            Check(J.A(history.Read(null, 0), "entries").Count() == 1 && J.A(history.Read("another", 0), "entries").Count() == 0 &&
+                J.N(history.Read("player_key", 0)["session"], "screens") == 1, "Unassigned rewards entered an account's history or session count");
+
         }));
         test("Loopback HTTP serves preserved UI and enforces validation and persistence", () => InDirectory(directory => HttpTest(directory).GetAwaiter().GetResult()));
     }

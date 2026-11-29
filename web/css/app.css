@@ -636,3 +636,22 @@ details.more summary:hover { color: var(--text); }
 .task-card .bar i { background: var(--c); }
 .task-line { margin-top: 8px; color: var(--text-2); }
 .kv input.goal { width: 100%; max-width: 130px; font: 700 17px/1.2 var(--display); padding: 4px 8px; }
+
+.overview-shortcuts { margin: 12px 0; }
+.overview-activity summary, .mastery-categories summary { cursor: pointer; font-weight: 600; }
+.overview-activity[open] summary, .mastery-categories[open] summary { margin-bottom: 10px; }
+.mastery-categories, .foundry-queue { margin-bottom: 18px; }
+.mastery-categories .tile { display: block; text-align: left; width: 100%; }
+.queue-group + .queue-group { margin-top: 14px; }
+.queue-group h3 { margin: 0 0 5px; color: var(--muted); font-size: 13px; }
+button.item-link { background: transparent; border: 0; padding: 1px 0; color: var(--text); font: inherit; font-weight: 600; text-align: left; }
+button.item-link:hover { color: var(--gold); text-decoration: underline; }
+#moreRecipes { margin-top: 12px; }
+
+.mastery-table .mastery-rank { width: 160px; }
+.mastery-table .rank-value { min-width: 44px; font-size: 12.5px; text-align: right; }
+@media (max-width: 1000px) {
+  .mastery-table .mastery-rank { width: auto; }
+  .mastery-table td:nth-child(4) .bar { display: none; }
+  .mastery-table .rank-value { min-width: 0; }
+}

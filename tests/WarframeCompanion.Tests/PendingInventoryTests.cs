@@ -67,6 +67,40 @@ internal static class PendingInventoryTests
             Check(fixture.View.HeldStack("/Reward") == 5, "Two distinct screens selecting the same item should add two copies");
         });
 
+        test("Overview, mastery and queue use the selected account and distinguish missing inventory", () =>
+        {
+            using var fixture = new Fixture();
+            fixture.Import(fixture.At, guns: 1, inFoundry: true);
+            fixture.Screen(fixture.At);
+            void CheckPages(string key, bool captured)
+            {
+                var overview = fixture.Get("overview/details");
+                var mastery = fixture.Get("mastery/overview");
+                var foundry = fixture.Get("foundry");
+                foreach (var response in new[] { overview, mastery, foundry, overview["history"], overview["fissures"] })
+                    Check(J.S(response, "accountKey") == key, "Dashboard response lost its account");
+                Check(J.S(overview["standing"], "account") == (captured ? "First" : "Second"), "Wrong standing owner");
+                Check(J.A(overview["history"], "entries").Count() == (captured ? 1 : 0), "Reward history crossed accounts");
+                var gun = J.A(mastery, "items").Single(r => J.S(r, "uid") == "/Gun");
+                Check(J.B(mastery["inventoryKnown"]) == captured && J.B(gun["ownershipKnown"]) == captured &&
+                    J.N(gun, "owned") == (captured ? 1 : 0), "Ownership ignored capture coverage");
+                Check(J.B(foundry["foundryKnown"]) == captured && J.A(foundry, "pending").Count() == (captured ? 1 : 0), "Queue coverage mismatch");
+            }
+            CheckPages("first", true);
+            fixture.Switch("second");
+            CheckPages("second", false);
+            fixture.Restart();
+            CheckPages("second", false);
+            fixture.Switch("first");
+            CheckPages("first", true);
+            fixture.Import(fixture.At + 10);
+            var sold = J.A(fixture.Get("mastery/overview"), "items").Single(r => J.S(r, "uid") == "/Gun");
+            Check(J.B(sold["ownershipKnown"]) && J.N(sold, "owned") == 0, "Covered empty equipment section was ignored");
+            fixture.Import(fixture.At + 20, includeWeapons: false);
+            var uncovered = J.A(fixture.Get("mastery/overview"), "items").Single(r => J.S(r, "uid") == "/Gun");
+            Check(!J.B(uncovered["ownershipKnown"]), "Missing weapon section was interpreted as a sale");
+        });
+
         test("Inventory review and farming status follow pending records without a confirmed baseline", () =>
         {
             using var fixture = new Fixture();
@@ -394,7 +428,7 @@ internal static class PendingInventoryTests
         internal void Built(JsonNode build) => Post("foundry/built", build.DeepClone());
 
         internal void Import(double? time, int reward = 0, int alternate = 0, int material = 0, int guns = 0, bool inFoundry = false,
-            bool complete = true, int jobs = 1, bool unknownCompletion = false)
+            bool complete = true, int jobs = 1, bool unknownCompletion = false, bool includeWeapons = true)
         {
             var body = (JsonObject)JsonSerializer.SerializeToNode(new
             {
@@ -408,6 +442,7 @@ internal static class PendingInventoryTests
             })!;
             if (!time.HasValue) body.Remove("LastInventorySync");
             if (!complete) body.Remove("XPInfo");
+            if (!includeWeapons) body.Remove("LongGuns");
             Post("inventory/import", body);
         }
 

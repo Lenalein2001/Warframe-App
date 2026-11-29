@@ -12,6 +12,8 @@ internal sealed record BuildMark(string AccountKey, string Uid, long Baseline, s
 public sealed partial class GameView
 {
     internal string? Owner { get; init; }
+    internal string? OwnerName { get; init; }
+    internal bool FoundryKnown => Inventory?.FoundryCaptured == true || ConfirmedJobs.Length > 0;
     internal long Baseline { get; init; }
     internal FoundryJob[] ConfirmedJobs { get; init; } = [];
     private Dictionary<FoundryJob, int>? jobSlots;

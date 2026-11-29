@@ -59,6 +59,12 @@ with tempfile.TemporaryDirectory(prefix='wfc-single-file-') as temporary:
             assert inventory['accountKey'] is None and inventory['pendingGroups'] == []
             primes = request('api/primes/overview')
             assert primes['accountKey'] is None and primes['tracked'] == [] and not primes['inventoryKnown']
+            assert request('js/foundry-queue.js')
+            details = request('api/overview/details')
+            assert details['accountKey'] is None and details['history']['entries'] == []
+            mastery = request('api/mastery/overview')
+            assert mastery['accountKey'] is None and not mastery['inventoryKnown']
+            assert not request('api/foundry')['foundryKnown']
             plan = request('api/tasks/relics')
             assert plan['accountKey'] is None and plan['status'] == 'inventory'
             assert request('js/farming-relics.js')

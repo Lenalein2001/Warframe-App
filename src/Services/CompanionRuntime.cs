@@ -149,7 +149,7 @@ public sealed partial class CompanionRuntime : IAsyncDisposable
         }
         var working = snapshots.Working(copy.Key, identity);
         return new(Catalog, GameView.ApplyPending(working, copy.Manual), copy.Profile, copy.Manual, Market) {
-            Owner = copy.Key, Baseline = working.Baseline, ConfirmedJobs = working.Snapshot?.Foundry ?? [],
+            Owner = copy.Key, OwnerName = copy.Name, Baseline = working.Baseline, ConfirmedJobs = working.Snapshot?.Foundry ?? [],
             Pending = working.Pending, CaveRoll = copy.Duviri,
             SpiralStart = World.SpiralBegan, SpiralEnd = World.SpiralEnds
         };
@@ -179,7 +179,7 @@ public sealed partial class CompanionRuntime : IAsyncDisposable
                     return new { key = a.Key, name = a.Name, id = a.Id, source = a.Source, active = a.Key == registry.Active, playing = GameProcess != null && a.Key == playingKey, masteryRank = a.Profile?.MasteryRank ?? saved?.MasteryRank ?? a.Badge, masteryRankMax = a.Profile?.MasteryRank == null && saved?.MasteryRank == null ? a.BadgeMax : null,
                         profile = a.Profile?.Fetched, profileError = a.ProfileError, inventory = saved?.SourceTimestamp, seen = a.Seen, evidence = a.Evidence }; }),
                 masteryRank = profile?.MasteryRank ?? inv?.MasteryRank ?? account?.Badge, masteryRankMax = profile?.MasteryRank == null && inv?.MasteryRank == null ? account?.BadgeMax : null, mastered, total = Catalog.Items.Count, mastery = view.MasteryProgress(), currencies = inv?.Currencies,
-                foundry = view.PendingFoundry(), collection = view.Collection(), pinned = view.Pinned(), tasks = new FarmingPlanner(view).Board(true), session = History.Read(registry.Active, Started)["session"], sources,
+                foundry = view.PendingFoundry(), foundryKnown = view.FoundryKnown, collection = view.Collection(), pinned = view.Pinned(), tasks = new FarmingPlanner(view).Board(true), session = History.Read(registry.Active, Started)["session"], sources,
                 events = events.TakeLast(15), logLines = Array.Empty<string>() });
         }
     }
@@ -192,11 +192,14 @@ public sealed partial class CompanionRuntime : IAsyncDisposable
         return path switch
         {
             "mastery" => view.Mastery(), "primes" => view.Primes(), "inventory" => view.InventoryRows(),
+            "mastery/overview" => J.Node(new { accountKey, items = view.Mastery(), inventoryKnown = view.Inventory != null }),
+            "overview/details" => J.Node(new { accountKey, fissures = World.Fissures(view, GetSettings()["fissure_watch"]),
+                world = WorldSummary(view), history = RewardSelections(accountKey), standing = Standing(view) }),
             "primes/overview" => J.Node(new { accountKey, sets = view.Primes(), inventoryKnown = view.Inventory != null,
                 tracked = view.Manual.Tasks.Select(t => t.Uid), pending = view.Pending.Count }),
             "inventory/copies" => view.CopiesToKeep(accountKey),
             "inventory/changes" => view.InventoryChanges(previous),
-            "foundry" => J.Node(new { accountKey, pending = view.PendingFoundry(), items = J.A(view.Craftable()).Concat(J.A(view.Crafts())) }),
+            "foundry" => J.Node(new { accountKey, foundryKnown = view.FoundryKnown, pending = view.PendingFoundry(), items = J.A(view.Craftable()).Concat(J.A(view.Crafts())) }),
             "relics" => view.Relics(Q("owned") == "1"), "trade" => J.Node(new { rows = view.Trade(), source = view.Inventory == null ? "manual" : "inventory" }),
             "relics/guide" => J.Node(new { accountKey, relics = view.Relics(Q("owned") == "1", sources: true), coverage = view.Coverage, rotation = World.Rotation() }),
             "find" => view.Find(Q("q")), "find-task" => farming.Find(Q("q")), "tasks" => farming.Board(),
@@ -214,7 +217,7 @@ public sealed partial class CompanionRuntime : IAsyncDisposable
     private JsonNode Standing(GameView view)
     {
         var row = new StandingService(view).Summary(view.Profile?.MasteryRank ?? view.Inventory?.MasteryRank, World.NightwaveTag);
-        lock (sync) row["account"] = Active?.Name;
+        row["account"] = view.OwnerName;
         return row;
     }
     private JsonNode WorldSummary(GameView view)

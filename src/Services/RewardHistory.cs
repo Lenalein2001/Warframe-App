@@ -60,7 +60,7 @@ public sealed class RewardHistory(StateStore store)
     {
         lock (sync)
         {
-            var rows = Entries.Where(e => J.S(e, "account") == null || J.S(e, "account") == account).ToArray(); var session = rows.Where(e => J.D(e?["t"]) >= since).ToArray();
+            var rows = Entries.Where(e => J.S(e, "account") == account).ToArray(); var session = rows.Where(e => J.D(e?["t"]) >= since).ToArray();
             var result = J.Node(new { entries = rows.Reverse().Take(40), session = new { since, screens = session.Length, bestValue = session.Sum(e => J.A(e, "drops").Select(d => J.N(d, "price")).DefaultIfEmpty().Max()) } });
             foreach (var row in J.A(result, "entries")) row["id"] = Id(row);
             return result;

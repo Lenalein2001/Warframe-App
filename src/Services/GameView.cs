@@ -95,6 +95,10 @@ public sealed partial class GameView(Catalog catalog, InventorySnapshot? invento
         var st = Status(it); var row = (JsonObject)J.Node(new { uid = it.Uid, name = it.Name, category = it.Category, type = it.Kind, isPrime = it.IsPrime, vaulted = it.Vaulted,
             maxRank = it.MaxRank, masteryReq = it.MasteryReq, image = Services.Catalog.ImageUrl(it.Image), points = st.Rank * (long)(it.XpFactor / 5), maxPoints = it.MaxRank * (long)(it.XpFactor / 5) });
         MergeStatus(row, st);
+        // A recorded rank survives selling the item. Only a covered equipment section can establish absence.
+        var section = EquipmentSection(it.Category);
+        row["ownershipKnown"] = st.Owned > 0 || Inventory?.Complete == true &&
+            (section == null ? it.Category == "Warframes" : Inventory.OptionalQuantitySections?.ContainsKey(section) == true);
         if (st.Status != "mastered")
         {
             var parts = Parts(it); row["parts"] = J.Array(parts.Select(p => new { name = p.Name, need = p.Need, have = p.Have, vaulted = p.Vaulted, image = p.Image }));

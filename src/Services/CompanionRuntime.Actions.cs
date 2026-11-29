@@ -9,6 +9,7 @@ public sealed partial class CompanionRuntime
     private JsonNode RewardSelections(string? owner)
     {
         var history = History.Read(owner, Started);
+        history["accountKey"] = owner;
         if (owner == null) return history;
         var rows = J.A(history, "entries").Where(e => J.S(e, "account") == owner).ToArray();
         var selected = snapshots.Picks(owner, rows.Select(e => J.S(e, "id")!).ToArray());

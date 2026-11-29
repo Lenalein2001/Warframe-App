@@ -270,3 +270,67 @@ test("relic planner drops stale replies during account switches and refreshes af
   assert.match(view.innerHTML, /Updating selected account/);
   farming.onState(state); assert.equal(refreshes, 2);
 });
+
+test("Foundry orders finished jobs first and keeps their original claim slots", async () => {
+  const { orderedJobs } = await import("../web/js/foundry-queue.js");
+  const jobs = [{ done: 20 }, { done: null }, { done: 10 }, { done: 10 }, { done: 25 }];
+  const before = orderedJobs(jobs, 10);
+  assert.deepEqual(before.map(x => [x.index, x.state]), [[2,"ready"], [3,"ready"], [0,"building"], [4,"building"], [1,"untimed"]]);
+  assert.deepEqual(orderedJobs(jobs, 25).map(x => x.state), ["ready","ready","ready","ready","untimed"]);
+  assert.equal(jobs[before[0].index], jobs[2]);
+});
+
+test("Overview, Mastery and Foundry discard delayed replies after an account switch or navigation", async t => {
+  t.mock.method(globalThis, "setInterval", () => 0);
+  for (const name of ["home", "mastery", "foundry"]) {
+    const { default: page } = await import(`../web/js/pages/${name}.js`);
+    globalThis.location = { hash: "#" + name };
+    const app = { state: { account: { key: "one" } }, refresh() {} }, view = {};
+    let reply;
+    globalThis.fetch = () => new Promise(resolve => { reply = key => resolve({ ok: true, json: async () => ({ accountKey: key }) }); });
+    const params = new URLSearchParams();
+    const old = page.render(view, params, app), oldReply = reply;
+    app.state = { account: { key: "two" } };
+    const newer = page.render(view, params, app);
+    reply("one");
+    await newer;
+    assert.match(view.innerHTML, /selected account/);
+    view.innerHTML = "second account";
+    oldReply("one");
+    await old;
+    assert.equal(view.innerHTML, "second account");
+    const leaving = page.render(view, params, app);
+    location.hash = "#other";
+    view.innerHTML = "other page";
+    reply("two");
+    await leaving;
+    assert.equal(view.innerHTML, "other page");
+  }
+});
+
+test("Owned-to-level shortcut clears old search filters, excludes mastered gear and preserves unknown ownership", async t => {
+  t.mock.method(globalThis, "setInterval", () => 0);
+  const { default: mastery } = await import("../web/js/pages/mastery.js");
+  const nodes = new Map();
+  const element = key => { if (!nodes.has(key)) nodes.set(key, {}); return nodes.get(key); };
+  globalThis.document = { querySelector: element };
+  globalThis.location = { hash: "#mastery" };
+  globalThis.history = { replaceState: (_, __, hash) => { location.hash = hash; } };
+  const row = { uid: "/a", name: "Held", owned: 1, status: "leveling", category: "Primary", rank: 5, maxRank: 30, points: 500, maxPoints: 3000 };
+  const response = { accountKey: "gear", inventoryKnown: true, items: [row,
+    { ...row, name: "Uncovered", owned: 0, ownershipKnown: false },
+    { ...row, name: "Sold", owned: 0, ownershipKnown: true },
+    { ...row, name: "Finished", status: "mastered" }] };
+  globalThis.fetch = async () => ({ ok: true, json: async () => response });
+  const app = { state: { account: { key: "gear" } }, refresh() {} }, view = { querySelectorAll: () => [] };
+  await mastery.render(view, new URLSearchParams(), app);
+  assert.match(element("#tb").innerHTML, /ownership unknown/);
+  assert.match(element("#tb").innerHTML, /reacquire/);
+  element("#q").oninput({ target: { value: "Sold" } });
+  location.hash = "#mastery?show=owned";
+  await mastery.render(view, new URLSearchParams("show=owned"), app);
+  assert.equal(element("#cnt").textContent, "1 item");
+  assert.match(element("#tb").innerHTML, /Held/);
+  assert.match(element("#tb").innerHTML, /2,500 mastery XP/);
+  assert.doesNotMatch(element("#tb").innerHTML, /Uncovered|Sold|Finished/);
+});
