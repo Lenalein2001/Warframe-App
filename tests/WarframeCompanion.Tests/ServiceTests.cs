@@ -231,6 +231,15 @@ public static class ServiceTests
             Equal(true, J.S(rows[0], "detail")?.StartsWith("Need 1 ") == true);
             Equal("Equipment counts unavailable", J.S(rows[1], "detail"));
             Equal("20 still needed", J.S(rows[2], "detail"));
+            goals.FarmingHudSelection = ["/Cell", "/Gun"];
+            foreach (var confirmed in new[] { false, true })
+            {
+                var selected = J.A(checkedView.FarmingHudGoals(goals, confirmed), "rows").ToArray();
+                Equal(2, selected.Length);
+                Equal(J.S(rows[2], "name"), J.S(selected[0], "name"));
+                Equal(J.S(rows[1], "name"), J.S(selected[1], "name"));
+                Equal(confirmed ? "20 still needed" : "", selected[0]!["detail"]!.ToString());
+            }
             Equal(true, checkedView.FarmingHudGoals(new(), true) == null);
             var box = OverlayLayout.Boxes(new("farming", hud, -1200, 60, 1200, 800, 1, 20, false)).Single();
             Equal(-386, box.X); Equal(76, box.Y); Equal(185, box.Height);

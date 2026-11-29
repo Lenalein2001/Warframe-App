@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { renderFarming, renderFarmingPreview, renderRewards, renderRewardPreview } from "../web/js/overlay-render.mjs";
+import { renderFarming, renderRewards, renderRewardPreview } from "../web/js/overlay-render.mjs";
 
 const boxes = Array.from({ length: 4 }, (_, i) => [i * 240, 0, 232, 48]);
 const result = { cards: 4, best: "A & B", items: [
@@ -62,5 +62,4 @@ test("farming overlay keeps pinned goals visible and omits stale details while w
   assert.match(html, /Inventory sync pending/);
   assert.doesNotMatch(html, /Stale confirmation/);
   assert.equal(renderFarming({ rows: [], confirmed: true }), "");
-  assert.match(renderFarmingPreview(), /4 more needed/);
 });

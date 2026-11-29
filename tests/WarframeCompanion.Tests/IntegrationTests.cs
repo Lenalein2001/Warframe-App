@@ -955,7 +955,9 @@ public static class IntegrationTests
                 Refuses(() => Choose(initial, "selected", "/A", "/A"));
                 Refuses(() => Choose(initial, "selected", "/Other"));
                 Refuses(() => Choose(initial, "invalid"));
-                var chosen = Choose(initial, "selected", "/E", "/A");
+                var originalOrder = Choose(initial, "selected", "/A", "/E");
+                var chosen = Choose(originalOrder, "selected", "/E", "/A");
+                Refuses(() => Choose(originalOrder, "selected", "/A", "/E"));
                 Refuses(() => Choose(initial, "all"));
                 var manual = store.Read<RegistryState>("registry")!.Accounts[0].Manual;
                 Check(manual.Pinned.Count == 4 && manual.Tasks.Count == 2 && manual.Tasks[0].Target == 3, "Choosing goals changed the farming board");
@@ -972,14 +974,14 @@ public static class IntegrationTests
                 Refuses(() => Choose(preEdit, "selected", "/A"));
                 Send("manual/pin", new { accountKey = "a", uid = "lookup:/A", pinned = false });
                 Check(J.A(Read(), "keys").Count() == 2, "Unpinning also removed an active board goal");
-                var preRestart = Choose(Read(), "selected", "/B");
+                var preRestart = Choose(Read(), "selected", "/E", "/B");
                 app.DisposeAsync().AsTask().GetAwaiter().GetResult();
                 app = new CompanionRuntime(directory, offline: true);
                 Refuses(() => Choose(preRestart, "all"));
-                Check(J.A(Read(), "keys").Single()!.ToString() == "/B", "Restart lost the selection");
+                Check(J.A(Read(), "keys").Select(x => x!.ToString()).SequenceEqual(["/E", "/B"]), "Restart lost the saved order");
                 Send("manual/pin", new { accountKey = "a", uid = "/B", pinned = false });
                 Send("manual/pin", new { accountKey = "a", uid = "/B", pinned = true });
-                Check(J.S(Read(), "mode") == "selected" && !J.A(Read(), "keys").Any(), "A removed goal silently rejoined the overlay");
+                Check(J.S(Read(), "mode") == "selected" && J.A(Read(), "keys").Single()!.ToString() == "/E", "A removed goal silently rejoined the overlay");
                 Choose(Read(), "all");
                 Send("account/switch", new { key = "b" });
                 Check(J.S(Read(), "mode") == "selected" && !J.A(Read(), "keys").Any(), "Other account lost its empty selection");

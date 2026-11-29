@@ -51,6 +51,7 @@ window.fetch = async (path, options = {}) => {
     }
     if (route !== "account/switch") throw Error("Unexpected write " + route);
     owner = JSON.parse(options.body).key;
+    for (const model of hudChoices.values()) model.revision++;
     return Response.json({ ok: true });
   }
   if (offline) throw Error("Fixture disconnected");
@@ -206,6 +207,7 @@ async function run() {
   }
   await settingsSection("overlays");
   const farm = $('[data-k="farming_overlay_enabled"]');
+  await until(() => $("#farmingPreview .farming-hud"), "Account preview did not load");
   check(!farm.checked && $("#farmingPreview .farming-hud"), "Missing farming HUD preview or incorrect default");
   farm.click(); await until(() => !farm.disabled && fixtures.settings.farming_overlay_enabled, "Farming HUD did not save");
   const anchor = $('[data-k="farming_overlay_anchor"]'), display = $('[data-k="farming_overlay_display"]');
@@ -220,6 +222,9 @@ async function run() {
   await until(() => !display.disabled && fixtures.settings.farming_overlay_display === "companion", "Display choice failed");
   const custom = () => $('[name="farming-goal-mode"][value="selected"]');
   const goalInputs = () => [...document.querySelectorAll('#farmingGoals [name="farming-goal"]')];
+  const previewNames = () => [...document.querySelectorAll("#farmingPreview .farming-hud__name")].map(n => n.textContent);
+  const moveButton = (key, direction) => goalInputs().find(input => input.value === key).closest("li").querySelector('[data-move="' + direction + '"]');
+  const sameOrder = (a, b) => JSON.stringify(a) === JSON.stringify(b);
   const apply = () => $("[data-save-farming-goals]").click();
   const firstOwner = owner, otherOwner = owner === "Alpha" ? "Beta" : "Alpha";
   async function switchGoals(name) {
@@ -227,27 +232,61 @@ async function run() {
     await until(() => ready("settings") && $("#farmingGoals h3")?.textContent.includes(name), "Picker did not follow account");
   }
   await until(custom, "Goal picker did not load");
+  const candidates = hudChoices.get(firstOwner).goals;
+  const originalNames = candidates.slice(0, 4).map(g => g.name);
+  check(sameOrder(previewNames(), originalNames) && $("#farmingPreview").textContent.includes("+1 more goal"), "Automatic preview differs from board order");
+  check(!$("#farmingPreview .farming-hud__detail") && $("#farmingPreview .farming-hud__status"), "Preview invented inventory details");
+  const previewBounds = $("#farmingPreview .farming-hud").getBoundingClientRect();
+  check($("#farmingPreview .farming-hud__status").getBoundingClientRect().right <= previewBounds.right &&
+    $(".farming-hud__more").getBoundingClientRect().bottom <= previewBounds.bottom, "Preview cropped its sync or overflow label");
   custom().click();
+  check(previewNames().length === 0 && $("#farmingPreview").textContent.includes("No goals selected"), "Empty draft retained automatic goals");
   goalInputs().slice(0, 4).forEach(input => input.click());
   check(goalInputs()[4].disabled && $("[data-farming-count]").textContent.includes("4 of 4"), "Goal cap failed");
   apply();
   await until(() => $("[data-farming-message]").textContent.includes("saved"), "Goal selection failed");
-  goalInputs()[0].click();
+  const firstKey = candidates[0].key;
+  const down = moveButton(firstKey, "down");
+  down.focus(); down.click();
+  const reordered = [originalNames[1], originalNames[0], ...originalNames.slice(2)];
+  check(document.activeElement === down && sameOrder(previewNames(), reordered), "Moving a goal lost focus or failed to update preview order");
+  check(sameOrder(hudChoices.get(firstOwner).keys, candidates.slice(0, 4).map(g => g.key)), "Draft move saved before Apply");
+  const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)").matches;
+  if (innerWidth < 1000) check(reducedMotion, "Reduced-motion fixture is inactive");
+  if (reducedMotion) check($("#farmingPreview").getAnimations({ subtree: true }).length === 0, "Reorder animated with reduced motion");
+  else check($("#farmingPreview").getAnimations({ subtree: true }).length === 2, "Reorder did not animate the two moved preview rows");
+  moveButton(firstKey, "up").click();
+  moveButton(firstKey, "up").click();
+  check(sameOrder(previewNames(), originalNames) && $("[data-save-farming-goals]").getAttribute("aria-disabled") === "true", "Undoing a move left a dirty or invalid order");
+  down.click(); apply();
+  await until(() => $("[data-farming-message]").textContent === "Goals saved.", "Order-only save failed");
+  const savedOrder = [candidates[1].key, firstKey, ...candidates.slice(2, 4).map(g => g.key)];
+  check(sameOrder(hudChoices.get(firstOwner).keys, savedOrder), "Save dropped the order-only edit");
+  moveButton(firstKey, "up").click();
   holdNext("POST farming/hud"); apply(); await requested;
   const lateSave = release;
   await switchGoals(otherOwner); lateSave(); await pause(15);
   check(!custom().checked && !$("#farmingGoals").textContent.includes(firstOwner), "Late save repainted previous account");
+  check(previewNames().every(name => name.startsWith(otherOwner)) && previewNames().length === 4, "Late save leaked the previous preview");
   custom().click(); apply(); await until(() => $("[data-farming-message]").textContent.includes("hidden"), "Empty selection did not save");
   await switchGoals(firstOwner);
-  check(custom().checked && goalInputs().filter(input => input.checked).length === 4, "Switch lost saved selection");
+  check(custom().checked && sameOrder(previewNames(), reordered) && sameOrder(goalInputs().filter(input => input.checked).map(i => i.value), savedOrder), "Switch lost saved order");
+  moveButton(firstKey, "up").click();
+  holdNext("POST farming/hud"); apply(); await requested;
+  const returningSave = release;
+  await switchGoals(otherOwner); await switchGoals(firstOwner);
+  returningSave(); await pause(15);
+  check(sameOrder(previewNames(), reordered) && sameOrder(hudChoices.get(firstOwner).keys, savedOrder) &&
+    !$("[data-farming-message]").textContent, "Late save after a round trip overwrote the restored editor");
   hudChoices.get(firstOwner).revision++;
-  goalInputs()[0].click(); apply();
+  moveButton(firstKey, "up").click(); apply();
   await until(() => $("[data-farming-message]").textContent.includes("changed"), "Stale list did not reload");
-  check(goalInputs()[0].checked, "Stale save silently applied");
+  check(sameOrder(previewNames(), reordered), "Stale save kept an obsolete preview");
   holdNext("farming/hud"); window.dispatchEvent(new Event("wfp:changed")); await requested;
   const lateGoals = release;
   await switchGoals(otherOwner); lateGoals(); await pause(15);
   check(custom().checked && !goalInputs().some(input => input.checked) && !$("#farmingGoals").textContent.includes(firstOwner), "Delayed goal list exposed another account");
+  check(previewNames().length === 0 && $("#farmingPreview").textContent.includes("No goals selected"), "Delayed goal list overwrote the second account's empty preview");
   const style = $('[data-k="reward_overlay_style"]');
   check($("#rewardPreview .slot") && !$("#rewardPreview .compact"), "Missing detailed reward preview");
   await until(() => getComputedStyle($("#rewardPreview .slot")).position === "absolute", "Missing preview stylesheet");
@@ -284,7 +323,9 @@ async function run() {
   await until(custom, "Final preview failed to load");
   goalInputs()[0].click(); goalInputs()[1].click(); apply();
   await until(() => $("[data-farming-message]").textContent === "Goals saved.", "Final selected goals failed to save");
-  $("#farmingGoals").closest("[data-settings-group]").scrollIntoView({ block: "start" });
+  moveButton(goalInputs()[1].value, "up").click();
+  await pause(160);
+  (innerWidth < 1000 ? $(".farming-editor") : $("#farmingGoals").closest("[data-settings-group]")).scrollIntoView({ block: "start" });
   check(issues.length === 0, issues.join("; "));
 }
 try {

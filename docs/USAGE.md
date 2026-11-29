@@ -12,7 +12,7 @@ In **Settings > Overlays and hotkeys**, **Reward display** switches between deta
 
 Turn on **Show pinned goals after a mission** under **Settings > Overlays and hotkeys**. Choose a position on the primary display or the display containing most of the companion window. A minimized or offscreen window uses the primary display. The default is the top right of the primary display. Placement applies to every account.
 
-**Automatic** shows up to four goals, starting with Overview pins and then farming board goals. To choose a different set for the current account, select **Choose up to four**, check your goals and select **Apply goals**. An empty selection hides the panel for that account. Your pins and farming board stay intact.
+**Automatic** shows up to four goals, starting with Overview pins and then farming board goals. Select **Choose up to four** to pick goals for the current account. Move them up or down to change their order in the preview, then select **Apply goals** to save. The preview shows the panel as it appears before an inventory sync. An empty selection hides it for that account.
 
 The panel opens for 20 seconds after a mission on the selected, identified account. It shows goal names while waiting for a fresh, verified inventory sync. If the sync arrives after the panel closes but within 90 seconds of the mission, the remaining quantities appear once for 10 seconds. This overlay works with OCR disabled.
 

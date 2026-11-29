@@ -116,6 +116,8 @@ def main():
                            "--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1",
                            "--user-data-dir=" + str(work / "edge"), f"--window-size={width},{height}",
                            "--virtual-time-budget=15000", "--dump-dom"]
+                    if width == 840:
+                        cmd.append("--force-prefers-reduced-motion")
                     if args.screenshots:
                         args.screenshots.mkdir(exist_ok=True, parents=True)
                         cmd.append("--screenshot=" + str(args.screenshots.resolve() / f"navigation-{width}.png"))

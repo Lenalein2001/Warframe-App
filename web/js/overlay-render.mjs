@@ -66,14 +66,6 @@ export function renderFarming(result) {
   </section>`;
 }
 
-export function renderFarmingPreview() {
-  return renderFarming({ confirmed: true, more: 0, rows: [
-    { name: "Ash Prime", detail: "1 Systems Blueprint remaining" },
-    { name: "Orokin Cell", detail: "4 more needed" },
-    { name: "Fragor Prime", detail: "Ready to craft" }
-  ] });
-}
-
 export function renderRiven(r) {
   const gradeClass = (grade) => (grade[0] === "A" ? "a" : grade[0] === "B" ? "b" : "c");
   const units = { "Range": "m", "Punch Through": "m", "Combo Duration": "s", "Initial Combo": "" };

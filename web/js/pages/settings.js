@@ -185,16 +185,16 @@ export default {
         ${toggle("farming_overlay_enabled", "Show pinned goals after a mission", "Shows up to four goals. Remaining amounts update when your inventory syncs.")}
         ${overlay ? '<link rel="stylesheet" href="/css/farming-overlay.css">' : ""}
         <div class="farming-placement">
-          <div>
-            ${select("farming_overlay_display", "Display", "", [["primary", "Primary display"], ["companion", "Display with the companion window"]])}
-            ${select("farming_overlay_anchor", "Position", "", farmingAnchors)}
-          </div>
-          <figure class="farming-placement-preview">
-            <div id="farmingPreview" data-anchor="${esc(s.farming_overlay_anchor || "top-right")}">${overlay?.renderFarmingPreview() ?? ""}</div>
-            <figcaption class="muted">Sample placement</figcaption>
-          </figure>
+          ${select("farming_overlay_display", "Display", "", [["primary", "Primary display"], ["companion", "Display with the companion window"]])}
+          ${select("farming_overlay_anchor", "Position", "", farmingAnchors)}
         </div>
-        <div id="farmingGoals"></div>`)}
+        <div class="farming-editor">
+          <figure class="farming-placement-preview">
+            <div id="farmingPreview" data-anchor="${esc(s.farming_overlay_anchor || "top-right")}"></div>
+            <figcaption class="muted">Overlay preview before inventory sync</figcaption>
+          </figure>
+          <div id="farmingGoals"></div>
+        </div>`)}
 
       ${section("overlays", "Reward screen and riven overlays", `
         <div id="ocrSetup">${ocrSetup(tools)}</div>
@@ -291,7 +291,7 @@ export default {
     view.append(legal);
     wireSources($("#sources"), S);
     wireAccounts($("#accounts"), S.account?.key ?? null);
-    if (farmingSettings) void farmingSettings.wireFarmingGoals(view.querySelector("#farmingGoals"), S.account, isCurrent);
+    if (farmingSettings) void farmingSettings.wireFarmingGoals(view.querySelector("#farmingGoals"), view.querySelector("#farmingPreview"), S.account, isCurrent);
   },
 
   onState(S) {
