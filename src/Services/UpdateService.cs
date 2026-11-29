@@ -44,7 +44,8 @@ public sealed class UpdateService(CachedJson cache)
         {
             try
             {
-                var releases = await cache.Get("https://api.github.com/repos/Lenalein2001/Warframe-App/releases?per_page=20", TimeSpan.FromHours(1), cancellation: cancellation);
+                // Revalidate the list on launch so a newly published update is visible immediately.
+                var releases = await cache.Get("https://api.github.com/repos/Lenalein2001/Warframe-App/releases?per_page=20", TimeSpan.FromHours(1), force: true, cancellation: cancellation);
                 if (await Prepare(releases.Data, directory, ReleaseInstaller.Download, cancellation))
                 {
                     await recheck.WaitAsync(cancellation);
