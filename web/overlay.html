@@ -1,8 +1,6 @@
 <!doctype html>
-<!-- The in-game overlays on Windows: one transparent window per overlay loads this page, and the
-     app calls render() with a scan result, the size to draw at (CSS pixels per unit of the
-     reward screen, as the game draws its cards) and where each price panel goes. On Linux the
-     overlays are GTK widgets instead (src/desktop/overlay.rs); the look is the same. -->
+<!-- Both desktop hosts use this renderer. The host supplies the scan result, the display scale
+     and the bounds of each panel in its transparent overlay window. -->
 <html>
 <head>
 <meta charset="utf-8">
@@ -34,6 +32,15 @@
   .needed { color: #6fd1c6; font-weight: 700; }
   .vaulted { color: #e39a6b; }
   .err { color: #e2895f; font-size: calc(13 * var(--u)); }
+  /* Compact panels preserve the card x positions while reducing overlay height. */
+  .slot.compact { padding: calc(3 * var(--u)) calc(7 * var(--u)); gap: calc(1 * var(--u)); }
+  .compact-meta { display: flex; align-items: center; gap: calc(7 * var(--u)); min-width: 0; height: calc(19 * var(--u)); }
+  .compact-price { display: flex; align-items: center; gap: calc(3 * var(--u)); }
+  .compact-price img { height: calc(15 * var(--u)); }
+  .compact-price .plat { font-size: calc(20 * var(--u)); }
+  .compact .ducats { margin-left: 0; font-size: calc(13 * var(--u)); }
+  .compact .ducats img { height: calc(13 * var(--u)); }
+  .compact .info { flex: 1; min-width: 0; text-align: right; }
 
   /* The riven grades beside the card. */
   .riven { height: 100%; box-sizing: border-box; display: flex; flex-direction: column; gap: calc(6 * var(--u));
@@ -63,71 +70,14 @@
 </head>
 <body>
 <div id="root"></div>
-<script>
-  const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
+<script type="module">
+  import { renderRewards, renderRiven } from "/js/overlay-render.mjs";
   const root = document.getElementById("root");
 
-  // `boxes`: x, y, width, height of each panel in this window, one per card (one for a message).
-  const at = (b) => `left:${b[0]}px;top:${b[1]}px;width:${b[2]}px;height:${b[3]}px`;
-
-  function rewards(r, boxes) {
-    if (!r.items.length) {
-      return `<div class="slot" style="${at(boxes[0])}"><div class="name">Reward scan</div>
-        <div class="err">${esc(r.error || "No reward names recognized.")}</div></div>`;
-    }
-    // Items read without cards come in order; a card read without a name gets no panel.
-    const slots = [];
-    for (let k = 0; k < boxes.length; k++) {
-      const it = r.items.find((x, i) => (x.slot ?? i) === k);
-      if (!it) continue;
-      const best = r.best === it.name;
-      const bits = [`owned ${it.have}`];
-      if (it.needed > it.have) bits.push(`<span class="needed">needed</span>`);
-      if (it.vaulted === true) bits.push(`<span class="vaulted">vaulted</span>`);
-      const ducats = it.ducats > 0 ? `<span class="ducats"><img src="/icons/ducats.png" alt="">${it.ducats}</span>` : "";
-      slots.push(`<div class="slot${best ? " best" : ""}" style="${at(boxes[k])}">
-        <div class="top"><span class="name">${esc(it.name)}</span>${best ? `<span class="tag">BEST</span>` : ""}</div>
-        <div class="money"><img class="p" src="/icons/platinum.png" alt="">
-          <span class="plat${it.price == null ? " none" : ""}">${it.price ?? "–"}</span>${ducats}</div>
-        <div class="info">${bits.join(" · ")}</div></div>`);
-    }
-    return slots.join("");
-  }
-
-  const gradeClass = (g) => (g[0] === "A" ? "a" : g[0] === "B" ? "b" : "c");
-  const UNITS = { "Range": "m", "Punch Through": "m", "Combo Duration": "s", "Initial Combo": "" };
-
-  function riven(r) {
-    const p = r.positives, n = r.negatives;
-    let sub = r.error ? "Riven" : `${p} positives${n > 0 ? " + 1 negative" : ""}`;
-    if (!r.error && r.unread) sub += ` · ${r.unread} not readable`;
-    const head = `<div class="rhead">${r.image ? `<img src="/api/art?s=80&u=${encodeURIComponent(r.image)}" alt="" onerror="this.remove()">` : ""}
-      <div class="names"><div class="weapon">${esc(r.weapon ?? "Riven")}</div><div class="sub">${esc(sub)}</div></div>
-      ${r.overall ? `<span class="overall ${gradeClass(r.overall)}" title="The average roll">${esc(r.overall)}</span>` : ""}</div>`;
-    if (r.error) return `<div class="riven">${head}<div class="err">${esc(r.error)}</div></div>`;
-    const rows = r.stats.map((g) => {
-      const c = gradeClass(g.grade), at = Math.max(0, Math.min(100, (g.deviation + 10) * 5));
-      return `<div class="rule"><div class="line"><span class="grade ${c}">${g.outOfRange || g.signConflict ? "Check" : esc(g.grade)}</span>
-        <span class="stat">${g.value < 0 ? "-" : "+"}<b>${Math.abs(g.value)}${esc(g.unit ?? UNITS[g.stat] ?? "%")}</b> ${esc(g.stat)}</span>
-        <span class="dev">${g.deviation > 0 ? "+" : ""}${g.deviation.toFixed(1)}%</span></div>
-        <div class="roll ${c}"><i style="width:${at}%"></i><b></b></div></div>`;
-    }).join("");
-    const warn = (r.stats.some((g) => g.outOfRange) ? `<div class="err">Some values are outside the ±10% a roll can land in: a stat was misread.</div>` : "")
-      + (r.stats.some((g) => g.signConflict) ? `<div class="err">A stat shows a sign it cannot roll with: the sign was misread.</div>` : "");
-    const m = r.market;
-    const listed = m && m.count > 0
-      ? `<span class="v">${m.lowest}</span><span class="sub">lowest${m.median != null ? ` · ${m.median} median` : ""}${m.lowestOnline != null ? ` · ${m.lowestOnline} in game` : ""} · ${m.count} listed</span>`
-      : `<span class="sub">${m ? "No listings with these positives" : r.marketError ? "warframe.market did not answer" : "Looking up listings…"}</span>`;
-    const med = (k) => r.traded?.[k]?.median;
-    const sold = [med("unrolled") != null ? `${Math.round(med("unrolled"))} unrolled` : "", med("rerolled") != null ? `${Math.round(med("rerolled"))} rerolled` : ""].filter(Boolean).join(" · ");
-    return `<div class="riven">${head}${rows}${warn}<div class="rule"><div class="price"><img src="/icons/platinum.png" alt="">${listed}</div>
-      <div class="sub">warframe.market, same weapon and positives</div>${sold ? `<div class="sub">Sold lately: ${sold}</div>` : ""}</div></div>`;
-  }
-
   // The native window owns the hide timer, including during delayed price updates.
-  window.render = (kind, result, unit, boxes) => {
+  window.render = (kind, result, unit, boxes, style = "detailed") => {
     document.documentElement.style.setProperty("--u", `${unit || 1}px`);
-    root.innerHTML = kind === "riven" ? riven(result) : rewards(result, boxes || []);
+    root.innerHTML = kind === "riven" ? renderRiven(result) : renderRewards(result, boxes || [], style);
   };
   window.ipc.postMessage("ready");
 </script>

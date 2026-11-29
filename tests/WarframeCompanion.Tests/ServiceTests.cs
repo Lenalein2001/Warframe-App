@@ -202,6 +202,22 @@ public static class ServiceTests
             Equal("/Cell", J.S(J.A(Changes(missing, before), "items").Single(), "uid"));
             Equal(-1L, J.N(J.A(Changes(before, empty), "items").Single(r => J.S(r, "uid") == "/pistol"), "delta"));
         }));
+        test("Reward overlays count a part shortage once and keep incomplete syncs unknown", () => WithView((view, manual) =>
+        {
+            var frame = view.Catalog.Items["/Frame"];
+            var component = frame.Components.Single();
+            frame.Components = [component with { Count = 3 }];
+            var part = view.Catalog.Parts[component.Uid];
+            var confirmed = new GameView(view.Catalog, view.Inventory! with { Complete = true }, null, manual, view.Market);
+            Equal<(long?, long?)>((2, 1), confirmed.RewardBalance(component.Uid, part));
+            var partial = new GameView(view.Catalog, view.Inventory! with { Complete = false }, null, manual, view.Market);
+            Equal<(long?, long?)>((2, null), partial.RewardBalance(component.Uid, part));
+            var missing = new GameView(view.Catalog, null, null, manual, view.Market);
+            Equal<(long?, long?)>((null, null), missing.RewardBalance(component.Uid, part));
+            var pending = new GameView(view.Catalog, confirmed.Inventory, null, manual, view.Market)
+                { Pending = [new("pick", 105, component.Uid, [])] };
+            Equal<(long?, long?)>((null, null), pending.RewardBalance(component.Uid, part));
+        }));
         test("Overlay layout keeps four ordered panels aligned at game scale and monitor origin", () =>
         {
             var request = new OverlayRequest("rewards", Json("""{"cards":4}"""), -1920, 80, 1920, 1080, 1, 15, false);
@@ -209,8 +225,12 @@ public static class ServiceTests
             Equal(4, boxes.Length); Equal(-1440, boxes[0].X); Equal(568, boxes[0].Y);
             Equal(234, boxes[0].Width); Equal(86, boxes[0].Height);
             for (var i = 1; i < boxes.Length; i++) Equal(242, boxes[i].X - boxes[i - 1].X);
+            var compact = OverlayLayout.Boxes(request with { RewardStyle = "compact" });
+            Equal(48, compact[0].Height); Equal(boxes[0].X, compact[0].X); Equal(boxes[0].Width, compact[0].Width);
+            Equal(boxes[0].Y, compact[0].Y);
             var above = OverlayLayout.Boxes(request with { Above = true });
-            Equal(208, above[0].Y);
+            var compactAbove = OverlayLayout.Boxes(request with { Above = true, RewardStyle = "compact" });
+            Equal(208, above[0].Y); Equal(246, compactAbove[0].Y);
             Equal(true, above.Zip(above.Skip(1)).All(pair => pair.First.Right <= pair.Second.Left));
         });
         test("Riven constants, count inference, negative grades and sign conflicts", () =>

@@ -4,7 +4,8 @@ using WarframeCompanion.Core;
 
 namespace WarframeCompanion.Services;
 
-public sealed record OverlayRequest(string Kind, JsonNode Result, int X, int Y, int Width, int Height, double Unit, int Seconds, bool Above, string Backend = "auto", double CoordinateScale = 1);
+public sealed record OverlayRequest(string Kind, JsonNode Result, int X, int Y, int Width, int Height, double Unit, int Seconds, bool Above,
+    string Backend = "auto", double CoordinateScale = 1, string RewardStyle = "detailed");
 public sealed partial class CompanionRuntime
 {
     private readonly SemaphoreSlim ocrGate = new(1);
@@ -104,8 +105,8 @@ public sealed partial class CompanionRuntime
                 foreach (var variant in new[] { 2, 3, 4, 0 }) { var read = await ScreenCapture.Text(screen.Bitmap, rectangle, 6, variant, cancellation, ocrExecutable); text.Add(read); var match = OcrReader.Match(read, names.Keys); if (match.Score > best.Score) best = match; if (best.Score >= .98) break; }
                 if (best.Name == null || best.Score < .9 && items.Any(i => J.S(i, "name") == best.Name)) continue;
                 var reward = names[best.Name]; var uid = Catalog.Aliases.GetValueOrDefault(reward.Uid) ?? reward.Uid; var part = Catalog.Parts.GetValueOrDefault(uid); var slug = Market.Slug(uid, reward.Slug, reward.Name);
-                var needed = part?.Items.Select(id => Catalog.Items.GetValueOrDefault(id)).OfType<GameItem>().Where(i => view.Status(i).Status != "mastered" && view.Owned(i.Uid) is null or 0).SelectMany(i => view.Parts(i)).Where(p => p.Uid == uid).Select(p => Math.Max(0, p.Need - p.Have)).DefaultIfEmpty().Max() ?? 0;
-                items.Add(J.Node(new { name = reward.Name, uid, inventoryUid = reward.Uid, score = best.Score, slug, have = view.Count(uid), needed, vaulted = part?.Vaulted, ducats = Market.Item(slug)?.Ducats, price = Market.Price(slug)?.Sell, slot = layout == null ? (int?)null : slot }));
+                var (have, needed) = view.RewardBalance(uid, part);
+                items.Add(J.Node(new { name = reward.Name, uid, inventoryUid = reward.Uid, score = best.Score, slug, have, needed, vaulted = part?.Vaulted, ducats = Market.Item(slug)?.Ducats, price = Market.Price(slug)?.Sell, slot = layout == null ? (int?)null : slot }));
             }
             string? Best() => items.Where(i => J.N(i, "price") > 0).OrderByDescending(i => J.N(i, "price")).Select(i => J.S(i, "name")).FirstOrDefault();
             var result = J.Node(new { t = started, screenId, items, best = Best(), ocr = string.Join('\n', text), error = items.Count == 0 ? "No reward names could be read." : layout == null ? "Unconfirmed screen: these names are not recorded in history." : null, cards = layout?.Cards, scale = layout?.Scale });
@@ -120,7 +121,7 @@ public sealed partial class CompanionRuntime
             if (record && generation == Interlocked.Read(ref rewardGeneration))
             {
                 if (J.B(config["notify"])) Notify("reward:" + J.D(result["t"]), "Relic rewards", string.Join(" · ", items.Select(i => J.S(i, "name") + (J.Get(i, "price") != null ? " " + J.N(i, "price") + "p" : ""))));
-                if (J.B(config["overlay_enabled"])) OverlayRequested?.Invoke(new("rewards", result.DeepClone(), screen.X, screen.Y, screen.Bitmap.Width, screen.Bitmap.Height, unit, (int)J.N(config, "overlay_seconds", 15), J.S(config, "overlay_position") == "above", J.S(config, "overlay_backend") ?? "auto", screen.CoordinateScale));
+                if (J.B(config["overlay_enabled"])) OverlayRequested?.Invoke(new("rewards", result.DeepClone(), screen.X, screen.Y, screen.Bitmap.Width, screen.Bitmap.Height, unit, (int)J.N(config, "overlay_seconds", 15), J.S(config, "overlay_position") == "above", J.S(config, "overlay_backend") ?? "auto", screen.CoordinateScale, J.S(config, "reward_overlay_style") ?? "detailed"));
                 for (var attempt = 0; attempt < 8 && !Offline && generation == Interlocked.Read(ref rewardGeneration); attempt++)
                 {
                     if (items.All(i => J.Get(i, "price") != null || J.S(i, "slug") == null)) break;
@@ -190,8 +191,9 @@ public sealed partial class CompanionRuntime
     private async Task TestOverlay(CancellationToken cancellation)
     {
         if (!Desktop || OverlayRequested == null) throw new InventoryException("Open the desktop app to show an overlay.");
-        using var screen = await ScreenCapture.Capture(J.S(GetSettings(), "screenshot_tool") ?? "auto", cancellation);
+        var config = GetSettings();
+        using var screen = await ScreenCapture.Capture(J.S(config, "screenshot_tool") ?? "auto", cancellation);
         var result = J.Node(new { cards = 4, best = "Ash Prime Systems Blueprint", items = new[] { new { slot = 0, name = "Ash Prime Systems Blueprint", price = 25, ducats = 65, have = 0, needed = 1 }, new { slot = 1, name = "Braton Prime Barrel", price = 4, ducats = 15, have = 2, needed = 0 }, new { slot = 2, name = "Forma Blueprint", price = 0, ducats = 0, have = 3, needed = 0 }, new { slot = 3, name = "Fragor Prime Head", price = 6, ducats = 45, have = 0, needed = 1 } } });
-        OverlayRequested.Invoke(new("rewards", result, screen.X, screen.Y, screen.Bitmap.Width, screen.Bitmap.Height, Math.Min(screen.Bitmap.Width / 1920.0, screen.Bitmap.Height / 1080.0) * (Log.Scale ?? 1), 15, J.S(GetSettings(), "overlay_position") == "above", J.S(GetSettings(), "overlay_backend") ?? "auto", screen.CoordinateScale));
+        OverlayRequested.Invoke(new("rewards", result, screen.X, screen.Y, screen.Bitmap.Width, screen.Bitmap.Height, Math.Min(screen.Bitmap.Width / 1920.0, screen.Bitmap.Height / 1080.0) * (Log.Scale ?? 1), 15, J.S(config, "overlay_position") == "above", J.S(config, "overlay_backend") ?? "auto", screen.CoordinateScale, J.S(config, "reward_overlay_style") ?? "detailed"));
     }
 }

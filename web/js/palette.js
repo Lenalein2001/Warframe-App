@@ -16,7 +16,9 @@ const scopes = [["", "All"], ["page", "Pages"], ["item", "Equipment"], ["part", 
 /** The pages the palette can jump to; set once by main.js. */
 export function setPages(list) {
   pages = [...list, { id: "market?view=prices", title: "Price check", icon: "market" },
-    { id: "rivens?view=scan", title: "Last riven scan", icon: "rivens" }];
+    { id: "rivens?view=scan", title: "Last riven scan", icon: "rivens" },
+    { id: "settings?section=appearance", title: "Appearance: themes and layout", icon: "settings" },
+    { id: "settings?section=overlays", title: "Reward overlays and hotkeys", icon: "settings" }];
 }
 
 export const isOpen = () => !$("#palette").hidden;

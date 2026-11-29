@@ -4,6 +4,7 @@ const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
 const fixtures = await fetch("/fixture.json").then(r => r.json());
 let owner = "Alpha", catalogReady = true, catalogError = null, offline = false, checks = 0, hold, requested, release;
 const issues = [];
+let rejectAppearance = false;
 window.addEventListener("error", e => { if (e.message) issues.push(e.message); });
 window.addEventListener("unhandledrejection", e => issues.push(String(e.reason)));
 
@@ -26,6 +27,13 @@ window.fetch = async (path, options = {}) => {
   const route = path.replace(/^\/api\//, "").split("?")[0];
   const key = owner;
   if (options.method === "POST") {
+    if (route === "settings") {
+      const patch = JSON.parse(options.body);
+      if (!Object.keys(patch).every(k => ["ui_theme", "ui_layout", "reward_overlay_style"].includes(k))) throw Error("Unexpected setting");
+      if (rejectAppearance) { rejectAppearance = false; return Response.json({ error: "Fixture refused change" }, { status: 400 }); }
+      Object.assign(fixtures.settings, patch);
+      return Response.json({ ok: true });
+    }
     if (route !== "account/switch") throw Error("Unexpected write " + route);
     owner = JSON.parse(options.body).key;
     return Response.json({ ok: true });
@@ -39,6 +47,7 @@ window.fetch = async (path, options = {}) => {
   let data = structuredClone(fixtures[route]);
   if (route === "state") {
     data.ready = catalogReady; data.dataError = catalogError;
+    data.appearance = { theme: fixtures.settings.ui_theme, layout: fixtures.settings.ui_layout };
     data.account = { ...data.account, key, name: key };
     data.accounts = ["Alpha", "Beta"].map(k => ({ key: k, name: k, active: key === k, masteryRank: 10 }));
   } else if (route === "item") {
@@ -145,7 +154,71 @@ async function run() {
   catalogReady = true; catalogError = null;
   document.dispatchEvent(new Event("visibilitychange"));
   await until(() => ready("primes"), "Completed catalog failed to populate the active page");
-  await visit("market");
+  async function settingsSection(section) {
+    location.hash = "#settings?section=" + section;
+    await until(() => ready("settings") && $("#view [data-settings-group=" + section + "]:not([hidden])"), section);
+  }
+  const root = document.documentElement;
+  function luminance(token) {
+    const value = getComputedStyle(root).getPropertyValue(token).trim().slice(1);
+    const rgb = [0, 2, 4].map(offset => parseInt(value.slice(offset, offset + 2), 16) / 255)
+      .map(c => c <= .04045 ? c / 12.92 : ((c + .055) / 1.055) ** 2.4);
+    return rgb[0] * .2126 + rgb[1] * .7152 + rgb[2] * .0722;
+  }
+  async function choose(axis, value) {
+    const radio = $('#view input[name="ui_' + axis + '"][value="' + value + '"]');
+    radio.closest("label").click();
+    await until(() => radio.checked && !radio.matches(":disabled") && root.dataset[axis] === value, axis + " choice failed");
+  }
+  await settingsSection("appearance");
+  rejectAppearance = true;
+  $('#view input[value="lotus"]').click();
+  await until(() => !rejectAppearance && $('#view input[value="orbiter"]').checked, "Refused theme did not roll back");
+  check(root.dataset.theme === "orbiter", "Applied a refused theme");
+  for (const theme of ["orbiter", "lotus", "orokin"]) {
+    for (const layout of ["sidebar", "deck"]) {
+      await settingsSection("appearance");
+      await choose("theme", theme); await choose("layout", layout);
+      for (const token of ["--text", "--muted", "--faint"]) {
+        const a = luminance(token), b = luminance("--panel");
+        check((Math.max(a, b) + .05) / (Math.min(a, b) + .05) >= 4.5, theme + " panel contrast: " + token);
+      }
+      const nav = $("#nav").getBoundingClientRect(), view = $("#view").getBoundingClientRect();
+      check(layout === "deck" ? nav.bottom <= view.top + 1 : nav.right <= view.left + 1, "Navigation position: " + layout);
+      for (const page of Object.keys(views)) await visit(page);
+      $("#acctBtn").click();
+      const next = owner === "Alpha" ? "Beta" : "Alpha";
+      $("#acctMenu [data-acct=" + next + "]").click();
+      await until(() => ready("settings") && $("#acctBtn").textContent.includes(next), "Account switch using " + layout);
+      check(root.dataset.theme === theme && root.dataset.layout === layout, "Account switch changed appearance");
+    }
+  }
+  await settingsSection("overlays");
+  const style = $('[data-k="reward_overlay_style"]');
+  check($("#rewardPreview .slot") && !$("#rewardPreview .compact"), "Missing detailed reward preview");
+  await until(() => getComputedStyle($("#rewardPreview .slot")).position === "absolute", "Missing preview stylesheet");
+  const detailedHeight = $("#rewardPreview").offsetHeight;
+  style.value = "compact"; style.dispatchEvent(new Event("change"));
+  await until(() => !style.disabled && $("#rewardPreview .compact"), "Missing compact reward preview");
+  check($("#rewardPreview").querySelectorAll(".slot").length === 4, "Incomplete reward preview");
+  check(detailedHeight > $("#rewardPreview").offsetHeight && $("#view").scrollWidth <= $("#view").clientWidth + 1, "Preview failed to shrink or overflowed the settings page");
+  const frame = document.createElement("iframe");
+  frame.hidden = true; frame.src = "/fixture-overlay.html"; document.body.append(frame);
+  await until(() => frame.contentDocument?.body?.dataset.bridge === "ready", "Packaged overlay did not open its message bridge");
+  const reward = { slot: 0, name: "Forma Blueprint", have: 0, needed: 1, price: null };
+  function deliver(style, height) {
+    frame.contentWindow.deliver(JSON.stringify({ kind: "rewards", result: { cards: 1, items: [reward] }, unit: 1, boxes: [[0, 0, 230, height]], style }));
+    return frame.contentDocument.querySelector(".slot");
+  }
+  check(deliver("compact", 48)?.matches(".compact"), "Packaged bridge dropped the compact style");
+  reward.price = 12;
+  check(deliver("compact", 48)?.querySelector(".plat")?.textContent === "12", "Delayed overlay price was lost");
+  check(deliver("detailed", 86)?.querySelector(".money"), "Detailed overlay failed after compact");
+  frame.remove();
+  await settingsSection("appearance");
+  await choose("theme", innerWidth >= 1000 ? "orokin" : "lotus");
+  await choose("layout", innerWidth >= 1000 ? "deck" : "sidebar");
+  $("#view").scrollTop = 0;
   check(issues.length === 0, issues.join("; "));
 }
 try {

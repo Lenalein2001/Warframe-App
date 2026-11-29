@@ -11,7 +11,7 @@ public static class OverlayLayout
         var cards = (int)J.N(request.Result, "cards"); var count = cards == 0 ? 1 : cards; var cardWidth = cards == 0 ? 484.0 : 242.0;
         return Enumerable.Range(0, count).Select(k =>
         {
-            var left = (k - count / 2.0) * cardWidth + 4; var width = cardWidth - 8; var at = 52.0; var h = 86 * u;
+            var left = (k - count / 2.0) * cardWidth + 4; var width = cardWidth - 8; var at = 52.0; var h = (request.RewardStyle == "compact" ? 48 : 86) * u;
             if (request.Above)
             {
                 at = 326; var right = left + width;

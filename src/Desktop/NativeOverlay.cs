@@ -27,7 +27,9 @@ internal sealed class NativeOverlay(PhotinoWindow parent, string url, string dir
         current = request; currentBoxes = boxes; currentLeft = left; currentTop = top;
         if (OperatingSystem.IsLinux())
         {
-            var payload = JsonSerializer.Serialize(new { kind = request.Kind, result = request.Result, unit = request.Unit, boxes = boxes.Select(b => new[] { b.X - left, b.Y - top, b.Width, b.Height }) }, J.Options);
+            var payload = JsonSerializer.Serialize(new { kind = request.Kind, result = request.Result, unit = request.Unit,
+                style = request.Kind == "rewards" ? request.RewardStyle : "detailed",
+                boxes = boxes.Select(b => new[] { b.X - left, b.Y - top, b.Width, b.Height }) }, J.Options);
             var code = LinuxShow(sessionUrl + "native", payload, left, top, width, height, request.Seconds, request.Backend == "layer-shell" ? 1 : request.Backend == "x11" ? 2 : 0);
             if (code != 0) reportError(code == -3 ? "This compositor cannot host the selected overlay backend. Use an X11 session or a layer-shell compositor." : "Linux overlay could not be created (" + code + ").");
             return;
@@ -52,6 +54,7 @@ internal sealed class NativeOverlay(PhotinoWindow parent, string url, string dir
             if (message != "ready" || overlay != window) return;
             if (OperatingSystem.IsWindows() && foreground != 0 && GetForegroundWindow() == window.WindowHandle) SetForegroundWindow(foreground);
             window.SendWebMessage(JsonSerializer.Serialize(new { kind = request.Kind, result = request.Result, unit = request.Unit,
+                style = request.Kind == "rewards" ? request.RewardStyle : "detailed",
                 boxes = boxes.Select(b => new[] { b.X - left, b.Y - top, b.Width, b.Height }) }, J.Options));
             timer = new(); _ = Expire(window, Math.Clamp(request.Seconds, 3, 300), timer.Token);
         });
@@ -63,7 +66,7 @@ internal sealed class NativeOverlay(PhotinoWindow parent, string url, string dir
     public void Update(string kind, System.Text.Json.Nodes.JsonNode result) => parent.Invoke(() =>
     {
         if (current?.Kind != kind) return;
-        var payload = JsonSerializer.Serialize(new { kind, result, unit = current.Unit, boxes = currentBoxes.Select(b => new[] { b.X - currentLeft, b.Y - currentTop, b.Width, b.Height }) }, J.Options);
+        var payload = JsonSerializer.Serialize(new { kind, result, unit = current.Unit, style = current.Kind == "rewards" ? current.RewardStyle : "detailed", boxes = currentBoxes.Select(b => new[] { b.X - currentLeft, b.Y - currentTop, b.Width, b.Height }) }, J.Options);
         if (OperatingSystem.IsLinux()) LinuxUpdate(payload); else overlay?.SendWebMessage(payload);
     });
     private void HideOnUi() { current = null; if (OperatingSystem.IsLinux()) LinuxHide(); timer?.Cancel(); timer?.Dispose(); timer = null; var old = overlay; overlay = null; old?.Close(); }

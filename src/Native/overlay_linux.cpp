@@ -13,6 +13,9 @@ WebKitWebView* webview = nullptr;
 std::string script;
 guint timer = 0;
 GdkDisplay* xdisplay = nullptr;
+std::string render_script(const char* payload) {
+    return "(()=>{const d=" + std::string(payload) + ";window.render(d.kind,d.result,d.unit,d.boxes,d.style);})();";
+}
 void clear() {
     if (timer) { g_source_remove(timer); timer = 0; }
     auto previous = window; window = nullptr; webview = nullptr;
@@ -27,7 +30,7 @@ void click_through(GtkWidget* widget, gpointer) {
 }
 extern "C" __attribute__((visibility("default"))) void wfc_overlay_hide() noexcept { clear(); }
 extern "C" __attribute__((visibility("default"))) void wfc_overlay_update(const char* payload) noexcept {
-    try { if (!webview || !payload || std::strlen(payload)>1024*1024) return; script="(()=>{const d="+std::string(payload)+";window.render(d.kind,d.result,d.unit,d.boxes);})();"; webkit_web_view_evaluate_javascript(webview,script.c_str(),-1,nullptr,nullptr,nullptr,nullptr,nullptr); } catch (...) { }
+    try { if (!webview || !payload || std::strlen(payload)>1024*1024) return; script = render_script(payload); webkit_web_view_evaluate_javascript(webview,script.c_str(),-1,nullptr,nullptr,nullptr,nullptr,nullptr); } catch (...) { }
 }
 extern "C" __attribute__((visibility("default"))) int wfc_overlay_show(const char* url, const char* payload, int x, int y, int width, int height, int seconds, int backend) noexcept {
     try {
@@ -62,7 +65,7 @@ extern "C" __attribute__((visibility("default"))) int wfc_overlay_show(const cha
         gtk_window_set_default_size(GTK_WINDOW(window), width, height);
         webview = WEBKIT_WEB_VIEW(webkit_web_view_new()); GdkRGBA transparent{0,0,0,0}; webkit_web_view_set_background_color(webview, &transparent);
         gtk_widget_set_can_focus(GTK_WIDGET(webview), FALSE); gtk_container_add(GTK_CONTAINER(window), GTK_WIDGET(webview));
-        script = "(()=>{const d=" + std::string(payload) + ";window.render(d.kind,d.result,d.unit,d.boxes);})();";
+        script = render_script(payload);
         // The managed adapter converts screenshot pixels into compositor logical coordinates.
         webkit_web_view_set_zoom_level(webview, 1.0);
         g_signal_connect(webview, "load-changed", G_CALLBACK(loaded), nullptr); g_signal_connect(window, "realize", G_CALLBACK(click_through), nullptr);

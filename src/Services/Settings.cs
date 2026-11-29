@@ -11,12 +11,21 @@ public static class Settings
          "inventory_json_path":"","hotkey_rewards":"F9","hotkey_riven":"F10","riven_overlay_enabled":true,"riven_overlay_seconds":20,
          "memory_scan_enabled":false,"ocr_enabled":true,"screenshot_tool":"auto","notify":false,"notify_fissures":false,
          "fissure_watch":[],"notify_baro":false,"notify_foundry":false,"overlay_enabled":true,"overlay_seconds":15,
+         "ui_theme":"orbiter","ui_layout":"sidebar","reward_overlay_style":"detailed",
          "overlay_position":"below","overlay_backend":"auto","price_cache_minutes":360}
         """)!;
+    public static JsonObject WithDefaults(JsonObject? saved)
+    {
+        var merged = Defaults();
+        if (saved != null)
+            foreach (var (key, value) in saved) merged[key] = value?.DeepClone();
+        return merged;
+    }
+
     public static JsonObject Patch(JsonObject current, JsonNode patch)
     {
         if (patch is not JsonObject fields) throw new InventoryException("Settings must be an object.");
-        var updated = (JsonObject)current.DeepClone(); var defaults = Defaults();
+        var updated = WithDefaults(current); var defaults = Defaults();
         foreach (var (key, value) in fields)
         {
             if (!defaults.ContainsKey(key)) continue;
@@ -30,6 +39,9 @@ public static class Settings
             if (J.S(updated, key) is { } hotkey && !Regex.IsMatch(hotkey, @"^(?:(?:Ctrl|Alt|Shift|Super|Win)\+)*(?:F(?:[1-9]|1[0-9]|2[0-4])|[A-Za-z0-9])$", RegexOptions.IgnoreCase)) throw new InventoryException("Use a letter, digit or F1–F24 hotkey with optional Ctrl/Alt/Shift/Win modifiers, or leave it blank to disable it.");
         if (J.N(updated, "port") is < 1024 or > 65535) throw new InventoryException("Choose a port from 1024 to 65535.");
         if (!new[] { "pc", "ps4", "xb1", "swi" }.Contains(J.S(updated, "platform"))) throw new InventoryException("Unknown platform.");
+        if (J.S(updated, "ui_theme") is not ("orbiter" or "lotus" or "orokin")) throw new InventoryException("Unknown companion theme.");
+        if (J.S(updated, "ui_layout") is not ("sidebar" or "deck")) throw new InventoryException("Unknown navigation layout.");
+        if (J.S(updated, "reward_overlay_style") is not ("detailed" or "compact")) throw new InventoryException("Unknown reward overlay style.");
         if (!new[] { "below", "above" }.Contains(J.S(updated, "overlay_position"))) throw new InventoryException("Unknown overlay position.");
         if (!new[] { "auto", "layer-shell", "x11" }.Contains(J.S(updated, "overlay_backend"))) throw new InventoryException("Unknown overlay backend.");
         if (!new[] { "auto", "grim", "spectacle", "gnome-screenshot", "maim", "scrot", "import" }.Contains(J.S(updated, "screenshot_tool"))) throw new InventoryException("Unknown screenshot tool.");

@@ -4,6 +4,12 @@ Launch `WarframeCompanion.Desktop.exe` for normal per-user storage, or `Start Wa
 
 The Windows single-file portable is `WarframeCompanion-win-x64.exe`. Launch it directly; no ZIP extraction or `app/` folder is needed. Native libraries are extracted automatically into the per-user .NET cache on first launch and reused. Shared runtimes are still required. Replace the executable while the app is closed to update; settings and optional OCR stay in the selected profile.
 
+## Appearance and reward display
+
+Open **Settings > Appearance** to choose Orbiter (midnight blue), Lotus (amethyst), or Orokin (ivory). Keep the sidebar or choose **Navigation deck** to put the sections across the top and give tables the full window width. These preferences apply across accounts.
+
+In **Settings > Overlays and hotkeys**, **Reward display** switches between detailed cards and a shorter compact strip. The preview uses sample rewards and works with the game closed. Existing profiles start with Orbiter, the sidebar and detailed reward cards.
+
 ## Inventory and crafting uses
 
 In Inventory, combine **Weapons**, **Mastered** and **Crafting use** filters, or choose **Review mastered weapons** to show mastered weapons with no known crafting uses. **Clear filters** returns to all items. Open an item to see the recipes that consume it, quantities required, and the target items' mastery and ownership. Open a target to follow its next crafting use.

@@ -896,6 +896,35 @@ public static class IntegrationTests
             Check(UpdateService.NewerRelease(release, "0.9.0", "win-x64") != null, "Release asset filename missing");
             release["assets"] = new JsonArray(); Check(UpdateService.NewerRelease(release, "0.9.0", "win-x64") == null, "Rust release offered");
         });
+        test("Appearance preferences preserve older settings and survive account changes and restarts", () => InDirectory(directory =>
+        {
+            var store = new StateStore(Path.Combine(directory, "state.sqlite"));
+            var saved = new JsonObject { ["hotkey_rewards"] = "F12" };
+            store.Write("settings", saved);
+            store.Write("registry", new RegistryState { Active = "first", Accounts = [new() { Key = "first" }, new() { Key = "second" }] });
+            var runtime = new CompanionRuntime(directory, offline: true);
+            JsonNode Read(string route) => runtime.Get(route, new Dictionary<string, string>());
+            void Send(string route, JsonNode body) => runtime.Post(route, body, CancellationToken.None).GetAwaiter().GetResult();
+            try
+            {
+                var initial = Read("settings");
+                Check(J.S(initial, "ui_theme") == "orbiter" && J.S(initial, "ui_layout") == "sidebar" && J.S(initial, "reward_overlay_style") == "detailed", "Legacy defaults missing");
+                Check(JsonNode.DeepEquals(saved, store.Read<JsonObject>("settings")), "Opening a profile rewrote its preferences");
+                Send("settings", J.Node(new { ui_theme = "lotus", ui_layout = "deck", reward_overlay_style = "compact" }));
+                foreach (var key in new[] { "ui_theme", "ui_layout", "reward_overlay_style" })
+                {
+                    try { Send("settings", new JsonObject { ["hotkey_rewards"] = "F8", [key] = "unknown" }); throw new Exception("Invalid appearance accepted"); }
+                    catch (InventoryException) { }
+                }
+                Send("account/switch", J.Node(new { key = "second" }));
+                runtime.DisposeAsync().AsTask().GetAwaiter().GetResult();
+                runtime = new CompanionRuntime(directory, offline: true);
+                var state = Read("state"); var settings = Read("settings");
+                Check(J.S(state["account"], "key") == "second" && J.S(state["appearance"], "theme") == "lotus" && J.S(state["appearance"], "layout") == "deck", "Shell preferences did not follow the selected account after restart");
+                Check(J.S(settings, "hotkey_rewards") == "F12" && J.S(settings, "reward_overlay_style") == "compact", "Refused or unrelated preferences were applied");
+            }
+            finally { runtime.DisposeAsync().AsTask().GetAwaiter().GetResult(); }
+        }));
         test("Settings reject fractional values and allow disabling hotkeys", () =>
         {
             var settings = Settings.Patch(Settings.Defaults(), JsonNode.Parse("{\"hotkey_rewards\":\"\",\"hotkey_riven\":\"\"}")!);

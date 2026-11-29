@@ -5,7 +5,7 @@ manifest = json.loads((root / 'tests/ui-contracts.json').read_text(encoding='utf
 
 # Valid UTF-8 can still contain text that was decoded incorrectly and saved again.
 broken_text = re.compile(r'[\u0080-\u009f\ufffd]|[\u00c2\u00c3][\u00a0-\u00bf]|\u00e2[\u20ac\u2020]|\u00f0\u0178')
-ui_text = [p for p in (root / 'web').rglob('*') if p.suffix in {'.html', '.js', '.css'}]
+ui_text = [p for p in (root / 'web').rglob('*') if p.suffix in {'.html', '.js', '.mjs', '.css'}]
 ui_text.extend((root / 'src').glob('*/*.cs'))
 ui_text.extend((root / 'docs').rglob('*.md'))
 ui_text.append(root / 'README.md')
@@ -15,7 +15,7 @@ errors = [f'{path.relative_to(root)}:{number}' for path in sorted(ui_text)
 assert not errors, 'Corrupted display text in ' + ', '.join(errors)
 def digest(path):
     data = path.read_bytes()
-    if path.suffix in {'.js','.css','.html','.txt'}: data = data.replace(b'\r\n', b'\n')
+    if path.suffix in {'.js','.mjs','.css','.html','.txt'}: data = data.replace(b'\r\n', b'\n')
     return hashlib.sha256(data).hexdigest()
 actual = {p.relative_to(root).as_posix(): digest(p) for p in sorted((root/'web').rglob('*')) if p.is_file()}
 assert actual == manifest['web'], 'Preserved frontend changed; review the contract.'

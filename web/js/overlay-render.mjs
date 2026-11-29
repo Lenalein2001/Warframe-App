@@ -1,0 +1,81 @@
+const esc = (value) => String(value ?? "").replace(/[&<>\"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
+const at = (box) => `left:${box[0]}px;top:${box[1]}px;width:${box[2]}px;height:${box[3]}px`;
+
+export function renderRewards(result, boxes, style = "detailed") {
+  if (!result.items?.length) {
+    const box = boxes[0];
+    return box ? `<div class="slot" style="${at(box)}"><div class="name">Reward scan</div><div class="err">${esc(result.error || "No reward names recognized.")}</div></div>` : "";
+  }
+  const slots = [];
+  for (let k = 0; k < boxes.length; k++) {
+    const item = result.items.find((candidate, i) => (candidate.slot ?? i) === k);
+    if (!item) continue;
+    const best = result.best === item.name;
+    if (style === "compact") {
+      const tags = [];
+      if (item.needed > 0) tags.push(`<span class="needed">needed ${esc(item.needed)}</span>`);
+      else if (item.have != null) tags.push(`owned ${esc(item.have)}`);
+      if (item.vaulted === true) tags.push(`<span class="vaulted">vaulted</span>`);
+      const ducats = item.ducats > 0 ? `<span class="ducats"><img src="/icons/ducats.png" alt="">${esc(item.ducats)}</span>` : "";
+      slots.push(`<div class="slot compact${best ? " best" : ""}" style="${at(boxes[k])}">
+        <div class="top"><span class="name">${esc(item.name)}</span>${best ? `<span class="tag">BEST</span>` : ""}</div>
+        <div class="compact-meta"><span class="compact-price"><img src="/icons/platinum.png" alt=""><b class="plat${item.price == null ? " none" : ""}">${item.price == null ? "?" : esc(item.price)}</b></span>${ducats}<span class="info">${tags.join(" | ")}</span></div></div>`);
+      continue;
+    }
+    const info = [`owned ${esc(item.have ?? "?")}`];
+    if (item.needed > 0) info.push(`<span class="needed">needed</span>`);
+    if (item.vaulted === true) info.push(`<span class="vaulted">vaulted</span>`);
+    const ducats = item.ducats > 0 ? `<span class="ducats"><img src="/icons/ducats.png" alt="">${esc(item.ducats)}</span>` : "";
+    slots.push(`<div class="slot${best ? " best" : ""}" style="${at(boxes[k])}">
+      <div class="top"><span class="name">${esc(item.name)}</span>${best ? `<span class="tag">BEST</span>` : ""}</div>
+      <div class="money"><img class="p" src="/icons/platinum.png" alt=""><span class="plat${item.price == null ? " none" : ""}">${item.price == null ? "?" : esc(item.price)}</span>${ducats}</div>
+      <div class="info">${info.join(" | ")}</div></div>`);
+  }
+  return slots.join("");
+}
+
+const previewResult = {
+  cards: 4, best: "Ash Prime Systems Blueprint",
+  items: [
+    { slot: 0, name: "Ash Prime Systems Blueprint", price: 25, ducats: 65, have: 0, needed: 1 },
+    { slot: 1, name: "Braton Prime Barrel", price: 4, ducats: 15, have: 2, needed: 0 },
+    { slot: 2, name: "Forma Blueprint", price: 0, ducats: 0, have: 3, needed: 0 },
+    { slot: 3, name: "Fragor Prime Head", price: 6, ducats: 45, have: 0, needed: 1, vaulted: true }
+  ]
+};
+export function renderRewardPreview(style = "detailed") {
+  const compact = style === "compact";
+  const panelHeight = compact ? 48 : 86;
+  const boxes = previewResult.items.map((_, i) => [i * 220, 0, 214, panelHeight]);
+  return `<div class="reward-preview ${compact ? "is-compact" : "is-detailed"}" aria-label="Synthetic relic reward overlay preview">
+    <div class="reward-preview__track">${renderRewards(previewResult, boxes, style)}</div></div>`;
+}
+
+export function renderRiven(r) {
+  const gradeClass = (grade) => (grade[0] === "A" ? "a" : grade[0] === "B" ? "b" : "c");
+  const units = { "Range": "m", "Punch Through": "m", "Combo Duration": "s", "Initial Combo": "" };
+  const positives = r.positives, negatives = r.negatives;
+  let sub = r.error ? "Riven" : `${esc(positives)} positives${negatives > 0 ? " + 1 negative" : ""}`;
+  if (!r.error && r.unread) sub += ` | ${esc(r.unread)} not readable`;
+  const head = `<div class="rhead">${r.image ? `<img src="/api/art?s=80&u=${encodeURIComponent(r.image)}" alt="" onerror="this.remove()">` : ""}
+    <div class="names"><div class="weapon">${esc(r.weapon ?? "Riven")}</div><div class="sub">${esc(sub)}</div></div>
+    ${r.overall ? `<span class="overall ${gradeClass(r.overall)}" title="The average roll">${esc(r.overall)}</span>` : ""}</div>`;
+  if (r.error) return `<div class="riven">${head}<div class="err">${esc(r.error)}</div></div>`;
+  const rows = r.stats.map((stat) => {
+    const color = gradeClass(stat.grade), amount = Math.max(0, Math.min(100, (stat.deviation + 10) * 5));
+    return `<div class="rule"><div class="line"><span class="grade ${color}">${stat.outOfRange || stat.signConflict ? "Check" : esc(stat.grade)}</span>
+      <span class="stat">${stat.value < 0 ? "-" : "+"}<b>${Math.abs(stat.value)}${esc(stat.unit ?? units[stat.stat] ?? "%")}</b> ${esc(stat.stat)}</span>
+      <span class="dev">${stat.deviation > 0 ? "+" : ""}${stat.deviation.toFixed(1)}%</span></div>
+      <div class="roll ${color}"><i style="width:${amount}%"></i><b></b></div></div>`;
+  }).join("");
+  const warning = (r.stats.some((stat) => stat.outOfRange) ? `<div class="err">Some values are outside the +/-10% a roll can land in: a stat was misread.</div>` : "")
+    + (r.stats.some((stat) => stat.signConflict) ? `<div class="err">A stat shows a sign it cannot roll with: the sign was misread.</div>` : "");
+  const market = r.market;
+  const listed = market && market.count > 0
+    ? `<span class="v">${esc(market.lowest)}</span><span class="sub">lowest${market.median != null ? ` | ${esc(market.median)} median` : ""}${market.lowestOnline != null ? ` | ${esc(market.lowestOnline)} in game` : ""} | ${esc(market.count)} listed</span>`
+    : `<span class="sub">${market ? "No listings with these positives" : r.marketError ? "warframe.market did not answer" : "Looking up listings..."}</span>`;
+  const median = (key) => r.traded?.[key]?.median;
+  const sold = [median("unrolled") != null ? `${Math.round(median("unrolled"))} unrolled` : "", median("rerolled") != null ? `${Math.round(median("rerolled"))} rerolled` : ""].filter(Boolean).join(" | ");
+  return `<div class="riven">${head}${rows}${warning}<div class="rule"><div class="price"><img src="/icons/platinum.png" alt="">${listed}</div>
+    <div class="sub">warframe.market, same weapon and positives</div>${sold ? `<div class="sub">Sold lately: ${sold}</div>` : ""}</div></div>`;
+}

@@ -58,11 +58,11 @@ public sealed partial class CompanionRuntime : IAsyncDisposable
         Directory.CreateDirectory(DataDirectory);
         store = new(Path.Combine(DataDirectory, "state.sqlite")); snapshots = new(Path.Combine(DataDirectory, "companion.sqlite"));
         nextProfile = store.Read<DateTimeOffset?>("profile-request-after") ?? DateTimeOffset.MinValue;
-        registry = store.Read<RegistryState>("registry") ?? new(); settings = store.Read<JsonObject>("settings") ?? Settings.Defaults();
+        registry = store.Read<RegistryState>("registry") ?? new(); settings = Settings.WithDefaults(store.Read<JsonObject>("settings"));
         if (migrateLegacy && store.Read<RegistryState>("registry") == null)
         {
             var paths = LegacyMigration.DefaultPaths(); var migrated = LegacyMigration.Load(paths.Data, paths.Config, snapshots);
-            if (migrated is { } data) { registry = data.Registry; settings = data.Settings; store.Write("registry", registry); store.Write("settings", settings); Event("Copied existing Rust accounts and settings. Original files were preserved.", "info"); }
+            if (migrated is { } data) { registry = data.Registry; settings = Settings.WithDefaults(data.Settings); store.Write("registry", registry); store.Write("settings", settings); Event("Copied existing Rust accounts and settings. Original files were preserved.", "info"); }
         }
         RepairAccountNames();
         History = new(store);
@@ -171,6 +171,7 @@ public sealed partial class CompanionRuntime : IAsyncDisposable
                 tools = new Dictionary<string, object?> { ["tesseract"] = Ocr.Executable != null, ["ocr"] = Ocr.Status(), ["screenshot"] = ScreenCapture.ScreenshotTool(J.S(settings, "screenshot_tool") ?? "auto"), ["notify-send"] = OperatingSystem.IsWindows() || ScreenCapture.Which("notify-send") != null }, market = new { error = Market.Error, queued = Market.Pending }
             };
             return J.Node(new { ready = Catalog.LoadedAt != null, dataError = DataError, version = UpdateService.Version, os = OperatingSystem.IsWindows() ? "windows" : "linux", desktop = Desktop, update = Updates.Available,
+                appearance = new { theme = J.S(settings, "ui_theme"), layout = J.S(settings, "ui_layout") },
                 account = new { key = account?.Key, id = account?.Id, name = account?.Name, source = account?.Source, playing = GameProcess != null && account != null && account.Key == playingKey, logName = GameProcess != null ? Log.Player : null, evidence = account?.Evidence ?? [], profileError = account?.ProfileError },
                 accounts = registry.Accounts.Select(a => {
                     var saved = a.Key == registry.Active

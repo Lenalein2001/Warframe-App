@@ -222,6 +222,10 @@ async function pollOnce(version) {
     return;
   }
   connection = "ready";
+  const root = document.documentElement;
+  const theme = state.appearance?.theme || "orbiter", layout = state.appearance?.layout || "sidebar";
+  if (root.dataset.theme !== theme) root.dataset.theme = theme;
+  if (root.dataset.layout !== layout) root.dataset.layout = layout;
   const switched = previous && previous.account?.key !== state.account?.key;
   if (switched) closeAccountViews();
   renderRail();
@@ -377,6 +381,7 @@ $("#openPalette").onclick = () => palette.open();
 palette.setPages(PAGES);
 // A change made in the drawer (a count, "mark as mastered") shows on the page behind it, and in
 // the sidebar's counts at once rather than at the next poll.
+window.addEventListener("wfp:appearance", () => poll(true));
 window.addEventListener("wfp:changed", () => { app.refresh(); poll(); });
 // Another account is shown: everything on the page belongs to it.
 window.addEventListener("wfp:account", () => {

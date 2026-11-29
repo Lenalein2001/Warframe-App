@@ -5,7 +5,7 @@ import { gimg, ICON, mrBadge } from "../game.js";
 
 import { sectionNav } from "../account-report.js";
 
-const groups = [["accounts", "Accounts and inventory"], ["overlays", "Overlays and hotkeys"], ["notifications", "Notifications"], ["advanced", "Files and advanced"]];
+const groups = [["accounts", "Accounts and inventory"], ["appearance", "Appearance"], ["overlays", "Overlays and hotkeys"], ["notifications", "Notifications"], ["advanced", "Files and advanced"]];
 let s = {}, version = 0, pendingClear = null;
 let readingMemory = false;
 
@@ -31,6 +31,31 @@ const select = (k, label, d, options) => setting(label, d,
   `<select data-k="${k}" aria-label="${esc(label)}">${options.map(([v, l]) => `<option value="${esc(v)}" ${s[k] === v ? "selected" : ""}>${esc(l)}</option>`).join("")}</select>`);
 
 const section = (group, title, body) => `<div class="card" data-settings-group="${group}"><div class="card-head"><h2>${title}</h2></div>${body}</div>`;
+
+function appearanceChoices(key, legend, choices) {
+  return `<fieldset class="appearance-options"><legend>${legend}</legend><div class="appearance-grid">
+    ${choices.map(([value, name, detail]) => `<label class="appearance-choice"><input type="radio" name="${key}" data-appearance="${key}" value="${value}" ${value === s[key] ? "checked" : ""}>
+      <span class="appearance-tile"><span class="mini-window" data-sample="${value}" aria-hidden="true"><i></i><b></b><em></em></span>
+      <span class="choice-name">${name}</span><small>${detail}</small></span></label>`).join("")}</div></fieldset>`;
+}
+
+function wireAppearance(view) {
+  for (const input of view.querySelectorAll("[data-appearance]")) {
+    input.onchange = async () => {
+      if (!input.checked) return;
+      const group = input.closest("fieldset"), key = input.dataset.appearance, previous = s[key];
+      group.disabled = true;
+      try {
+        if (await act("settings", { [key]: input.value })) {
+          if (group.isConnected) s[key] = input.value;
+          window.dispatchEvent(new CustomEvent("wfp:appearance"));
+        } else {
+          for (const radio of group.querySelectorAll("input")) radio.checked = radio.value === previous;
+        }
+      } finally { group.disabled = false; }
+    };
+  }
+}
 
 // ------------------------------------------------------------------ live status blocks
 
@@ -112,11 +137,11 @@ export default {
   icon: "settings",
   async render(view, params, app) {
     const render = ++version, route = location.hash;
-    const result = await api("settings");
+    const selected = groups.some(([v]) => v === params.get("section")) ? params.get("section") : "accounts";
+    const [result, overlay] = await Promise.all([api("settings"), selected === "overlays" ? import("../overlay-render.mjs") : null]);
     if (app.active === false || render !== version || location.hash !== route) return;
     s = result;
     pendingClear = null;
-    const selected = groups.some(([v]) => v === params.get("section")) ? params.get("section") : "accounts";
     const S = app.state;
     const tools = S.sources.tools || {};
     // Windows copies the screen itself and has one kind of overlay, so those choices are Linux's.
@@ -124,6 +149,10 @@ export default {
     view.innerHTML = `<div class="page"><div class="page-head"><div><h1>Settings</h1><p>Changes save as you make them.</p></div></div>
     ${sectionNav("settings", "section", groups, selected, "Settings sections")}
     <div class="settings">
+      ${section("appearance", "Companion appearance", appearanceChoices("ui_theme", "Colour theme", [
+        ["orbiter", "Orbiter", "Midnight blue and gold"], ["lotus", "Lotus", "Amethyst and lilac"], ["orokin", "Orokin", "Ivory and bronze"]]) +
+        appearanceChoices("ui_layout", "Navigation layout", [
+        ["sidebar", "Sidebar", "Sections down the left"], ["deck", "Navigation deck", "Sections across the top"]]))}
       ${section("accounts", "Accounts", `<div id="accounts">${accounts(S)}</div>`)}
 
       ${section("accounts", "Sources", `<div id="sources">${sources(S)}</div>`)}
@@ -145,6 +174,9 @@ export default {
         <div id="ocrSetup">${ocrSetup(tools)}</div>
         ${toggle("ocr_enabled", "Read the reward screen when it opens", "Triggered by the game log; the hotkey below works any time.")}
         ${toggle("overlay_enabled", "Show prices over the game", "A panel under each reward card, gone when the reward screen closes. Clicks pass through to the game.")}
+        ${select("reward_overlay_style", "Reward display", "", [["detailed", "Detailed cards"], ["compact", "Compact strip"]])}
+        ${overlay ? '<link rel="stylesheet" href="/css/overlay-preview.css">' : ""}
+        <div id="rewardPreview" aria-label="Sample rewards">${overlay?.renderRewardPreview(s.reward_overlay_style) ?? ""}</div>
         ${select("overlay_position", "Price panels", "Above the cards leaves the row under them in view, where it shows what the squad picks.", [["below", "Under the cards"], ["above", "Above the cards"]])}
         ${number("overlay_seconds", "Take the prices down at the latest after", "Seconds. They normally go with the reward screen.", { min: 3, max: 120 })}
         ${toggle("riven_overlay_enabled", "Show riven grades over the game", "After a riven scan with the hotkey.")}
@@ -189,6 +221,7 @@ export default {
           return;
         }
         s[k] = v;
+        if (k === "reward_overlay_style" && overlay) $("#rewardPreview").innerHTML = overlay.renderRewardPreview(v);
         toast("Saved");
         if (k === "memory_scan_enabled") {
           const S2 = await api("state").catch(() => null);
@@ -214,6 +247,7 @@ export default {
       await act("data/reload", {}, "Game data downloaded again");
       e.target.disabled = false;
     };
+    wireAppearance(view);
     wireOcr();
     updateMemoryScan(S);
     const test = $("#testOverlay");
@@ -234,6 +268,11 @@ export default {
 
   onState(S) {
     if (!$("#memscan")) return;
+    for (const radio of document.querySelectorAll("[data-appearance]:enabled")) {
+      const key = radio.dataset.appearance;
+      const saved = key === "ui_theme" ? S.appearance?.theme : S.appearance?.layout;
+      if (saved) { radio.checked = radio.value === saved; s[key] = saved; }
+    }
     updateMemoryScan(S);
     const sourceBox = $("#sources");
     const stamp = sourceReview(S);

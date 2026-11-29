@@ -58,8 +58,13 @@ def sample(executable, temporary):
         fixtures = {route: json.loads(get("api/" + route)[1]) for route in ROUTES}
         web = ROOT / "web"
         resources = {"/": get("")}
+        mime, overlay = get("overlay.html?bridge=photino")
+        # Supply only the native WebView messaging methods in the isolated frame.
+        shim = (b"<head><script>window.external.receiveMessage=fn=>window.deliver=fn;"
+                b"window.external.sendMessage=msg=>document.body.dataset.bridge=msg;</script>")
+        resources["/fixture-overlay.html"] = (mime, overlay.replace(b"<head>", shim, 1))
         for asset in web.rglob("*"):
-            if asset.is_file() and asset.suffix in {".js", ".css", ".woff2", ".ttf", ".png"}:
+            if asset.is_file() and asset.suffix in {".js", ".mjs", ".css", ".woff2", ".ttf", ".png"}:
                 path = asset.relative_to(web).as_posix()
                 resources["/" + path] = get(path)
         return fixtures, resources
@@ -97,7 +102,10 @@ def main():
                 self.send_header("Content-Type", mime + "; charset=utf-8")
                 self.send_header("Content-Length", str(len(content)))
                 self.end_headers()
-                self.wfile.write(content)
+                try:
+                    self.wfile.write(content)
+                except (BrokenPipeError, ConnectionAbortedError, ConnectionResetError):
+                    pass  # A disposed page can cancel an outstanding icon or font request.
         with ThreadingHTTPServer(("127.0.0.1", 0), Handler) as server:
             thread = threading.Thread(target=server.serve_forever, daemon=True)
             thread.start()

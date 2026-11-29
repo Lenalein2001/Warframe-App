@@ -1,7 +1,6 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
-import { runInNewContext } from "node:vm";
 import { test } from "node:test";
+import { renderRiven } from "../web/js/overlay-render.mjs";
 
 globalThis.window = {};
 globalThis.document = { querySelector: () => ({}) };
@@ -46,16 +45,12 @@ test("Last scan ignores overlapping polls and clears a mismatched account respon
 });
 
 test("Riven overlay preserves a recoil buff's signed value and flags uncertain grades", () => {
-  const html = readFileSync(new URL("../web/overlay.html", import.meta.url), "utf8");
-  const root = {}, window = { ipc: { postMessage() {} } };
-  runInNewContext(html.match(/<script>([\s\S]*?)<\/script>/)[1],
-    { window, document: { getElementById: () => root, documentElement: { style: { setProperty() {} } } } });
-  window.render("riven", { weapon: "Fixture", stats: [
+  const html = renderRiven({ weapon: "Fixture", stats: [
     { stat: "Recoil", value: -42, grade: "B", deviation: 0, negative: false },
     { stat: "Reach", value: 2, unit: "m", grade: "A", deviation: 12, outOfRange: true }
-  ], positives: 2, negatives: 0 }, 1, []);
-  assert.match(root.innerHTML, /-<b>42%/); assert.match(root.innerHTML, /\+<b>2m/);
-  assert.match(root.innerHTML, />Check<\/span>/);
+  ], positives: 2, negatives: 0 });
+  assert.match(html, /-<b>42%/); assert.match(html, /\+<b>2m/);
+  assert.match(html, />Check<\/span>/);
 });
 
 test("Search keeps the keyboard selection when catalog hits arrive and Escape restores the opener", async t => {

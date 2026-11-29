@@ -48,7 +48,7 @@ public sealed class CompanionServer : IAsyncDisposable
         startupStage?.Invoke("webhost-built");
         var assembly = typeof(CompanionServer).Assembly;
         var assets = assembly.GetManifestResourceNames().Where(n => n.StartsWith("web/", StringComparison.Ordinal)).ToDictionary(n => n[4..].Replace('\\', '/'), n => n, StringComparer.Ordinal);
-        var types = new FileExtensionContentTypeProvider(); types.Mappings[".ttf"] = "font/ttf";
+        var types = new FileExtensionContentTypeProvider(); types.Mappings[".ttf"] = "font/ttf"; types.Mappings[".mjs"] = "text/javascript";
         app.Run(async context =>
         {
             var request = context.Request; var response = context.Response;
@@ -100,7 +100,7 @@ public sealed class CompanionServer : IAsyncDisposable
                 if (name == "overlay.html" && (request.Query["bridge"] == "photino" || request.Query["bridge"] == "native"))
                 {
                     using var reader = new StreamReader(stream); var html = await reader.ReadToEndAsync(context.RequestAborted);
-                    const string bridge = "<script>window.ipc={postMessage:m=>window.external.sendMessage(m)};window.external.receiveMessage(m=>{const d=JSON.parse(m);window.render(d.kind,d.result,d.unit,d.boxes);});</script>";
+                    const string bridge = "<script>window.ipc={postMessage:m=>window.external.sendMessage(m)};window.external.receiveMessage(m=>{const d=JSON.parse(m);window.render(d.kind,d.result,d.unit,d.boxes,d.style);});</script>";
                     html = html.Replace("<head>", "<head>" + (request.Query["bridge"] == "photino" ? bridge : "<script>window.ipc={postMessage:()=>{}};</script>"), StringComparison.Ordinal); response.ContentLength = null;
                     if (request.Method != "HEAD") await response.WriteAsync(html, context.RequestAborted); return;
                 }
