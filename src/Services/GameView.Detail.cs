@@ -5,11 +5,12 @@ namespace WarframeCompanion.Services;
 public sealed partial class GameView
 {
     public JsonNode Coverage => J.Node(new { available = Catalog.Drops.Available, total = Catalog.Drops.Total });
+    internal long? RecordedStack(string uid) => HandCount(uid) ??
+        (Inventory?.Counts.TryGetValue(uid, out var count) == true ? count : Inventory?.Complete == true ? 0L : null);
     private long? IngredientCount(string uid)
     {
-        bool Known(string key) => Inventory?.Complete == true || Inventory?.Counts.ContainsKey(key) == true || HandCount(key).HasValue;
         var alternate = Catalog.Parts.GetValueOrDefault(uid)?.Alt;
-        return Known(uid) && (alternate == null || Known(alternate)) ? Count(uid) : null;
+        return checked(RecordedStack(uid) + (alternate == null ? 0L : RecordedStack(alternate)));
     }
     internal (long? Have, long? Needed) RewardBalance(string uid, GamePart? part)
     {
@@ -67,7 +68,8 @@ public sealed partial class GameView
         if (Catalog.Items.TryGetValue(key, out var it))
         {
             var st = Status(it); var parts = Parts(it, true).Select(p => {
-                var node = (JsonObject)J.Node(p); node["exactHeld"] = HandCount(p.Uid) ?? HeldStack(p.Uid); node["relics"] = References(Catalog.Parts.GetValueOrDefault(p.Uid)?.Relics ?? []);
+                var node = (JsonObject)J.Node(p); node["exactHeld"] = RecordedStack(p.Uid); node["craftingCountKnown"] = IngredientCount(p.Uid).HasValue;
+                node["relics"] = References(Catalog.Parts.GetValueOrDefault(p.Uid)?.Relics ?? []);
                 node["drops"] = J.Array(Catalog.Drops.ForName(p.Name, true)); node["recipe"] = PartRecipe(p.Uid); return node;
             }).ToArray();
             var setSlug = it.SetSlug == null ? null : Market.Slug(null, it.SetSlug, it.Name + " Set");
@@ -84,7 +86,7 @@ public sealed partial class GameView
         {
             var slug = Market.Slug(canon, part.Slug, part.Name);
             return WithCommon((JsonObject)J.Node(new { kind = "part", key = canon, uid = canon, name = part.Name, image = ImageFor(canon), slug, price = Market.Price(slug)?.Sell, ducats = Market.Item(slug)?.Ducats,
-                vaulted = part.Vaulted, have = Count(canon), craftingCountKnown = IngredientCount(canon).HasValue, exactHeld = HandCount(canon) ?? HeldStack(canon), alternateHeld = part.Alt is { } alternate ? HandCount(alternate) ?? HeldStack(alternate) : 0, needed = NeededParts().GetValueOrDefault(canon), relics = References(part.Relics), drops = Catalog.Drops.ForName(part.Name, true), recipe = PartRecipe(canon), recipesAvailable = Catalog.RecipesAvailable,
+                vaulted = part.Vaulted, have = Count(canon), craftingCountKnown = IngredientCount(canon).HasValue, exactHeld = RecordedStack(canon), savedCount = HandCount(canon).HasValue, alternateHeld = part.Alt is { } alternate ? RecordedStack(alternate) : 0, needed = NeededParts().GetValueOrDefault(canon), relics = References(part.Relics), drops = Catalog.Drops.ForName(part.Name, true), recipe = PartRecipe(canon), recipesAvailable = Catalog.RecipesAvailable,
                 dropCoverage = Coverage, usedIn = part.Items.Where(Catalog.Items.ContainsKey).Select(uid => Catalog.Items[uid]).Select(i => new { uid = i.Uid, name = i.Name, image = Services.Catalog.ImageUrl(i.Image), status = Status(i).Status }) }));
         }
         var name = Catalog.RelicUids.TryGetValue(key, out var inventoryRelic) ? inventoryRelic.Name : key.EndsWith(" Relic", StringComparison.Ordinal) ? key[..^6] : key;
@@ -95,6 +97,9 @@ public sealed partial class GameView
             return WithCommon((JsonObject)J.Node(new { kind = "drop", key, uid = key, name = entry.Name, image = entry.Image, drops = Catalog.Drops.ForName(entry.Name), dropCoverage = Coverage }));
         }
         var result = RelicRow(relic); result["kind"] = "relic"; result["key"] = name; result["open"] = Open(relic.Era) && (!relic.Vaulted || J.N(result, "total") > 0);
+        var refinements = relic.Uids.ToDictionary(entry => entry.Key, entry => RecordedStack(entry.Value));
+        result["counts"] = J.Node(refinements);
+        if (refinements.Count == 0 || refinements.Values.Any(count => !count.HasValue)) result["total"] = null;
         result["drops"] = J.Array(Catalog.Drops.RelicSources(name)); result["dropCoverage"] = Coverage;
         return WithCommon(result);
     }

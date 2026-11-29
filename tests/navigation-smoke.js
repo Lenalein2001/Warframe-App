@@ -62,8 +62,22 @@ window.fetch = async (path, options = {}) => {
     data.account = { ...data.account, key, name: key };
     data.accounts = ["Alpha", "Beta"].map(k => ({ key: k, name: k, active: key === k, masteryRank: 10 }));
   } else if (route === "farming/hud") data = structuredClone(hudChoices.get(key));
+  else if (route === "fissures/rotation") data = { fissures: [], expired: true };
+  else if (route === "task") data = { accountKey: key, name: "Orokin Cell", uid: "/Cell", kind: "resource", state: "missing",
+    target: 4, onBoard: true, held: { count: 0, known: false }, drops: [] };
   else if (route === "item") {
     data = { kind: "drop", key: "test", name: "Detail for " + key, drops: [], accountKey: key };
+    const id = new URL(path, location.origin).searchParams.get("key");
+    if (id === "fixture-rifle") data = { accountKey: key, key: id, uid: id, kind: "item", name: "Braton Prime",
+      rank: 12, maxRank: 30, points: 1200, maxPoints: 3000, status: "leveling", category: "Primary", isPrime: true,
+      setPrice: 17, resources: [], requires: [], drops: [], task: { uid: id, onBoard: true },
+      parts: ["Blueprint", "Barrel", "Receiver", "Stock"].map((name, i) => ({ uid: "fixture-part", name: "Braton Prime " + name,
+        exactHeld: i === 1 ? 1 : 0, have: i === 1 ? 2 : 0, need: 1, price: 3, ducats: 15, relics: [] })) };
+    if (id === "fixture-part") data = { accountKey: key, key: id, uid: id, kind: "part", name: "Braton Prime Barrel",
+      exactHeld: null, have: 0, needed: 1, craftingCountKnown: false, recipesAvailable: true, usedIn: [], relics: [] };
+    if (id === "fixture-relic") data = { accountKey: key, key: id, kind: "relic", name: "Lith T1", era: "Lith",
+      uids: { Intact: "a", Exceptional: "b", Flawless: "c", Radiant: "d" }, counts: { Intact: 2, Exceptional: 0, Flawless: null, Radiant: null },
+      total: null, rewards: [], ev: {} };
   } else if (route === "find") data = [];
   else if (!data) throw Error("Unexpected read " + route);
   if ("accountKey" in data) data.accountKey = key;
@@ -326,6 +340,28 @@ async function run() {
   moveButton(goalInputs()[1].value, "up").click();
   await pause(160);
   (innerWidth < 1000 ? $(".farming-editor") : $("#farmingGoals").closest("[data-settings-group]")).scrollIntoView({ block: "start" });
+  await visit("inventory");
+  const drawer = await import("/js/drawer.js");
+  const metricValues = () => [...document.querySelectorAll("#drawer .kv > div > b")].map(el => el.textContent);
+  for (const id of ["fixture-rifle", "fixture-part", "fixture-relic", "task:/Cell"]) {
+    await drawer.open(id);
+    check(!$("#drawer [data-count], #drawer [data-mastered], #drawer [data-clear-mastery]"), "Unexpected inventory editor for " + id);
+    if (id === "fixture-rifle") check($("#drawer [data-board]") && $("#drawer .part-stock").textContent.includes("0 / 1"), "Missing recipe count or board action");
+    if (id === "fixture-part") check(metricValues().includes("Unknown"), "Unobserved exact part count became zero");
+    if (id === "fixture-relic") check(sameOrder(metricValues().slice(-4), ["2", "0", "Unknown", "Unknown"]), "Refinement quantities lost their coverage");
+    if (id === "task:/Cell") check($("#drawer [data-target]").value === "4" && metricValues()[0] === "Unknown", "Missing target or invented resource count");
+    drawer.close();
+  }
+  holdNext("item");
+  const obsoleteDetail = drawer.open("fixture-part"); await requested;
+  const finishOldDetail = release;
+  owner = owner === "Alpha" ? "Beta" : "Alpha";
+  document.dispatchEvent(new Event("visibilitychange"));
+  await until(() => ready("inventory") && $("#acctBtn").textContent.includes(owner) && $("#drawer").hidden, "Account switch kept inventory drawer open");
+  await drawer.open("fixture-rifle");
+  finishOldDetail(); await obsoleteDetail;
+  check($("#drawer h2").textContent === "Braton Prime" && !$("#drawer [data-count]"), "Late item detail replaced the new account's drawer");
+  await pause(200);
   check(issues.length === 0, issues.join("; "));
 }
 try {

@@ -40,7 +40,7 @@ function board(data, filter) {
   const groups = [["Collect next", ["missing","resources"]], ["Foundry", ["ready","building"]], ["Awaiting confirmation", ["pending"]], ["Goals reached", ["done"]]];
   const visible = rows.filter(t => filter === "unfinished" ? t.state !== "done" : filter === "cave" ? t.cave === "current" : filter === "foundry" ? ["ready","building"].includes(t.state) : true);
   return `${review}
-    ${!data.inventoryKnown ? `<p class="callout">No inventory loaded: the colours only use counts you set by hand.</p>` : ""}
+    ${!data.inventoryKnown ? `<p class="callout">Waiting for inventory sync to confirm farming progress.</p>` : ""}
     ${data.inventoryKnown && !data.ranksKnown && ranked ? `<p class="callout info">Ranked mods and arcanes are counted from the next inventory read; until then only unranked copies count.</p>` : ""}
     ${visible.length ? groups.map(([label, states]) => {
       const goals = visible.filter(t => states.includes(t.state));

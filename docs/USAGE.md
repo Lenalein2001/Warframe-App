@@ -18,6 +18,8 @@ The panel opens for 20 seconds after a mission on the selected, identified accou
 
 ## Inventory and crafting uses
 
+Item details show inventory quantities and mastery as read-only values. You can still change farming targets and the number of copies to reserve. If an older profile has a manual mastery mark, **Clear manual mastery mark** returns that item to its recorded progress.
+
 In Inventory, combine **Weapons**, **Mastered** and **Crafting use** filters, or choose **Review mastered weapons** to show mastered weapons with no known crafting uses. **Clear filters** returns to all items. Open an item to see the recipes that consume it, quantities required, and the target items' mastery and ownership. Open a target to follow its next crafting use.
 
 No known crafting uses means no consuming recipes were found in the loaded catalog. Missing recipe data is shown separately. Mastery is account-wide: a second copy may still be unranked. Check upgrades and loadouts before selling in-game. The companion never sells items for you.

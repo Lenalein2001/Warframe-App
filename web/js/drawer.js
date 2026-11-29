@@ -195,8 +195,7 @@ async function setOnBoard(uid, on, accountKey) {
   return !!ok;
 }
 
-/** A selector that finds a control again after the drawer is redrawn: the stepper buttons by
- *  their label, the goal field. */
+/** Restore focus to the same control after a farming goal changes. */
 function focusKey(el) {
   if (el.matches("[data-target]")) return "[data-target]";
   const label = el.getAttribute("aria-label");
@@ -236,9 +235,10 @@ async function openTask(key, version, opts = {}, again = false) {
 }
 
 function taskView(t) {
+  const awaitingCount = t.held?.known === false || (t.kind === "item" && !t.inventoryKnown);
   return `<div class="dhead">${art(t.image, "xl")}<div class="grow"><h2>${esc(t.name)}</h2>
-      <div class="row wrap"><span class="pill ${TASK_PILL[t.state] || ""}">${esc(TASK_STATE[t.state] || t.state)}</span><span class="pill">${esc(t.sub)}</span></div>
-      <div class="task-line">${esc(t.note)}</div></div></div>
+      <div class="row wrap">${awaitingCount ? '<span class="pill">Awaiting inventory</span>' : `<span class="pill ${TASK_PILL[t.state] || ""}">${esc(TASK_STATE[t.state] || t.state)}</span>`}<span class="pill">${esc(t.sub)}</span></div>
+      ${awaitingCount ? "" : `<div class="task-line">${esc(t.note)}</div>`}</div></div>
     <div class="row wrap">
       ${t.kind === "item" ? `<button data-open="${esc(t.uid)}">Item details</button>` : ""}
       ${taskButton({ uid: t.uid, onBoard: t.onBoard })}
@@ -258,6 +258,7 @@ function partSources(p) {
 }
 
 function partLine(p) {
+  if (p.craftingCountKnown === false) return `<span class="muted">${fmt(p.need)} required / held unknown</span>`;
   if (p.have < p.need) return `<span class="warn-text">${fmt(p.have)} / ${fmt(p.need)} held · ${fmt(p.need - p.have)} missing</span>`;
   if (p.crafting) return `<span class="lotus">${fmt(p.have)} / ${fmt(p.need)} · ${fmt(p.crafting)} crafting in the foundry</span>`;
   if (p.recipeUnknown) return `<span class="amber">${fmt(p.have)} / ${fmt(p.need)} held · to craft, recipe unknown</span>`;
@@ -268,7 +269,7 @@ function partLine(p) {
 function taskItem(t) {
   const x = t.item;
   const parts = x.parts || [];
-  const missing = parts.filter((p) => p.have < p.need);
+  const missing = parts.filter((p) => p.craftingCountKnown !== false && p.have < p.need);
   // Start with what can be cracked right now, then what still drops.
   const priority = (p) => p.relics?.some((r) => r.owned && r.open) ? 0
     : p.relics?.some((r) => !r.vaulted) ? 1 : p.drops?.length ? 2 : 3;
@@ -283,7 +284,7 @@ function taskItem(t) {
       <div class="main"><div class="t">Credits</div>
         <div class="s">${t.credits.have == null ? "Held: unknown" : `${fmt(t.credits.have)} held`} · ${fmt(t.credits.need)} required${t.credits.have != null && t.credits.have < t.credits.need ? ` · <span class="warn-text">${fmt(t.credits.need - t.credits.have)} short</span>` : ""}</div></div></div>` : "";
   return `${next ? `<p class="muted" style="margin:12px 0 0">${esc(next)}</p>` : ""}
-    ${!t.inventoryKnown ? `<p class="callout" style="margin-top:12px">No inventory loaded: counts only include what you set by hand, and every part is taken to still need crafting.</p>` : ""}
+    ${!t.inventoryKnown ? `<p class="callout" style="margin-top:12px">Waiting for inventory sync to confirm crafting progress.</p>` : ""}
     ${parts.length ? `<div class="dsec"><h2>Parts</h2>
       ${!x.recipesAvailable ? `<p class="callout">Component recipes are unavailable. Connect to download the recipe data or check the wiki.</p>` : ""}
       ${parts.map((p) => `<div class="part">
@@ -305,7 +306,7 @@ function taskCount(t) {
   const ranks = (h.ranks || []).slice().sort((a, b) => b - a);
   const unranked = h.count - (t.kind === "arcane" ? ranks.reduce((s, r) => s + ((r + 1) * (r + 2)) / 2, 0) : ranks.length);
   const third = t.kind === "arcane" ? ["Rank reached", t.rank == null ? "–" : `${t.rank} / ${t.topRank}`]
-    : t.kind === "mod" ? ["Top rank", t.topRank == null ? "–" : String(t.topRank)]
+    : t.kind === "mod" ? ["Highest rank held", ranks.length ? fmt(ranks[0]) : h.ranks == null || h.known === false ? "Unknown" : h.count ? "0" : "None"]
       : ["Still to farm", fmt(Math.max(0, t.target - h.count))];
   const byRank = new Map();
   for (const r of ranks) byRank.set(r, (byRank.get(r) || 0) + 1);
@@ -313,13 +314,13 @@ function taskCount(t) {
   if (unranked > 0) pieces.push(`${fmt(unranked)} unranked`);
   const heldAs = ranks.length ? `Held: ${pieces.join(", ")}.` : "";
   return `<div class="kv" style="margin-top:14px">
-      <div><span>${t.kind === "resource" ? "Held" : "Copies held"}</span><b>${stepper(t.uid, h.count)}</b></div>
-      <div><span>Goal</span><b><input type="number" class="goal" min="1" step="1" data-target value="${esc(t.target)}" aria-label="How many to hold"></b></div>
-      <div><span>${third[0]}</span><b>${esc(third[1])}</b></div>
+      <div><span>${t.kind === "resource" ? "Held" : "Copies held"}</span><b>${h.known === false ? "Unknown" : fmt(h.count)}</b></div>
+      <div><span>Goal</span><b>${t.onBoard ? `<input type="number" class="goal" min="1" step="1" data-target value="${esc(t.target)}" aria-label="How many to hold">` : fmt(t.target)}</b></div>
+      <div><span>${third[0]}</span><b>${h.known === false && t.kind !== "mod" ? "Unknown" : esc(third[1])}</b></div>
     </div>
     ${t.kind === "arcane" && t.topRank != null ? `<p class="muted" style="font-size:13px">${fmt(t.targetDefault)} copies fuse to rank ${t.topRank}, its top rank. ${esc(heldAs)}</p>` : heldAs ? `<p class="muted" style="font-size:13px">${esc(heldAs)}</p>` : ""}
-    ${h.byHand ? `<p class="muted" style="font-size:13px">The count is the one you set; the next inventory read replaces it.</p>` : ""}
-    ${t.kind !== "resource" && t.inventoryKnown && h.ranks == null && !h.byHand ? `<p class="callout info">Ranked copies are counted from the next inventory read; until then only unranked ones count.</p>` : ""}
+    ${h.byHand ? `<p class="muted">Using a previously saved count until the next inventory sync.</p>` : ""}
+    ${t.kind !== "resource" && t.inventoryKnown && h.known === false ? `<p class="muted">Waiting for a full count of ranked and unranked copies.</p>` : ""}
     ${acquisition(t.name, t.drops, t.dropCoverage)}`;
 }
 
@@ -330,12 +331,6 @@ function wireTask(d, t, key, version) {
   if (back) back.onclick = () => { stack.pop(); open(stack[stack.length - 1], false); };
   for (const el of d.querySelectorAll("[data-open]")) {
     el.onclick = (e) => { e.stopPropagation(); if (el.dataset.relic) openRelic(el.dataset.relic); else open(el.dataset.open); };
-  }
-  for (const b of d.querySelectorAll("[data-count]")) {
-    b.onclick = async (e) => {
-      e.stopPropagation();
-      if (await act("manual/count", { accountKey: t.accountKey, uid: b.dataset.count, count: Math.max(0, +b.dataset.c) })) reload();
-    };
   }
   const goal = d.querySelector("[data-target]");
   if (goal) goal.onchange = async () => {
@@ -353,10 +348,6 @@ function wireTask(d, t, key, version) {
     if (on) reload();
     else { changed(); close(); }
   };
-}
-
-function stepper(uid, n) {
-  return `<span class="stepper"><button data-count="${esc(uid)}" data-c="${n - 1}" data-now="${n}" ${n <= 0 ? "disabled" : ""} aria-label="One fewer">−</button><b>${n}</b><button data-count="${esc(uid)}" data-c="${n + 1}" data-now="${n}" aria-label="One more">+</button></span>`;
 }
 
 function relicChips(relics) {
@@ -412,15 +403,16 @@ function acquisition(name, drops, coverage, extra = "") {
 function item(x) {
   const pct = x.maxRank ? Math.round((x.rank / x.maxRank) * 100) : 0;
   const parts = x.parts.map((p) => `<div class="part">
-      <div class="top">${art(p.image, "sm")}
+      <div class="top">${p.image ? art(p.image, "sm") : ""}
         <div class="grow"><button type="button" class="item-link ellipsis" data-open="${esc(p.uid)}">${esc(p.name)}</button>
           <div class="meta">${plat(p.price)} ${duc(p.ducats)} ${p.vaulted ? `<span class="pill vaulted">vaulted</span>` : ""}</div></div>
-        <div class="row"><span class="faint">${fmt(p.have)}/${fmt(p.need)} for crafting${p.exactHeld != null && p.exactHeld !== p.have ? " / exact:" : ""}</span>${stepper(p.uid, p.exactHeld ?? p.have)}</div>
+        <div class="part-stock"><b>${p.craftingCountKnown === false ? "Unknown" : fmt(p.have)} / ${fmt(p.need)}</b><small>for crafting</small>
+          ${p.exactHeld != null && (p.craftingCountKnown === false || p.exactHeld !== p.have) ? `<small>${fmt(p.exactHeld)} exact ${p.exactHeld === 1 ? "copy" : "copies"}</small>` : ""}</div>
       </div>
       ${p.relics.length ? `<div class="chips">${relicChips(p.relics)}</div>` : ""}
       ${p.drops?.length ? `<details class="more"><summary>Where to get this part (${p.drops.length})</summary><div class="list">${dropRows(p.drops)}</div></details>` : ""}
     </div>`).join("");
-  return `<div class="dhead">${art(x.image, "xl")}<div class="grow">
+  return `<div class="dhead">${x.image ? art(x.image, "xl") : ""}<div class="grow">
       <h2>${esc(x.name)}</h2>
       <div class="row wrap">${statusPill(x.status)}<span class="pill">${esc(x.category)}</span>
         ${x.masteryReq ? `<span class="pill" title="Mastery rank ${x.masteryReq} to build or trade it">${gimg(ICON.mastery, 14)}MR ${x.masteryReq}</span>` : ""}
@@ -432,33 +424,29 @@ function item(x) {
       <div><span>${x.isPrime ? "Set listing" : "Affinity"}</span><b>${x.isPrime ? plat(x.setPrice) : fmt(x.xp)}</b></div>
     </div>
     <div class="bar lotus" style="margin-top:10px"><i style="width:${pct}%"></i></div>
-    <div class="row" style="margin-top:12px">
-      ${x.status !== "mastered" || x.manual ? `<button data-mastered="${x.manual ? 0 : 1}">${icon("check")} ${x.manual ? "Unmark as mastered" : "Mark as mastered"}</button>` : ""}
+    <div class="row wrap item-actions">
       ${x.build?.pending ? '<span class="pill">Build recorded · awaiting sync</span>' : ""}
       ${x.build && (!x.build.pending || x.anotherBuild) ? `<button type="button" data-built>${x.build.pending ? "Record another build" : "Mark as built"}</button>` : ""}
       ${x.task ? taskButton(x.task) : ""}
-      ${x.manual ? '<span class="muted">Marked by hand.</span>' : ""}
+      ${x.manual ? '<button class="ghost" data-clear-mastery title="Remove this saved manual mastery mark">Clear manual mastery mark</button>' : ""}
       ${x.disposition > 0 ? `<a href="#rivens?weapon=${encodeURIComponent(x.name)}" data-leave>Riven ranges</a>` : ""}
     </div>
-    ${acquisition(x.name, x.drops, x.dropCoverage)}
     ${x.parts.length ? `<div class="dsec"><h2>Parts ${x.buildable ? `<span class="pill good" title="Counts may include unbuilt blueprints; check the foundry and resources">parts collected</span>` : ""}</h2>${parts}</div>` : ""}
     ${x.requires.length ? `<div class="dsec"><h2>Also needs</h2><div class="list">${x.requires.map((r) => `
       <div class="list-row click" data-open="${esc(r.uid)}"><div class="main"><div class="t">${r.count > 1 ? `${r.count} × ` : ""}${esc(r.name)}</div></div>${r.status ? statusPill(r.status) : ""}</div>`).join("")}</div></div>` : ""}
     ${x.resources.length ? `<div class="dsec"><h2>Resources per build</h2><div class="list">${resourceRows(x.resources)}</div></div>` : ""}
-
-`;
+    ${acquisition(x.name, x.drops, x.dropCoverage)}`;
 }
 
 function part(x) {
-  return `<div class="dhead">${art(x.image, "xl")}<div class="grow"><h2>${esc(x.name)}</h2>
+  return `<div class="dhead">${x.image ? art(x.image, "xl") : ""}<div class="grow"><h2>${esc(x.name)}</h2>
       <div class="row wrap">${x.vaulted ? `<span class="pill vaulted">Vaulted</span>` : x.relics.length ? `<span class="pill good">Drops now</span>` : ""}
         ${x.needed > x.have ? (x.craftingCountKnown === false ? '<span class="pill">Set shortage unknown</span>' : `<span class="pill lotus">${fmt(x.needed - x.have)} short for sets</span>`) : ""}</div></div></div>
     <div class="kv">
       <div><span>Price</span><b>${plat(x.price)}</b></div>
       <div><span>Ducats</span><b>${x.ducats ? duc(x.ducats) : "–"}</b></div>
-      <div><span>Exact part count</span><b>${stepper(x.uid, x.exactHeld ?? x.have)}</b></div>
+      <div><span>Exact copies held</span><b>${x.exactHeld == null ? "Unknown" : fmt(x.exactHeld)}</b>${x.savedCount ? "<small>Saved count</small>" : ""}</div>
     </div>
-    ${acquisition(x.name, x.drops, x.dropCoverage)}
     ${x.alternateHeld > 0 ? `<p class="muted">${fmt(x.alternateHeld)} alternate copies also count toward crafting.</p>` : ""}
     ${x.recipe ? recipeDetails(x.recipe) : !x.recipesAvailable ? `<p class="muted">Component recipes are unavailable; check the wiki.</p>` : ""}
     ${x.relics.length ? `<div class="dsec"><h2>Dropped by <span class="count">${x.relics.length}</span></h2><div class="list">${x.relics.map((r) => `
@@ -466,29 +454,30 @@ function part(x) {
         <div class="s">${esc(r.rarity || "")}${r.chance != null ? ` · ${r.chance}% intact` : ""}${r.owned ? ` · you own ${r.owned}` : ""}</div></div>
         ${r.open ? `<span class="pill lotus">Fissure open</span>` : ""}${r.vaulted ? `<span class="pill vaulted">Vaulted</span>` : ""}</div>`).join("")}</div></div>` : ""}
     ${x.usedIn.length ? `<div class="dsec"><h2>Builds</h2><div class="list">${x.usedIn.map((i) => `
-      <div class="list-row click" data-open="${esc(i.uid)}">${art(i.image, "sm")}<div class="main"><div class="t">${esc(i.name)}</div></div>${statusPill(i.status)}</div>`).join("")}</div></div>` : ""}`;
+      <div class="list-row click" data-open="${esc(i.uid)}">${art(i.image, "sm")}<div class="main"><div class="t">${esc(i.name)}</div></div>${statusPill(i.status)}</div>`).join("")}</div></div>` : ""}
+    ${acquisition(x.name, x.drops, x.dropCoverage)}`;
 }
 
 function relic(x) {
-  const counts = Object.entries(x.uids).map(([ref, uid]) => `<div><span>${esc(ref)}</span><b>${stepper(uid, x.counts[ref] || 0)}</b></div>`).join("");
+  const counts = Object.keys(x.uids).map(ref => `<div><span>${esc(ref)}</span><b>${x.counts[ref] == null ? "Unknown" : fmt(x.counts[ref])}</b></div>`).join("");
   const pct = (v) => (v == null ? "?" : `${Math.round(v * 10) / 10}%`);
   const rows = x.rewards.map((r) => `<div class="list-row click" data-open="${esc(r.uid)}">${art(r.image, "sm")}
       <div class="main"><div class="t">${esc(r.name)}${r.needed > r.have ? ` <span class="pill lotus">needed</span>` : ""}</div>
         <div class="s">${esc(r.rarity || "")} · ${pct(r.chance.Intact)} intact, ${pct(r.chance.Radiant)} radiant${r.have ? ` · you have ${r.have}` : ""}</div></div>
       <div style="text-align:right">${plat(r.price)}<div>${duc(r.ducats)}</div></div></div>`).join("");
-  return `<div class="dhead">${art(x.image, "xl")}<div class="grow"><h2>${esc(x.name)} Relic</h2>
+  return `<div class="dhead">${x.image ? art(x.image, "xl") : ""}<div class="grow"><h2>${esc(x.name)} Relic</h2>
       <button type="button" class="ghost" data-copy-relic="${esc(x.name)}" title="Copy the name for Warframe search">Copy name</button>
       <div class="row wrap">${era(x.era)}${x.vaulted ? `<span class="pill vaulted">Vaulted</span>` : ""}
         </div></div></div>
-    <section class="dsec"><h2>Where to open it now</h2><div data-open-locations role="status">Checking fissures...</div>
-      <a data-fissures href="#fissures?era=${encodeURIComponent(x.era)}">See compatible fissures</a></section>
-    ${acquisition(`${x.name} Relic`, x.drops, x.dropCoverage, x.vaulted ? '<p class="muted">Vaulted. Listed acquisition sources may be time-limited.</p>' : "")}
     <div class="kv">
-      <div><span>Owned</span><b>${fmt(x.total)}</b></div>
+      <div><span>Owned</span><b>${x.total == null ? "Unknown" : fmt(x.total)}</b></div>
       <div><span>Value radiant</span><b>${plat(x.ev.Radiant)}</b></div>
       <div><span>Value intact</span><b>${plat(x.ev.Intact)}</b></div>
     </div>
-    <div class="dsec"><h2>Owned by refinement</h2><div class="kv" style="grid-template-columns:repeat(4,minmax(0,1fr))">${counts}</div></div>
+    <div class="dsec"><h2>Owned by refinement</h2><div class="kv refinement-counts">${counts}</div></div>
+    <section class="dsec"><h2>Where to open it now</h2><div data-open-locations role="status">Checking fissures...</div>
+      <a data-fissures href="#fissures?era=${encodeURIComponent(x.era)}">See compatible fissures</a></section>
+    ${acquisition(`${x.name} Relic`, x.drops, x.dropCoverage, x.vaulted ? '<p class="muted">Vaulted. Listed acquisition sources may be time-limited.</p>' : "")}
     <div class="dsec"><h2>Rewards inside this relic</h2><div class="list">${rows}</div></div>`;
 }
 
@@ -500,16 +489,6 @@ function wire(d, x, version) {
   if (back) back.onclick = () => { stack.pop(); open(stack[stack.length - 1], false); };
   for (const el of d.querySelectorAll("[data-open]")) {
     el.onclick = (e) => { e.stopPropagation(); if (el.dataset.relic) openRelic(el.dataset.relic); else open(el.dataset.open); };
-  }
-  for (const b of d.querySelectorAll("[data-count]")) {
-    b.onclick = async (e) => {
-      e.stopPropagation();
-      const count = Math.max(0, +b.dataset.c);
-      for (const control of b.parentElement.querySelectorAll("button")) control.disabled = true;
-      const saved = await act("manual/count", { accountKey: x.accountKey, uid: b.dataset.count, count, expected: Number(b.dataset.now) });
-      if (saved) refresh();
-      else if (version === requestVersion) open(x.key, false);
-    };
   }
   for (const button of d.querySelectorAll("[data-copy-relic]")) button.onclick = () => copyRelic(button.dataset.copyRelic);
   const built = d.querySelector("[data-built]");
@@ -526,8 +505,10 @@ function wire(d, x, version) {
   if (board) board.onclick = async () => {
     if (await setOnBoard(board.dataset.uid, board.dataset.board === "1", x.accountKey)) refresh();
   };
-  const m = d.querySelector("[data-mastered]");
-  if (m) m.onclick = async () => {
-    if (await act("manual/mastered", { accountKey: x.accountKey, uid: x.uid, mastered: m.dataset.mastered === "1" }, "Saved")) refresh();
+  const clear = d.querySelector("[data-clear-mastery]");
+  if (clear && x.manual) clear.onclick = async () => {
+    clear.disabled = true;
+    if (await act("manual/mastered", { accountKey: x.accountKey, uid: x.uid, mastered: false }, "Manual mark cleared")) refresh();
+    else if (version === requestVersion) clear.disabled = false;
   };
 }

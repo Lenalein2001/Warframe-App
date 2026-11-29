@@ -87,7 +87,7 @@ The app combines several sources; none should be mistaken for a complete officia
 | Public catalogs and community services | Item definitions, recipes, drop tables, world state and market estimates. |
 | Public account profiles | Profile and mastery information; not a complete inventory. |
 | Local `EE.log` / `EE.cfg` | Account/session signals and interface scale, read without changing game files. |
-| Imports and manual tracking | User-supplied inventory snapshots, counts and collection progress. |
+| Imports and planning | Import an inventory snapshot, pin equipment, set farming targets and reserve copies for crafting. |
 | Optional process-memory capture | Read-only inventory refresh after live login or inventory sync events, including mission completion. Off by default. A manual read is also available. |
 | Screenshot/OCR fallback | Visible relic reward names and riven cards, processed locally. |
 

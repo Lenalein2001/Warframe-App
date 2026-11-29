@@ -151,7 +151,11 @@ public sealed class FarmingPlanner(GameView view)
         }
         else
         {
-            var held = Held(uid, thing.Kind); row["held"] = J.Node(new { count = held.Count, ranks = held.Ranks, byHand = held.ByHand }); row["target"] = task.Target ?? DefaultTarget(thing);
+            var held = Held(uid, thing.Kind);
+            var known = held.ByHand || (thing.Kind == "resource" ? view.RecordedStack(uid).HasValue :
+                held.Ranks != null && view.Inventory?.OptionalQuantitySections?.ContainsKey("RawUpgrades") == true);
+            row["held"] = J.Node(new { count = held.Count, ranks = held.Ranks, byHand = held.ByHand, known });
+            row["target"] = task.Target ?? DefaultTarget(thing);
             row["targetDefault"] = DefaultTarget(thing); row["topRank"] = thing.TopRank;
             if (thing.Kind == "arcane") row["rank"] = Enumerable.Range(0, (int)Math.Clamp(thing.TopRank ?? 0, 0, 100) + 1).Where(r => ArcaneCopies(r) <= held.Count).Select(r => (int?)r).LastOrDefault();
             row["drops"] = J.Array(view.Catalog.Drops.ForName(thing.Name)); row["dropCoverage"] = view.Coverage;

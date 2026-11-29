@@ -98,7 +98,7 @@ test("drawer controls submit the account from the detail response and reject inv
   function control(selector) {
     if (!controls.has(selector)) controls.set(selector, {
       dataset: {}, focus() {}, append() {}, querySelector: control,
-      querySelectorAll: key => key === "[data-count]" ? [control(key)] : []
+      querySelectorAll: () => []
     });
     return controls.get(selector);
   }
@@ -116,7 +116,7 @@ test("drawer controls submit the account from the detail response and reject inv
     const task = url.startsWith("/api/task?");
     return { ok: true, json: async () => task
       ? { accountKey: "original", uid: "/Ore", name: "Ore", kind: "resource", onBoard: true, held: { count: 1 }, target: 3 }
-      : { accountKey: "original", uid: "/Ore", key: "/Ore", name: "Ore", kind: "drop", task: { uid: "/Ore" } } };
+      : { accountKey: "original", uid: "/Gear", key: "/Gear", name: "Gear", kind: "item", manual: true, parts: [], resources: [], requires: [], task: { uid: "/Gear" } } };
   };
   await drawer.open("task:/Ore");
   const target = control("[data-target]");
@@ -125,18 +125,17 @@ test("drawer controls submit the account from the detail response and reject inv
   assert.equal(writes.length, 0);
   Object.assign(target, { value: "4", valueAsNumber: 4, reportValidity: () => true });
   await target.onchange();
-  const quantity = control("[data-count]");
-  quantity.dataset = { count: "/Ore", c: "2" };
-  await quantity.onclick({ stopPropagation() {} });
+  assert.doesNotMatch(control("#drawer").innerHTML, /data-count|One fewer|One more/);
   const board = control("[data-board]");
   board.dataset = { uid: "/Ore", board: "0" };
   await board.onclick();
-  await drawer.open("/Ore");
+  await drawer.open("/Gear");
+  assert.doesNotMatch(control("#drawer").innerHTML, /Mark as mastered|data-count/);
   await board.onclick();
   await control("[data-pin]").onclick();
-  control("[data-mastered]").dataset.mastered = "1";
-  await control("[data-mastered]").onclick();
-  assert.deepEqual(writes.map(([url]) => url), ["/api/manual/task", "/api/manual/count", "/api/manual/task",
+  await control("[data-clear-mastery]").onclick();
+  assert.deepEqual(writes.at(-1)[1], { accountKey: "original", uid: "/Gear", mastered: false });
+  assert.deepEqual(writes.map(([url]) => url), ["/api/manual/task", "/api/manual/task",
     "/api/manual/task", "/api/manual/pin", "/api/manual/mastered"]);
   assert.ok(writes.every(([, body]) => body.accountKey === "original"));
   assert.equal(writes[0][1].target, 4);

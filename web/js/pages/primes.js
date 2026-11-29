@@ -31,7 +31,7 @@ export default {
     const el = s => view.querySelector(s);
     view.innerHTML = `<div class="page"><div class="page-head"><div class="grow"><h1>Prime sets</h1>
       <p>Track the blueprints and parts for one set of each Prime.</p></div><a class="btn ghost" href="#farming?plan=relics">Plan relic runs</a></div>
-      ${!data.inventoryKnown ? '<p class="callout">No inventory loaded. Progress uses manually recorded copies.</p>' : ""}
+      ${!data.inventoryKnown ? '<p class="callout">Waiting for inventory sync to confirm set progress.</p>' : ""}
       ${data.pending ? '<p class="callout info">Progress includes <a href="#inventory?pending=1">records awaiting sync</a>.</p>' : ""}
       <div class="toolbar"><input type="search" data-search placeholder="Set or part" aria-label="Search sets or parts" value="${esc(filters.q)}">
       <label>Progress <select data-progress>${options.map(([v,t])=>`<option value="${v}"${v === filters.show ? " selected" : ""}>${t}</option>`).join("")}</select></label>

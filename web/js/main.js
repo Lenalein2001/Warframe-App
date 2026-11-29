@@ -379,7 +379,7 @@ document.addEventListener("wheel", (e) => {
 
 $("#openPalette").onclick = () => palette.open();
 palette.setPages(PAGES);
-// A change made in the drawer (a count, "mark as mastered") shows on the page behind it, and in
+// A change made in the drawer (a pin or farming goal) shows on the page behind it, and in
 // the sidebar's counts at once rather than at the next poll.
 window.addEventListener("wfp:appearance", () => poll(true));
 window.addEventListener("wfp:changed", () => { app.refresh(); poll(); });

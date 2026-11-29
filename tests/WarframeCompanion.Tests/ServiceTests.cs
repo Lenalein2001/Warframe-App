@@ -395,6 +395,34 @@ public static class ServiceTests
             Equal(0L, plan.Parts[0].Builds); Equal(0, plan.Materials.Count); // crafted component is already present
             Equal(21L, FarmingPlanner.ArcaneCopies(5));
         }));
+        test("Item details distinguish absent inventory, partial stacks, known zero and saved counts", () => WithView((view, _) =>
+        {
+            var manual = new ManualState();
+            var empty = new GameView(view.Catalog, null, null, manual, view.Market);
+            var uid = view.Catalog.Items["/Frame"].Components.Single().Uid;
+            Equal(true, empty.Detail(uid)!["exactHeld"] == null);
+            Equal(false, J.B(new FarmingPlanner(empty).Detail("/Cell")!["held"]?["known"]));
+            var partial = new GameView(view.Catalog, view.Inventory! with { Complete = false }, null, manual, view.Market);
+            var relic = partial.Detail("Lith T1")!;
+            Equal(2L, J.N(relic["counts"], "Intact"));
+            Equal(true, relic["counts"]?["Radiant"] == null && relic["total"] == null);
+            var full = new GameView(view.Catalog, view.Inventory! with { Complete = true }, null, manual, view.Market);
+            Equal(0L, J.N(full.Detail("Lith T1")!["counts"], "Radiant", -1));
+            Equal(2L, J.N(full.Detail("Lith T1"), "total"));
+            manual.Counts[uid] = new(4, 90);
+            Equal(4L, J.N(empty.Detail(uid), "exactHeld"));
+            Equal(true, J.B(empty.Detail(uid)!["savedCount"]));
+            Equal(false, J.B(full.Detail(uid)!["savedCount"]));
+            Equal(1L, J.N(full.Detail(uid), "exactHeld"));
+            Equal(4L, manual.Counts[uid].Count);
+            view.Catalog.Lookup["/Mod"] = new("/Mod", "Fixture Mod", "Mods", null);
+            var ranked = InventoryParser.Parse(Encoding.UTF8.GetBytes("""{"MiscItems":[],"Upgrades":[],"RawUpgrades":[{"ItemType":"/Mod","ItemCount":2}]}"""), "fixture", false);
+            var mod = new GameView(view.Catalog, ranked, null, manual, view.Market);
+            var held = new FarmingPlanner(mod).Detail("/Mod")!["held"];
+            Equal(true, J.B(held?["known"])); Equal(2L, J.N(held, "count"));
+            var incomplete = new GameView(view.Catalog, ranked with { OptionalQuantitySections = null }, null, manual, view.Market);
+            Equal(false, J.B(new FarmingPlanner(incomplete).Detail("/Mod")!["held"]?["known"]));
+        }));
         test("Search token prefixes and source-backed collection contracts", () => WithView((view, _) =>
         {
             Equal<int?>(2, GameView.MatchRank("Test Prime Neuroptics", "test neu"));

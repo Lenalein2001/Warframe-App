@@ -158,7 +158,7 @@ export default {
     const chips = [...kinds].sort((a, b) => b[1] - a[1]);
     const reviewOpen = view.querySelector("#weapon-review")?.open ?? (st.weapons || st.mastered || !!st.crafting);
     view.innerHTML = `<div class="page">
-      <div class="page-head"><div><h1>Inventory</h1><p>${fmt(items.length)} stacks - ${esc(data.source || "")} ${ago(data.imported)}</p></div></div>
+      <div class="page-head"><div><h1>Inventory</h1><p>${fmt(items.length)} ${items.length === 1 ? "stack" : "stacks"} - ${esc(data.source)}${data.imported ? " " + ago(data.imported) : ""}</p></div></div>
       ${navigation(tab)}${pending}<div class="tiles cur-row">${cur("platinum", c.platinum, "Platinum")}${cur("credits", c.credits, "Credits")}${cur("endo", c.endo, "Endo")}${cur("ducats", c.ducats, "Ducats")}</div>
       <div class="toolbar">
         <input type="search" id="q" placeholder="Search the inventory" value="${esc(st.q)}" aria-label="Search">
