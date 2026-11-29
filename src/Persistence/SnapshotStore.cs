@@ -329,14 +329,19 @@ public sealed partial class SnapshotStore
         return list;
     }
 
-    public void ClearCurrent(string account)
+    public void ClearCurrent(string account, long? expectedBaseline = null)
     {
         InventoryParser.ValidateAccount(account);
         using var db = Open(); using var cmd = db.CreateCommand();
         using var tx = db.BeginTransaction();
         cmd.Transaction = tx;
-        cmd.CommandText = "DELETE FROM current_snapshots WHERE account=$account; UPDATE inventory_actions SET settled=1,effects='[]' WHERE inventory_account=$account AND settled=0";
-        cmd.Parameters.AddWithValue("$account", account); cmd.ExecuteNonQuery();
+        cmd.CommandText = "DELETE FROM current_snapshots WHERE account=$account AND ($baseline IS NULL OR snapshot_id=$baseline)";
+        cmd.Parameters.AddWithValue("$account", account);
+        cmd.Parameters.AddWithValue("$baseline", (object?)expectedBaseline ?? DBNull.Value);
+        if (cmd.ExecuteNonQuery() == 0 && expectedBaseline.HasValue)
+            throw new InventoryException("Inventory changed. Review the current snapshot again.");
+        cmd.CommandText = "UPDATE inventory_actions SET settled=1,effects='[]' WHERE inventory_account=$account AND settled=0";
+        cmd.ExecuteNonQuery();
         tx.Commit();
     }
 

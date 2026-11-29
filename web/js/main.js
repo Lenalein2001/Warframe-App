@@ -175,7 +175,7 @@ function showUpdate(u) {
 // A click beside the box closes it too.
 $("#update").addEventListener("click", (e) => { if (e.target.id === "update") closeUpdate(); });
 
-let polling = null;
+let polling = null, lastOwner;
 function poll() {
   return polling ??= pollOnce().finally(() => { polling = null; });
 }
@@ -183,6 +183,9 @@ function poll() {
 async function pollOnce() {
   try {
     app.state = await api("state");
+    const owner = app.state.account?.key ?? null;
+    if (lastOwner !== undefined && owner !== lastOwner && drawer.isOpen()) drawer.close();
+    lastOwner = owner;
   } catch {
     app.state = null;
   }
@@ -196,9 +199,10 @@ async function pollOnce() {
   if (app.state && page.onState) page.onState(app.state);
 }
 
-let current = null;
+let current = null, navigation = 0;
 
 async function go(keepScroll = false) {
+  const turn = ++navigation, hash = location.hash;
   const { page, params } = route();
   renderNav();
   for (const t of app.timers) clearInterval(t);
@@ -219,9 +223,11 @@ async function go(keepScroll = false) {
   try {
     await page.render(view, params, app);
   } catch (e) {
+    if (turn !== navigation || hash !== location.hash) return;
     view.innerHTML = `<div class="page"><div class="page-head"><div><h1>${esc(page.title)}</h1></div></div>
       <div class="callout">${esc(e.message)}</div></div>`;
   }
+  if (turn !== navigation) return;
   hydrateIcons(view);
   if (keepScroll) view.scrollTop = scroll;
   else view.focus();

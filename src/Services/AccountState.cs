@@ -16,7 +16,10 @@ public sealed class ManualState
     public List<FarmingTask> Tasks { get; set; } = [];
     public Dictionary<string, int> KeepCopies { get; set; } = [];
 }
-public sealed record Profile(string? Name, string? Id, long? MasteryRank, Dictionary<string, long> Xp, Progress? Progress, Standing? Standing, double Fetched, string Source);
+public sealed record Profile(string? Name, string? Id, long? MasteryRank, Dictionary<string, long> Xp, Progress? Progress, Standing? Standing, double Fetched, string Source)
+{
+    public double? InventoryTimestamp { get; init; }
+}
 public sealed class AccountState
 {
     public required string Key { get; set; }
@@ -73,6 +76,6 @@ public sealed class StateStore
         payload.Remove("AccountId");
         var parsed = InventoryParser.Parse(JsonSerializer.SerializeToUtf8Bytes(payload), "profile");
         return new(GameLog.PlayerName(J.S(Find(root, "DisplayName"))), id, J.Get(root, "PlayerLevel") == null && Find(root, "PlayerLevel") == null ? null : J.N(Find(root, "PlayerLevel")),
-            parsed.Xp, parsed.Progress, parsed.Standing, J.Now, "Imported profile file");
+            parsed.Xp, parsed.Progress, parsed.Standing, J.Now, "Imported profile file") { InventoryTimestamp = parsed.SourceTimestamp };
     }
 }

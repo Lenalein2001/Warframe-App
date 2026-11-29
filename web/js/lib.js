@@ -162,6 +162,7 @@ export function pickJson() {
   return new Promise((resolve) => {
     const inp = $("#filePick");
     inp.value = "";
+    inp.oncancel = () => resolve(null);
     inp.onchange = async () => {
       const f = inp.files[0];
       if (!f) return resolve(null);

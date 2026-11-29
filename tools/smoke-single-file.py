@@ -59,6 +59,9 @@ with tempfile.TemporaryDirectory(prefix='wfc-single-file-') as temporary:
             assert inventory['accountKey'] is None and inventory['pendingGroups'] == []
             primes = request('api/primes/overview')
             assert primes['accountKey'] is None and primes['tracked'] == [] and not primes['inventoryKnown']
+            assert request('js/account-report.js')
+            for route in ('world', 'standing'):
+                assert request('api/' + route)['accountKey'] is None
             assert request('js/foundry-queue.js')
             details = request('api/overview/details')
             assert details['accountKey'] is None and details['history']['entries'] == []

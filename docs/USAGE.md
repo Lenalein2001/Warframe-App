@@ -85,3 +85,11 @@ Windows startup errors use a native message box. Headless commands report errors
 `startup-timing.log` records elapsed startup phases, including native window creation. It contains fixed stage names and timings only. This separates backend readiness from actual window startup; headless startup checks do not validate WebView rendering.
 
 If most of the delay occurs before managed entry, Windows may be checking the executable before it can run. Application-control policies can perform external reputation checks even in audit mode. An administrator can inspect Code Integrity events and a Windows performance recording to distinguish this from application initialization. Any machine-specific trust rule should cover reviewed binary hashes or an approved signer; the companion does not change security policies or add antivirus exclusions.
+
+### World, Standing and Settings
+
+World groups events and missions under **Active now**, Circuit rotations under **Weekly and Duviri**, and trader offers under **Vendors**. Daily and weekly reset times appear above each group.
+
+In Standing, **Thresholds and hand-ins** lists syndicates with a full standing bar or medallions you hold. A standing threshold can be met while the sacrifice is still missing. **Unknown** means the companion lacks a dated balance for that pool since the daily reset.
+
+In **Settings > Accounts and inventory**, file imports apply to the account shown when the file picker opened. **Clear snapshot** requires confirmation for the displayed snapshot and pending records. Older snapshots stay in history.

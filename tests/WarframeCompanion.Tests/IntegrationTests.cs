@@ -1101,6 +1101,8 @@ public static class IntegrationTests
         }
         foreach (var route in new[] { "state", "settings", "mastery", "primes", "inventory", "foundry", "relics", "trade", "find?q=foo", "find-task?q=foo", "tasks", "world", "fissures", "rivens", "history", "rewards", "riven/result", "hotkeys", "standing", "search?q=foo" }) await Get("/api/" + route);
         Check(J.A(await Get("/api/state"), "accounts").Count() == 0, "Isolated server observed the real game");
+        await Post("sources/inventory", """{"accountKey":null,"file":{}}""", HttpStatusCode.BadRequest);
+        Check(J.A(await Get("/api/state"), "accounts").Count() == 0, "An invalid first import created an empty account");
         var assembly = typeof(CompanionServer).Assembly;
         foreach (var name in assembly.GetManifestResourceNames().Where(n => n.StartsWith("web/", StringComparison.Ordinal)))
         {
@@ -1135,7 +1137,9 @@ public static class IntegrationTests
         Check(J.S(J.A(await Get("/api/history"), "entries").Single(), "picked") == "/Part", "HTTP history lost the pick");
         var partial = await Post("inventory/import", "{\"MiscItems\":[],\"LastInventorySync\":101}"); Check(!J.B(partial["promoted"]), "Partial import erased confirmed data");
         var store = new SnapshotStore(Path.Combine(directory, "companion.sqlite")); Check(store.Current("0123456789abcdef01234567")!.Counts["/Part"] == 7, "Confirmed count lost");
-        await Post("inventory/clear", "{}"); Check(store.Current("0123456789abcdef01234567") == null, "Clear did not clear current pointer");
+        var beforeClear = await Get("/api/state");
+        var review = beforeClear["sources"]!["inventory"]!;
+        await Post("inventory/clear", J.Node(new { accountKey = account, baseline = review["baseline"], pendingSig = review["pendingSig"] }).ToJsonString()); Check(store.Current("0123456789abcdef01234567") == null, "Clear did not clear current pointer");
         Check(store.History("0123456789abcdef01234567").Count == 2, "Clear destroyed history");
         using var empty = await client.PostAsync("/api/window/show", null); Check(empty.IsSuccessStatusCode, "Empty hotkey POST failed");
     }

@@ -8,6 +8,60 @@ internal static class PendingInventoryTests
 {
     internal static void Register(Action<string, Action> test)
     {
+        test("Settings imports and clearing reject switched accounts and superseded inventory reviews", () =>
+        {
+            using var f = new Fixture();
+            f.Import(f.At - 10, guns: 1);
+            JsonNode Review()
+            {
+                var state = f.Get("state"); var inv = state["sources"]!["inventory"]!;
+                return J.Node(new { accountKey = state["account"]!["key"], baseline = inv["baseline"], pendingSig = inv["pendingSig"] });
+            }
+            var first = Review();
+            var profile = J.Node(new { accountKey = "first", file = new JsonObject { ["XPInfo"] = new JsonArray(), ["DisplayName"] = "First" } });
+            var import = J.Node(new { accountKey = "first", file = new JsonObject { ["LastInventorySync"] = f.At, ["MiscItems"] = new JsonArray(), ["Suits"] = new JsonArray(), ["Recipes"] = new JsonArray(), ["XPInfo"] = new JsonArray() } });
+            f.Switch("second");
+            foreach (var (route, body) in new[] { ("sources/inventory", import), ("sources/profile", profile), ("inventory/clear", first) })
+                Reject(() => f.Send(route, body), "Switched account accepted " + route);
+            Check(f.Raw == null && f.View.Profile == null, "Stale settings actions modified the second account");
+            f.Switch("first");
+            f.Send("sources/profile", profile);
+            f.Send("sources/inventory", import);
+            Reject(() => f.Send("inventory/clear", first), "Old review cleared a new sync");
+            var current = Review();
+            f.Pick(f.Screen(f.At + 1), "/Reward");
+            Reject(() => f.Send("inventory/clear", current), "New pending reward was silently cleared");
+            Reject(() => f.Send("inventory/clear", new JsonObject()), "Unbound clear succeeded");
+            Check(f.Raw != null, "Rejected clear modified the current snapshot");
+            f.Send("inventory/clear", Review());
+            Check(f.Raw == null && f.View.Profile != null, "Reviewed clear removed more than the current inventory");
+        });
+
+        test("Standing merges each daily pool independently and keeps unread, undated and pre-reset balances unknown", () =>
+        {
+            using var f = new Fixture();
+            f.Import(f.At);
+            var view = f.View;
+            view.Catalog.SyndicateExport = J.Node(new { Faction = new { dailyLimitBin = "STANDING_LIMIT_BIN_NORMAL" },
+                Cetus = new { dailyLimitBin = "STANDING_LIMIT_BIN_CETUS" }, Other = new { dailyLimitBin = "STANDING_LIMIT_BIN_OTHER" } });
+            var balances = new Standing([], new() { ["DailyAffiliation"] = 0 }, 0);
+            var profile = new Profile("First", null, 5, [], null, balances, f.At, "DE profile");
+            var inv = f.Raw! with { SourceTimestamp = f.At, Standing = new([], new() { ["DailyAffiliationCetus"] = 17 }, null) };
+            JsonObject Report(InventorySnapshot snapshot, Profile p) =>
+                new StandingService(new GameView(view.Catalog, snapshot, p, new(), view.Market)).Summary(5, null);
+            JsonNode Pool(JsonNode report, string key) => J.A(report, "pools").Single(r => J.S(r, "key") == key);
+            var report = Report(inv, profile);
+            Check(J.B(Pool(report, "DailyAffiliation")["read"]) && J.N(Pool(report, "DailyAffiliation"), "left") == 0 &&
+                J.N(Pool(report, "DailyAffiliationCetus"), "left") == 17 && Pool(report, "DailyAffiliationOther")["left"] == null &&
+                J.B(report["focus"]!["read"]), "Partial readings erased an independent pool or turned unknown into a daily allowance");
+            report = Report(inv with { SourceTimestamp = f.At - 86400 }, profile with { Source = "Imported profile file" });
+            Check(J.A(report, "pools").All(r => !J.B(r["read"]) && r["left"] == null) && report["focus"]!["left"] == null,
+                "Import time or yesterday's snapshot supplied today's balance");
+            report = Report(inv with { SourceTimestamp = null }, profile with { Source = "Imported profile file", InventoryTimestamp = f.At });
+            Check(J.B(Pool(report, "DailyAffiliation")["read"]) && !J.B(Pool(report, "DailyAffiliationCetus")["read"]),
+                "Dated and undated imports were treated alike");
+        });
+
         test("Farming keeps ready, building and unconfirmed equipment when clearing reached goals", () =>
         {
             using var fixture = new Fixture();

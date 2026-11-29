@@ -145,7 +145,7 @@ function standingCard(s) {
       <span class="num ${p.left === 0 ? "warn-text" : "muted"}" style="width:92px;text-align:right">${p.left == null ? "Unknown" : p.left === 0 ? "capped" : `${fmt(p.left)} left`}</span></div>`;
   return `<div class="row" style="margin-bottom:6px"><span class="muted grow" style="font-size:13px">${s.cap ? `${fmt(s.cap)} a day per pool` : "Mastery rank unknown"}${used.length ? "" : s.pools.some(p => p.left != null) ? " - no standing earned in the recorded pools" : " - daily balance unknown"}</span>
       <span class="muted" style="font-size:13px">resets in ${countdown(s.reset, "a moment")}</span></div>
-    ${ready.length ? `<div class="chips" style="margin:0 0 8px">${ready.map((r) => `<span class="chip ${r.atCap ? "open" : ""}" data-syn="${esc(r.tag)}">${sigil(r.rankIcon || r.icon, 18)}${esc(r.name)}: ${r.atCap ? "rank up" : "full"}</span>`).join("")}</div>` : ""}
+    ${ready.length ? `<div class="chips" style="margin:0 0 8px">${ready.map((r) => `<span class="chip ${r.atCap ? "open" : ""}" data-syn="${esc(r.tag)}">${sigil(r.rankIcon || r.icon, 18)}${esc(r.name)}: ${r.atCap ? "standing requirement met" : "full"}</span>`).join("")}</div>` : ""}
     <div class="list">${rows.slice(0, 7).map(pool).join("")}</div>`;
 }
 

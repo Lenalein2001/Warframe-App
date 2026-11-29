@@ -3,8 +3,18 @@
 import { $, act, ago, api, esc, fmt, pickJson, toast } from "../lib.js";
 import { gimg, ICON, mrBadge } from "../game.js";
 
-let s = {};
+import { sectionNav } from "../account-report.js";
+
+const groups = [["accounts", "Accounts and inventory"], ["overlays", "Overlays and hotkeys"], ["notifications", "Notifications"], ["advanced", "Files and advanced"]];
+let s = {}, version = 0, pendingClear = null;
 let readingMemory = false;
+
+function replaceChanged(container, html) {
+  if (container.dataset.lastMarkup === html) return false;
+  container.innerHTML = html;
+  container.dataset.lastMarkup = html;
+  return true;
+}
 
 const dot = (cls) => `<span class="dot ${cls}"></span>`;
 const SOURCE = { saved: "linked earlier", "EE.log": "read from EE.log", "entered by you": "entered by you", Settings: "set in Settings", "DE profile": "from its profile" };
@@ -20,7 +30,7 @@ const text = (k, label, d, placeholder = "") => setting(label, d,
 const select = (k, label, d, options) => setting(label, d,
   `<select data-k="${k}" aria-label="${esc(label)}">${options.map(([v, l]) => `<option value="${esc(v)}" ${s[k] === v ? "selected" : ""}>${esc(l)}</option>`).join("")}</select>`);
 
-const section = (title, body, id = "") => `<div class="card" ${id ? `id="${id}"` : ""}><div class="card-head"><h2>${title}</h2></div>${body}</div>`;
+const section = (group, title, body) => `<div class="card" data-settings-group="${group}"><div class="card-head"><h2>${title}</h2></div>${body}</div>`;
 
 // ------------------------------------------------------------------ live status blocks
 
@@ -30,17 +40,17 @@ function sources(S) {
   const tools = src.tools || {};
   const row = (cls, title, detail, actions = "") => `<div class="list-row">${dot(cls)}<div class="main"><div class="t">${title}</div><div class="s" style="white-space:normal">${detail}</div></div>${actions}</div>`;
   return `<div class="list">
-    ${row(src.eeLog.path ? "on" : "warn", "Game log", src.eeLog.path ? `<code>${esc(src.eeLog.path)}</code>${src.eeLog.active ? " · game running" : ""}` : src.eeLog.searching ? "Searching…" : "Not found - set its path under Files.")}
+    ${row(src.eeLog.path ? "on" : "warn", "Game log", src.eeLog.path ? `<code>${esc(src.eeLog.path)}</code>${src.eeLog.active ? " · game running" : ""}` : src.eeLog.searching ? "Searching…" : 'Not found - set its path in <a href="#settings?section=advanced">Files and advanced</a>.')}
     ${row(src.profile.fetched ? "on" : src.profile.error ? "warn" : "", `Public profile${acc.name ? ` <span class="muted" style="font-weight:400">· ${esc(acc.name)}</span>` : ""}`,
       (src.profile.fetched ? `${fmt(src.profile.items)} items with mastery · ${ago(src.profile.fetched)}` : "Not loaded") + (src.profile.error ? `<br><span class="warn-text">${esc(src.profile.error)}</span>` : ""),
       `<button data-act="profile" ${acc.id ? "" : "disabled"}>Refresh</button><button data-act="profileFile">Import file</button>`)}
     ${row(src.inventory.source ? "on" : "", "Inventory",
       src.inventory.source ? `${fmt(src.inventory.stacks)} stacks · ${esc(src.inventory.source)} · ${ago(src.inventory.imported)}` : "None - parts, relics, currencies and medallions need one (memory scan or an inventory.json).",
-      `<button data-act="inventory">Import file</button>${src.inventory.source ? `<button data-act="forget" class="ghost">Forget</button>` : ""}`)}
+      `<button data-act="inventory">Import file</button>${src.inventory.source ? `<button data-act="forget" class="ghost">${pendingClear === sourceReview(S) ? "Confirm clear" : "Clear snapshot"}</button>` : ""}`)}
     ${row(tools.tesseract && tools.screenshot ? "on" : "warn", "Screen reader",
       `${tools.tesseract ? "tesseract" : `<span class="warn-text">OCR not installed</span>`} · ${tools.screenshot ? esc(tools.screenshot) : `<span class="warn-text">no screenshot tool</span>`}`)}
     ${row(src.market.error ? "warn" : "on", "warframe.market", src.market.error ? esc(src.market.error) : `Live${src.market.queued ? ` · ${src.market.queued} prices queued` : ""}`)}
-  </div>`;
+  </div>${pendingClear === sourceReview(S) ? `<p role="status" class="callout">Clear the current inventory and settle pending records for ${esc(acc.name || "this account")}? Snapshot history is kept. <button type="button" data-act="cancelClear">Cancel</button></p>` : ""}`;
 }
 
 // ------------------------------------------------------------------ accounts
@@ -50,7 +60,7 @@ let forgetting = { key: null, t: 0 };
 
 function accounts(S) {
   const list = S.accounts || [];
-  const linkForm = (key) => `<div class="row" style="margin-top:8px"><input type="text" class="acc-id" data-for="${esc(key || "")}" placeholder="Account id (24 characters, 0-9 a-f)" spellcheck="false" style="width:300px">
+  const linkForm = (key) => `<div class="row" style="margin-top:8px"><input type="text" class="acc-id" aria-label="Warframe account ID" data-for="${esc(key || "")}" placeholder="Account id (24 characters, 0-9 a-f)" spellcheck="false" style="width:min(300px,100%)">
       <button data-link="${esc(key || "")}">Link</button></div>`;
   if (!list.length) {
     return `<div class="empty"><b>No account yet</b>One is added when the game logs in. You can also enter your account id.</div>${linkForm(null)}`;
@@ -68,7 +78,7 @@ function accounts(S) {
             · profile ${a.profile ? ago(a.profile) : "not loaded"} · inventory ${a.inventory ? ago(a.inventory) : "none"}</div>
           ${a.profileError ? `<div class="s warn-text">${esc(a.profileError)}</div>` : ""}</div>
         ${a.active ? "" : `<button data-show="${esc(a.key)}">Show</button>`}
-        <button class="${confirming(a.key) ? "danger" : "ghost"}" data-forget="${esc(a.key)}">${confirming(a.key) ? "Delete its data?" : "Forget"}</button></div>
+        <button class="${confirming(a.key) ? "danger" : "ghost"}" data-forget="${esc(a.key)}">${confirming(a.key) ? "Remove this profile?" : "Forget"}</button></div>
       ${a.id ? "" : linkForm(a.key)}
       ${ids ? `<div class="muted" style="font-size:13px;margin-top:8px">Ids seen in EE.log while ${esc(a.name)} played:</div>${ids}` : ""}
     </div>`;
@@ -101,23 +111,29 @@ export default {
   title: "Settings",
   icon: "settings",
   async render(view, params, app) {
-    s = await api("settings");
+    const render = ++version, route = location.hash;
+    const result = await api("settings");
+    if (render !== version || location.hash !== route) return;
+    s = result;
+    pendingClear = null;
+    const selected = groups.some(([v]) => v === params.get("section")) ? params.get("section") : "accounts";
     const S = app.state;
     const tools = S.sources.tools || {};
     // Windows copies the screen itself and has one kind of overlay, so those choices are Linux's.
     const linux = S.os !== "windows";
     view.innerHTML = `<div class="page"><div class="page-head"><div><h1>Settings</h1><p>Changes save as you make them.</p></div></div>
+    ${sectionNav("settings", "section", groups, selected, "Settings sections")}
     <div class="settings">
-      ${section("Accounts", `<div id="accounts">${accounts(S)}</div>`)}
+      ${section("accounts", "Accounts", `<div id="accounts">${accounts(S)}</div>`)}
 
-      ${section("Sources", `<div id="sources">${sources(S)}</div>`)}
+      ${section("accounts", "Sources", `<div id="sources">${sources(S)}</div>`)}
 
-      ${section("Memory scan", `
+      ${section("accounts", "Memory scan", `
         <p class="muted">Refreshes inventory after login and mission syncs. You can also read once on demand or import inventory JSON above.</p>
         ${toggle("memory_scan_enabled", "Read inventory from game memory", "Off by default. Use at your own risk.")}
         <div id="memscan">${memscan(S)}</div>`)}
 
-      ${section("Notifications", `
+      ${section("notifications", "Notifications", `
         <p class="muted">Uses your desktop's native notifications and respects its notification settings.</p>
         ${S.desktop ? `<button id="testNotification" style="margin-bottom:12px">Send a test notification</button>` : `<p class="muted">Open the desktop app to receive notifications.</p>`}
         ${toggle("notify_fissures", "Watched fissures", `Watch a tier and mission with the bell on the Fissures page. Watching ${s.fissure_watch.length}: <a href="#fissures">manage</a>.`)}
@@ -125,7 +141,7 @@ export default {
         ${toggle("notify_foundry", "Foundry builds finish", "Needs an inventory.")}
         ${toggle("notify", "Every reward screen", "The overlay already shows the prices; this adds a desktop notification.")}`)}
 
-      ${section("Reward screen and riven overlays", `
+      ${section("overlays", "Reward screen and riven overlays", `
         <div id="ocrSetup">${ocrSetup(tools)}</div>
         ${toggle("ocr_enabled", "Read the reward screen when it opens", "Triggered by the game log; the hotkey below works any time.")}
         ${toggle("overlay_enabled", "Show prices over the game", "A panel under each reward card, gone when the reward screen closes. Clicks pass through to the game.")}
@@ -138,13 +154,13 @@ export default {
         ${!linux ? "" : select("screenshot_tool", "Screenshot tool", "", [["auto", "Automatic" + (tools.screenshot ? ` (${tools.screenshot})` : "")], ["grim", "grim (Hyprland, Sway)"], ["spectacle", "Spectacle (KDE)"], ["gnome-screenshot", "GNOME Screenshot"], ["maim", "maim (X11)"], ["scrot", "scrot (X11)"], ["import", "ImageMagick import (X11)"]])}
         ${S.desktop ? `<div class="row" style="margin-top:12px"><button id="testOverlay">Show a test overlay</button><span class="muted" style="font-size:13px">Sample rewards, where the panels will appear for four cards.</span></div>` : ""}`)}
 
-      ${section("Hotkeys", `
+      ${section("overlays", "Hotkeys", `
         ${text("hotkey_rewards", "Read the reward screen", "")}
         ${text("hotkey_riven", "Grade the riven on screen", "")}
         <div class="row" style="margin-top:12px"><button id="installKeys">${linux ? "Install hotkeys" : "Register hotkeys"}</button><span class="muted" id="keysNote" style="font-size:13px"></span></div>
         <pre class="lines" id="keysLines"></pre>`)}
 
-      ${section("Account and files", `
+      ${section("advanced", "Account and files", `
         ${select("platform", "Platform", "", [["pc", "PC"], ["ps4", "PlayStation"], ["xb1", "Xbox"], ["swi", "Switch"]])}
         ${toggle("profile_auto_refresh", "Refresh the public profile while playing", "DE rate-limits this; keep the interval long.")}
         ${number("profile_refresh_minutes", "Minutes between refreshes", "At least 10.", { min: 10, max: 1440 })}
@@ -153,16 +169,21 @@ export default {
         ${number("price_cache_minutes", "Keep bulk prices for", "Minutes. Reward-screen prices refresh after 15 minutes regardless.", { min: 5, max: 1440 })}
         ${number("port", "Engine port", "Takes effect after a restart.", { min: 1024, max: 65535 })}`)}
 
-      <div class="row"><button id="reload">Re-download game data</button><span class="faint" style="font-size:13px">warframeproject ${esc(S.version || "")}</span></div>
+      <div class="row" data-settings-group="advanced"><button id="reload">Re-download game data</button><span class="faint" style="font-size:13px">Warframe Companion ${esc(S.version || "")}</span></div>
     </div></div>`;
 
+    for (const group of view.querySelectorAll("[data-settings-group]")) group.hidden = group.dataset.settingsGroup !== selected;
     // Each control saves itself; a refused value is put back.
     for (const el of view.querySelectorAll("[data-k]")) {
       el.addEventListener("change", async () => {
         const k = el.dataset.k;
         let v = el.type === "checkbox" ? el.checked : el.type === "number" ? Number(el.value) : el.value.trim();
         if (el.type === "number" && (el.value === "" || !Number.isFinite(v))) { el.value = s[k]; return; }
+        if (!el.checkValidity()) { el.reportValidity(); return; }
+        el.disabled = true;
         const ok = await act("settings", { [k]: v });
+        el.disabled = false;
+        if (render !== version || route !== location.hash) return;
         if (!ok) {
           if (el.type === "checkbox") el.checked = !!s[k]; else el.value = s[k];
           return;
@@ -171,7 +192,7 @@ export default {
         toast("Saved");
         if (k === "memory_scan_enabled") {
           const S2 = await api("state").catch(() => null);
-          if (S2) updateMemoryScan(S2);
+          if (S2 && render === version && route === location.hash) updateMemoryScan(S2);
         }
         if (k.startsWith("hotkey_")) showKeys();
       });
@@ -179,7 +200,7 @@ export default {
 
     const showKeys = async () => {
       const h = await api("hotkeys").catch(() => null);
-      if (!h || !$("#keysLines")) return;
+      if (!h || render !== version || route !== location.hash || !$("#keysLines")) return;
       $("#keysNote").textContent = h.note || "";
       $("#keysLines").textContent = (h.lines || []).join("\n");
     };
@@ -207,42 +228,42 @@ export default {
     legal.className = "muted";
     legal.innerHTML = '<a href="/licenses.html">Licenses</a>';
     view.append(legal);
-    wireSources(view);
-    wireAccounts($("#accounts"));
+    wireSources($("#sources"), S);
+    wireAccounts($("#accounts"), S.account?.key ?? null);
   },
 
   onState(S) {
     if (!$("#memscan")) return;
     updateMemoryScan(S);
-    $("#sources").innerHTML = sources(S);
-    wireSources($("#sources"));
-    if ($("#ocrSetup")) { $("#ocrSetup").innerHTML = ocrSetup(S.sources.tools || {}); wireOcr(); }
-    // Leave the account forms alone while someone is typing in one.
-    if (!document.activeElement?.classList.contains("acc-id")) {
-      $("#accounts").innerHTML = accounts(S);
-      wireAccounts($("#accounts"));
+    const sourceBox = $("#sources");
+    const stamp = sourceReview(S);
+    if (pendingClear !== stamp) pendingClear = null;
+    const markup = sources(S);
+    if (sourceBox.dataset.markup !== markup || sourceBox.dataset.review !== stamp) {
+      sourceBox.dataset.markup = markup;
+      sourceBox.dataset.review = stamp;
+      sourceBox.innerHTML = markup;
+      wireSources(sourceBox, S);
+    }
+    if (replaceChanged($("#ocrSetup"), ocrSetup(S.sources.tools || {}))) wireOcr();
+    // Preserve focus and drafts unless the account being displayed changes.
+    if ($("#accounts").dataset.owner !== (S.account?.key ?? "") || !$("#accounts").contains(document.activeElement)) {
+      if (replaceChanged($("#accounts"), accounts(S)) || $("#accounts").dataset.owner !== (S.account?.key ?? "")) wireAccounts($("#accounts"), S.account?.key ?? null);
     }
   },
 };
 
-async function redrawAccounts() {
-  const S = await api("state").catch(() => null);
-  if (S && $("#accounts")) {
-    $("#accounts").innerHTML = accounts(S);
-    wireAccounts($("#accounts"));
-  }
-}
-
-function wireAccounts(root) {
+function wireAccounts(root, owner) {
+  root.dataset.owner = owner ?? "";
   for (const b of root.querySelectorAll("[data-link]")) {
     b.onclick = async () => {
       const input = b.parentElement.querySelector(".acc-id");
       const key = b.dataset.link || undefined;
-      if (await act("account/set", { id: input.value, key }, "Account linked")) redrawAccounts();
+      if (await act("account/set", { id: input.value, key, accountKey: owner }, "Account linked")) window.dispatchEvent(new CustomEvent("wfp:account"));
     };
   }
   for (const b of root.querySelectorAll("[data-use]")) {
-    b.onclick = async () => { if (await act("account/set", { id: b.dataset.use, key: b.dataset.for }, "Account linked")) redrawAccounts(); };
+    b.onclick = async () => { if (await act("account/set", { id: b.dataset.use, key: b.dataset.for, accountKey: owner }, "Account linked")) window.dispatchEvent(new CustomEvent("wfp:account")); };
   }
   for (const b of root.querySelectorAll("[data-show]")) {
     b.onclick = async () => { if (await act("account/switch", { key: b.dataset.show })) window.dispatchEvent(new CustomEvent("wfp:account")); };
@@ -252,7 +273,7 @@ function wireAccounts(root) {
       const key = b.dataset.forget;
       if (forgetting.key !== key || Date.now() - forgetting.t > 5000) {
         forgetting = { key, t: Date.now() };
-        b.textContent = "Delete its data?";
+        b.textContent = "Remove this profile?";
         b.className = "danger";
         return;
       }
@@ -262,12 +283,31 @@ function wireAccounts(root) {
   }
 }
 
-function wireSources(root) {
-  const on = (sel, fn) => { const el = root.querySelector(sel); if (el) el.onclick = fn; };
-  on("[data-act=profile]", () => act("profile/refresh", {}, "Profile refreshed"));
-  on("[data-act=profileFile]", async () => { const j = await pickJson(); if (j) act("profile/import", j, "Profile imported"); });
-  on("[data-act=inventory]", async () => { const j = await pickJson(); if (j) act("inventory/import", j, "Inventory imported"); });
-  on("[data-act=forget]", () => act("inventory/clear", {}, "Inventory forgotten"));
+function sourceReview(S) {
+  return JSON.stringify([S.account?.key ?? null, S.sources.inventory.baseline, S.sources.inventory.pendingSig]);
+}
+export function wireSources(root, S) {
+  const accountKey = S.account?.key ?? null;
+  const on = (name, fn) => { const el = root.querySelector(`[data-act="${name}"]`); if (el) el.onclick = fn; };
+  const refresh = () => { root.dataset.markup = root.innerHTML = sources(S); wireSources(root, S); };
+  on("profile", () => act("profile/refresh", { accountKey }, "Profile refreshed"));
+  for (const [button, route] of [["profileFile", "profile"], ["inventory", "inventory"]]) {
+    on(button, async () => {
+      const file = await pickJson();
+      if (!file || !root.isConnected || !location.hash.startsWith("#settings")) return;
+      const result = await act("sources/" + route, { accountKey, file });
+      if (result) toast(route === "inventory" ? result.message : "Profile imported");
+    });
+  }
+  on("cancelClear", () => { pendingClear = null; refresh(); });
+  on("forget", async () => {
+    if (pendingClear !== sourceReview(S)) { pendingClear = sourceReview(S); refresh(); return; }
+    pendingClear = null;
+    refresh();
+    const { baseline, pendingSig } = S.sources.inventory;
+    if (await act("inventory/clear", { accountKey, baseline, pendingSig }, "Current inventory cleared"))
+      window.dispatchEvent(new CustomEvent("wfp:changed"));
+  });
 }
 
 function ocrSetup(tools) {
@@ -295,7 +335,7 @@ function wireOcr() {
 function updateMemoryScan(state) {
   const container = $("#memscan");
   if (!container) return;
-  container.innerHTML = memscan(state);
+  if (!replaceChanged(container, memscan(state))) return;
   const button = $("#readMemory");
   if (!button) return;
   button.onclick = async () => {
@@ -308,7 +348,7 @@ function updateMemoryScan(state) {
     } finally {
       readingMemory = false;
       const latest = await api("state").catch(() => null);
-      if (latest) updateMemoryScan(latest);
+      if (latest) { delete container.dataset.lastMarkup; updateMemoryScan(latest); }
       else button.disabled = false;
     }
   };

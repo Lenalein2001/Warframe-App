@@ -655,3 +655,10 @@ button.item-link:hover { color: var(--gold); text-decoration: underline; }
   .mastery-table td:nth-child(4) .bar { display: none; }
   .mastery-table .rank-value { min-width: 0; }
 }
+
+.section-nav, .report-resets { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 16px; }
+.section-nav a { padding: 7px 12px; border: 1px solid var(--line); border-radius: var(--radius); color: var(--text-2); }
+.section-nav a[aria-current] { border-color: var(--gold); color: var(--gold-2); background: var(--panel-2); }
+.report-resets { gap: 8px 20px; color: var(--muted); font-size: 13px; }
+.world-section-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr)); align-items: start; gap: 16px; margin-top: 16px; }
+.settings [data-settings-group][hidden] { display: none; }

@@ -33,15 +33,20 @@ public sealed class StandingService(GameView view)
     }
     public JsonObject Summary(long? masteryRank, string? nightwave)
     {
-        var readings = new List<(Standing State, double Time, string Label)>();
-        if (view.Profile?.Standing is { } profile) readings.Add((profile, view.Profile.Fetched, "profile"));
-        if (view.Inventory?.Standing is { } inventory) readings.Add((inventory, view.Inventory.SourceTimestamp ?? view.Inventory.ReadAt.ToUnixTimeMilliseconds() / 1000.0, "inventory"));
-        var syndicates = new Dictionary<string, Affiliation>(); Dictionary<string, long>? daily = null; double dailyTime = 0; long? focus = null; double focusTime = 0;
+        var readings = new List<(Standing State, double Time, string Label, double? DailyTime)>();
+        if (view.Profile?.Standing is { } profile) readings.Add((profile, view.Profile.Fetched, "profile",
+            view.Profile.Source == "DE profile" ? view.Profile.Fetched : view.Profile.InventoryTimestamp));
+        if (view.Inventory?.Standing is { } inventory) readings.Add((inventory, view.Inventory.SourceTimestamp ?? view.Inventory.ReadAt.ToUnixTimeMilliseconds() / 1000.0, "inventory",
+            view.Inventory.SourceTimestamp ?? (view.Inventory.Provider == "game memory" ? view.Inventory.ReadAt.ToUnixTimeMilliseconds() / 1000.0 : (double?)null)));
+        var syndicates = new Dictionary<string, Affiliation>(); var daily = new Dictionary<string, (long Left, double Time)>(); long? focus = null; double focusTime = 0;
         foreach (var reading in readings.OrderBy(r => r.Time))
         {
             foreach (var p in reading.State.Syndicates) syndicates[p.Key] = p.Value;
-            if (reading.State.Daily.Count > 0) { daily = reading.State.Daily; dailyTime = reading.Time; }
-            if (reading.State.DailyFocus.HasValue) { focus = reading.State.DailyFocus; focusTime = reading.Time; }
+            if (reading.DailyTime is not { } captured || captured > DateTimeOffset.UtcNow.ToUnixTimeSeconds() + 1) continue;
+            foreach (var pool in reading.State.Daily)
+                if (!daily.TryGetValue(pool.Key, out var previous) || captured >= previous.Time)
+                    daily[pool.Key] = (pool.Value, captured);
+            if (reading.State.DailyFocus.HasValue && captured >= focusTime) { focus = reading.State.DailyFocus; focusTime = captured; }
         }
         var entries = J.O(view.Catalog.SyndicateExport).OrderBy(p => { var i = Array.IndexOf(Order, p.Key); return i < 0 ? Order.Length : i; }).ToArray();
         var rows = entries.Where(p => Kind(p.Key, p.Value) != "nightwave" || p.Key == nightwave).Where(p => p.Key != "EventSyndicate" || syndicates.ContainsKey(p.Key))
@@ -51,10 +56,11 @@ public sealed class StandingService(GameView view)
         var midnight = new DateTimeOffset(DateTimeOffset.UtcNow.UtcDateTime.Date, TimeSpan.Zero).ToUnixTimeSeconds();
         var pools = entries.Where(p => Kind(p.Key, p.Value) != "nightwave" && Pool(J.S(p.Value, "dailyLimitBin")) != null).GroupBy(p => Pool(J.S(p.Value, "dailyLimitBin"))!).Select(g =>
         {
-            var read = daily?.ContainsKey(g.Key) == true && dailyTime >= midnight; var left = read ? daily![g.Key] : cap;
+            var read = daily.TryGetValue(g.Key, out var balance) && balance.Time >= midnight;
+            long? left = read ? balance.Left : null;
             return new { key = g.Key, name = g.Key == "DailyAffiliation" ? "Faction syndicates" : string.Join(", ", g.Select(p => Name(p.Key))), left, cap = cap.HasValue ? Math.Max(cap.Value, left ?? 0) : (long?)null, read };
         });
-        var focusRead = focus.HasValue && focusTime >= midnight; var focusLeft = focusRead ? focus : focusCap; var latest = readings.OrderByDescending(r => r.Time).FirstOrDefault();
+        var focusRead = focus.HasValue && focusTime >= midnight; var focusLeft = focusRead ? focus : null; var latest = readings.OrderByDescending(r => r.Time).FirstOrDefault();
         return (JsonObject)J.Node(new { syndicates = rows, pools, focus = new { left = focusLeft, cap = focusCap.HasValue ? Math.Max(focusCap.Value, focusLeft ?? 0) : (long?)null, read = focusRead }, masteryRank, cap,
             reset = WorldService.NextDaily(DateTimeOffset.UtcNow).ToString("O"), asOf = readings.Count > 0 ? latest.Time : (double?)null, source = readings.Count > 0 ? latest.Label : null, universal = view.HeldStack(Universal), loaded = entries.Length > 0 });
     }
@@ -68,9 +74,9 @@ public sealed class StandingService(GameView view)
         return (JsonObject)J.Node(new { tag, name = Name(tag), icon = Icon(J.Get(s, "icon")), colour = color, kind = Kind(tag, s), known = mine != null,
             steps = ranks.Length > 0 && J.N(ranks[^1], "maxStanding") <= 10, standing = a.Standing, title = a.Title,
             rankName = rank == null ? a.Title == 0 ? "Neutral" : "Rank " + a.Title : Text(J.Get(rank, "name"), "Rank " + a.Title), rankIcon = Icon(J.Get(rank, "icon")), topRank = ranks.Length > 0 ? J.N(ranks[^1], "level") : (long?)null,
-            progress = progress.Value, size = progress.Size, atCap = progress.AtCap, full = progress.Full,
+            progress = progress.Value, size = progress.Size, atCap = mine != null && progress.AtCap, full = mine != null && progress.Full,
             next = next == null ? null : new { level = J.N(next, "level"), name = Text(J.Get(next, "name"), "Rank " + J.N(next, "level")), credits = J.N(J.Get(next, "sacrifice"), "credits"),
-                items = J.A(J.Get(next, "sacrifice"), "items").Select(i => { var uid = J.S(i, "ItemType") ?? ""; var name = view.Catalog.NameOf(uid); return new { name, count = J.N(i, "ItemCount", 1), have = view.HeldStack(uid), image = view.Catalog.ArtByName(name) }; }) },
+                items = J.A(J.Get(next, "sacrifice"), "items").Select(i => { var uid = J.S(i, "ItemType") ?? ""; var name = view.Catalog.NameOf(uid); return new { name, count = J.N(i, "ItemCount", 1), have = view.Inventory == null ? (long?)null : view.HeldStack(uid), image = view.Catalog.ArtByName(name) }; }) },
             pool = Pool(J.S(s, "dailyLimitBin")), medallions = new { standing = medals.Sum(m => m.count * m.each), items = medals, capped = J.B(J.Get(s, "medallionsCappedByDailyLimit")) },
             allies = J.O(J.Get(s, "alignments")).Select(p => new { tag = p.Key, share = J.D(p.Value), name = Name(p.Key) }), offers = J.A(s, "favours").Count() });
     }

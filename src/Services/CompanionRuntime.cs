@@ -217,12 +217,12 @@ public sealed partial class CompanionRuntime : IAsyncDisposable
     private JsonNode Standing(GameView view)
     {
         var row = new StandingService(view).Summary(view.Profile?.MasteryRank ?? view.Inventory?.MasteryRank, World.NightwaveTag);
-        row["account"] = view.OwnerName;
+        row["account"] = view.OwnerName; row["accountKey"] = view.Owner;
         return row;
     }
     private JsonNode WorldSummary(GameView view)
     {
-        var world = World.Summary(view.Catalog); world["arbitration"] = Arbitrations.Summary(view.Catalog, J.Now);
+        var world = World.Summary(view.Catalog); world["accountKey"] = view.Owner; world["arbitration"] = Arbitrations.Summary(view.Catalog, J.Now);
         world["duviri"] = view.CaveRoll is { } offers ? WorldService.Duviri(view, offers, view.SpiralStart) : null;
         if (world["nightwave"] is JsonObject nightwave) nightwave["mine"] = J.A(new StandingService(view).Summary(view.Profile?.MasteryRank ?? view.Inventory?.MasteryRank, World.NightwaveTag), "syndicates").FirstOrDefault(s => J.S(s, "kind") == "nightwave")?.DeepClone(); return world;
     }
@@ -239,16 +239,15 @@ public sealed partial class CompanionRuntime : IAsyncDisposable
     }
     public async Task<JsonNode> Post(string path, JsonNode body, CancellationToken cancellation)
     {
+        void RequireReviewedAccount()
+        {
+            if (body is not JsonObject request || !request.TryGetPropertyValue("accountKey", out var key) ||
+                !JsonNode.DeepEquals(key, JsonValue.Create(Active?.Key)))
+                throw new InventoryException("The selected account changed. Review the action again.");
+        }
         void EditReviewedAccount(Action<AccountState> edit)
         {
-            lock (sync)
-            {
-                // An explicitly empty profile may create the first local account.
-                if (body is not JsonObject request || !request.TryGetPropertyValue("accountKey", out var reviewed) ||
-                    !JsonNode.DeepEquals(reviewed, JsonValue.Create(Active?.Key)))
-                    throw new InventoryException("The selected account changed. Reopen this item before saving.");
-                EditAccount(edit);
-            }
+            lock (sync) { RequireReviewedAccount(); EditAccount(edit); }
         }
         string Uid() => J.S(body, "uid") ?? throw new InventoryException("uid is required.");
         switch (path)
@@ -281,6 +280,7 @@ public sealed partial class CompanionRuntime : IAsyncDisposable
                 lock (sync)
                 {
                     var next = JsonSerializer.Deserialize<RegistryState>(JsonSerializer.Serialize(registry, J.Options), J.Options)!;
+                    if (body is JsonObject link && link.ContainsKey("accountKey")) RequireReviewedAccount();
                     var requested = J.S(body, "key") ?? next.Active; var account = next.Accounts.FirstOrDefault(a => a.Key == requested);
                     if (account == null && requested != null) throw new InventoryException("Unknown account.");
                     if (account == null) { account = new() { Key = "account-" + Guid.NewGuid().ToString("N"), Name = "Account " + (next.Accounts.Count + 1) }; next.Accounts.Add(account); next.Active = account.Key; }
@@ -294,19 +294,45 @@ public sealed partial class CompanionRuntime : IAsyncDisposable
                 lock (sync) { var key = J.S(body, "key"); if (!registry.Accounts.Any(a => a.Key == key)) throw new InventoryException("Unknown account."); var next = new RegistryState { Active = key, Accounts = registry.Accounts, Switched = J.Now }; if (registry.Active != key) { pendingMemory = null; memoryCancellation?.Cancel(); ScanError = null; lastSuccessfulScan = null; } SaveRegistry(next); } break;
             case "account/forget":
                 lock (sync) { var key = J.S(body, "key"); if (key == playingKey) { pendingMemory = null; memoryCancellation?.Cancel(); ScanError = null; lastSuccessfulScan = null; } var accounts = registry.Accounts.Where(a => a.Key != key).ToList(); SaveRegistry(new() { Accounts = accounts, Active = registry.Active == key ? accounts.FirstOrDefault()?.Key : registry.Active, Switched = J.Now }); } break;
+            case "sources/profile":
             case "profile/import":
-                var profile = StateStore.ParseProfile(body);
+                var profile = StateStore.ParseProfile(path == "sources/profile" ? body["file"] ?? throw new InventoryException("Choose a profile file.") : body);
                 EditAccount(a => {
+                    if (path == "sources/profile") RequireReviewedAccount();
                     if (a.Id != null && profile.Id != null && a.Id != profile.Id) throw new InventoryException("Profile belongs to a different account.");
                     if (profile.Id != null && registry.Accounts.Any(other => other.Key != a.Key && other.Id == profile.Id)) throw new InventoryException("That ID is already linked to another account.");
                     if (a.Id == null && profile.Id != null) snapshots.SeedLinkedAccount(a.Key, profile.Id);
                     a.Id ??= profile.Id; a.Name = profile.Name ?? a.Name; a.Profile = profile; a.ProfileError = null;
                 }); break;
-            case "profile/refresh": await RefreshProfile(cancellation); break;
+            case "profile/refresh": await RefreshProfile(cancellation, body); break;
+            case "sources/inventory":
             case "inventory/import":
-                string accountId; lock (sync) { if (Active == null) EditAccount(_ => { }); accountId = Active!.Id ?? Active.Key; }
-                return ImportInventory(body, accountId, cancellation);
-            case "inventory/clear": lock (sync) { if (Active is { } active) snapshots.ClearCurrent(active.Id ?? active.Key); } break;
+                var payload = path == "sources/inventory" ? body["file"] ?? throw new InventoryException("Choose an inventory file.") : body;
+                string accountId;
+                lock (sync)
+                {
+                    if (path == "sources/inventory") RequireReviewedAccount();
+                    if (Active is not { } selected)
+                    {
+                        JsonNode result = null!;
+                        EditAccount(created => result = ImportInventory(payload, created.Key, cancellation));
+                        return result;
+                    }
+                    accountId = selected.Id ?? selected.Key;
+                }
+                return ImportInventory(payload, accountId, cancellation);
+            case "inventory/clear":
+                lock (sync)
+                {
+                    RequireReviewedAccount();
+                    var active = Active ?? throw new InventoryException("Choose an account first.");
+                    var view = View();
+                    if (!JsonNode.DeepEquals(body["pendingSig"], JsonValue.Create(view.PendingSignature())) || body["baseline"] is not JsonValue value ||
+                        !value.TryGetValue<long>(out var baseline) || baseline <= 0)
+                        throw new InventoryException("Inventory changed. Review the current snapshot again.");
+                    snapshots.ClearCurrent(active.Id ?? active.Key, baseline);
+                }
+                break;
             case "riven/grade": return RivenService.GradeBody(Catalog, body);
             case "riven/read-fingerprint":
                 var directRiven = FingerprintRivenReader.Read(Catalog, body); directRiven["traded"] = Rivens.Traded(J.S(directRiven, "weapon")!);
@@ -389,10 +415,13 @@ public sealed partial class CompanionRuntime : IAsyncDisposable
         if (result.Recorded) Event(result.Reason, result.Promoted ? "info" : "error");
         return J.Node(new { ok = true, promoted = result.Promoted, message = result.Reason });
     }
-    private async Task RefreshProfile(CancellationToken cancellation)
+    private async Task RefreshProfile(CancellationToken cancellation, JsonNode? request = null)
     {
         if (Offline) throw new InventoryException("Offline mode is enabled.");
-        string key, id; lock (sync) { key = Active?.Key ?? throw new InventoryException("Add an account first."); id = Active?.Id ?? throw new InventoryException("Enter an account ID first."); }
+        string key, id; lock (sync) {
+            if (request is JsonObject fields && fields.ContainsKey("accountKey") && J.S(fields, "accountKey") != Active?.Key)
+                throw new InventoryException("The selected account changed. Review the action again.");
+            key = Active?.Key ?? throw new InventoryException("Add an account first."); id = Active?.Id ?? throw new InventoryException("Enter an account ID first."); }
         await profileGate.WaitAsync(cancellation);
         try
         {

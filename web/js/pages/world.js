@@ -1,7 +1,9 @@
 // World: the timers and rotations worth knowing before logging in, with the game's own art.
 
-import { $, api, art, countdown, duc, esc, fmt, plat } from "../lib.js";
+import { art, countdown, duc, epoch, esc, fmt, plat } from "../lib.js";
 import { ICON, PORTRAIT, arbTier, archonPortrait, cycleTile, emblem, factionColor, factionIcon, factionTag, foeName, gimg, syndicateIcon } from "../game.js";
+
+import { accountReport, sectionNav } from "../account-report.js";
 
 const portrait = (path) => gimg(path, 64, "portrait");
 
@@ -14,6 +16,7 @@ const missions = (list) => list.map((m, i) => `<div class="list-row"><span class
     <div class="main"><div class="t">${esc(m.type)}</div><div class="s">${esc(m.node || "")}${m.modifier ? ` · ${esc(m.modifier)}` : ""}</div></div></div>`).join("");
 
 function baroCard(baro) {
+  if (!baro.activation && !baro.expiry) return `<div class="card"><h2>Baro Ki'Teer</h2><p class="muted">Schedule unavailable.</p></div>`;
   const stock = baro.active && baro.inventory?.length
     ? `<div class="list scroll">${baro.inventory.map((i) => `<div class="list-row">${art(i.image, "sm")}
         <span class="grow ellipsis">${esc(i.item)}</span>${duc(i.ducats)}<span class="muted num">${fmt(i.credits)} cr</span></div>`).join("")}</div>`
@@ -43,19 +46,7 @@ function bountiesCard(w) {
   const rows = (w.bounties || []).map((b) => `<div class="list-row">${emblem(syndicateIcon(b.syndicate), "sm")}
       <div class="main"><div class="t">${esc(b.syndicate)}</div><div class="s">${b.jobs} bounties</div></div>
       <span class="muted">new in ${countdown(b.expiry)}</span></div>`);
-  if (w.varzia?.expiry) {
-    rows.push(`<div class="list-row">${emblem(ICON.vault, "sm")}
-      <div class="main"><div class="t">Prime Resurgence</div><div class="s">${esc(w.varzia.location || "")}</div></div>
-      <span class="muted">rotates in ${countdown(w.varzia.expiry)}</span></div>`);
-  }
-  for (const e of w.events || []) {
-    const share = e.goal ? Math.min(100, (100 * e.score) / e.goal) : null;
-    rows.push(`<div class="list-row">${emblem(ICON.alert, "sm")}
-      <div class="main"><div class="t">${esc(e.name)}</div><div class="s">${esc(e.node || "")}${e.goal ? ` · ${fmt(e.score)} / ${fmt(e.goal)}` : ""}</div>
-        ${share != null ? `<div class="bar thin"><i style="width:${share.toFixed(1)}%"></i></div>` : ""}</div>
-      <span class="muted">${countdown(e.expiry, "ending")}</span></div>`);
-  }
-  return `<div class="card"><div class="card-head"><h2>Bounties and events</h2></div>
+  return `<div class="card"><div class="card-head"><h2>Bounties</h2></div>
     <div class="list">${rows.join("") || `<div class="muted">None listed.</div>`}</div></div>`;
 }
 
@@ -65,12 +56,13 @@ function duviriCard(w) {
   const d = w.duviri;
   const tile = (x) => `<div class="pick ${x.owned ? "" : "unowned"}">${art(x.image)}<span>${esc(x.name)}</span>
       ${!x.owned ? `<em class="warn-text">not owned</em>` : x.mastered ? `<em class="good">mastered</em>` : ""}
-      ${x.onBoard ? `<a class="pill lotus" href="#farming?item=${encodeURIComponent("task:" + x.uid)}">Farming goal</a>` : ""}</div>`;
+      ${x.onBoard && d.freshness === "current" ? `<a class="pill lotus" href="#farming?item=${encodeURIComponent("task:" + x.uid)}">Farming goal</a>` : ""}</div>`;
   const rolled = d?.rolled ? new Date(d.rolled * 1000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) : "";
   const mine = d?.groups?.length
     ? `${d.groups.map((g) => `<div class="sublabel">${esc(g.slot)}</div><div class="picks compact">${g.picks.map(tile).join("")}</div>`).join("")}
       <p class="${d.stale ? "callout" : "faint arch-note"}" style="margin-top:0">${d.stale
-        ? "A new spiral has begun since the game listed these, so it offers new ones now. Open the star chart in game to see them here."
+        ? "Previous spiral. Open the star chart in game to refresh these offers."
+        : d.freshness !== "current" ? "Last recorded offers. The current spiral could not be verified."
         : `What the game listed${rolled ? ` at ${esc(rolled)}` : ""}. New picks come with every spiral and after each extraction.`}</p>`
     : `<p class="muted">Open the star chart or Duviri in game once: the game then writes the Warframes and weapons it offers you
         into its log, and they show here. Seeing them in the star chart takes Opportunity rank 4.</p>`;
@@ -165,7 +157,7 @@ function nightwaveCard(nw) {
   const challenges = [...(nw.challenges || [])].sort((a, b) => (b.daily - a.daily) || (a.elite - b.elite));
   const kind = (c) => (c.daily ? ["daily", "Daily"] : c.elite ? ["elite", "Elite weekly"] : ["weekly", "Weekly"]);
   // Where the account shown stands in this season: its rank and the way to the next one.
-  const mine = nw.mine;
+  const mine = nw.mine?.known ? nw.mine : null;
   const me = mine ? `<div class="nw-me"><div class="row"><span class="grow"><b>${esc(mine.rankName)}</b>
         <span class="muted"> · rank ${fmt(mine.title)}</span></span><span class="num muted">${fmt(mine.progress)} / ${fmt(mine.size)}</span></div>
       <div class="bar thin"><i style="width:${mine.size ? Math.max(0, Math.min(100, (100 * mine.progress) / mine.size)).toFixed(1) : 0}%"></i></div></div>` : "";
@@ -193,44 +185,39 @@ function darvoCard(d) {
       <span class="faint" style="text-decoration:line-through">${fmt(d.originalPrice)}</span><span class="pill gold">−${esc(d.discount)}%</span></div></div>`;
 }
 
-function render(w) {
-  if (!w || (w.error && !w.cycles)) return `<div class="callout">${esc(w?.error || "World state unavailable.")}</div>${w ? duviriCard(w) : ""}`;
-  return `
-    <div class="cycles scenic" style="margin-bottom:16px">${(w.cycles || []).map((c) => cycleTile(c)).join("")}</div>
-    <div class="grid cols-3">${baroCard(w.baro || {})}${sortieCard(w.sortie)}${archonCard(w.archon)}</div>
-    <div class="grid cols-even" style="margin-top:16px">${arbitrationCard(w.arbitration)}${bountiesCard(w)}</div>
-    <div class="grid cols-3" style="margin-top:16px">${duviriCard(w)}${(w.archimedea || []).map(archimedeaCard).join("")
-      || `<div class="card"><div class="card-head"><h2>Archimedea</h2></div><div class="muted">Not listed.</div></div>`}</div>
-    <div class="grid cols-even" style="margin-top:16px">${alertsCard(w.alerts || [])}${invasionsCard(w.invasions || [])}</div>
-    <div class="grid cols-2" style="margin-top:16px">
-      ${nightwaveCard(w.nightwave || {})}
-      <div class="stack">
-        ${steelPathCard(w.steelPath)}
-        ${w.darvo ? darvoCard(w.darvo) : ""}
-        <div class="card"><div class="card-head"><h2>Resets</h2></div><div class="list">
-          <a class="list-row click plain" href="#standing">${emblem(ICON.daily, "sm")}<div class="main"><div class="t">Daily</div><div class="s">Standing limits, login reward</div></div>${countdown(w.resets?.daily)}</a>
-          <div class="list-row">${emblem(ICON.weekly, "sm")}<div class="main"><div class="t">Weekly</div><div class="s">Archon hunt, Steel Path, Nightwave</div></div>${countdown(w.resets?.weekly)}</div></div></div>
-      </div>
-    </div>`;
-}
+const sections = [["now", "Active now"], ["weekly", "Weekly and Duviri"], ["vendors", "Vendors"]];
 
-export default {
-  id: "world",
-  title: "World",
-  icon: "world",
-  async render(view, params, app) {
-    const w = await api("world");
-    view.innerHTML = `<div class="page"><div class="page-head"><div><h1>World</h1><p>Cycles, vendors and rotations. Times update live.</p></div></div>
-      <div id="world">${render(w)}</div></div>`;
-    // The countdowns tick on their own; redrawing replaces every picture, so only do it for news.
-    const news = (x) => JSON.stringify({ ...x, fetched: null });
-    let shown = news(w);
-    app.every(async () => {
-      const n = await api("world").catch(() => null);
-      if (n && $("#world") && news(n) !== shown) {
-        shown = news(n);
-        $("#world").innerHTML = render(n);
-      }
-    }, 60000);
-  },
-};
+function activeEvents(events) {
+  return (events || []).filter(e => !e.expiry || epoch(e.expiry) > Date.now() / 1000)
+    .sort((a, b) => (epoch(a.expiry) || Infinity) - (epoch(b.expiry) || Infinity));
+}
+function eventsCard(events) {
+  const active = activeEvents(events);
+  return `<section class="card"><div class="card-head"><h2>World events</h2></div>${active.length
+    ? active.map(e => `<div class="list-row"><div class="main"><div class="t">${esc(e.name || "Event")}</div><div class="s">${esc(e.node || "")}${e.score != null && e.goal > 0 ? ` ${fmt(e.score)} / ${fmt(e.goal)}` : ""}</div></div>
+      ${e.expiry ? countdown(e.expiry, "Ended") : ""}</div>`).join("") : '<p class="muted">No active events listed.</p>'}</section>`;
+}
+function paint(view, w, params) {
+  const tab = sections.some(([v]) => v === params.get("view")) ? params.get("view") : "now";
+  const grid = (...cards) => `<div class="world-section-grid">${cards.join("")}</div>`;
+  const offline = !w.cycles;
+  const message = w.error ? `<p class="callout" role="status">${offline ? "" : "Showing the last available schedule. "}${esc(w.error)}</p>` : "";
+  let content;
+  if (tab === "weekly") {
+    content = grid(duviriCard(w), ...(offline ? [] : [archonCard(w.archon), ...(w.archimedea || []).map(archimedeaCard), nightwaveCard(w.nightwave || {})]));
+  } else if (offline) {
+    content = "";
+  } else if (tab === "vendors") {
+    const resurgence = w.varzia?.expiry ? `<div class="card"><h2>Prime Resurgence</h2><p>${esc(w.varzia.location || "Varzia")}</p>Rotates in ${countdown(w.varzia.expiry)}</div>` : "";
+    content = grid(baroCard(w.baro || {}), resurgence, w.steelPath?.reward ? steelPathCard(w.steelPath) : "", w.darvo ? darvoCard(w.darvo) : "");
+  } else {
+    content = `<div class="cycles scenic">${w.cycles.map(c => cycleTile(c)).join("")}</div>` +
+      grid(eventsCard(w.events), alertsCard(w.alerts || []), sortieCard(w.sortie), arbitrationCard(w.arbitration), bountiesCard(w), invasionsCard(w.invasions || []));
+  }
+  view.innerHTML = `<div class="page"><div class="page-head"><div><h1>World</h1></div></div>
+    ${sectionNav("world", "view", sections, tab, "World activities")}
+    <div class="report-resets">${w.resets?.daily ? `<a href="#standing">Daily reset in ${countdown(w.resets.daily)}</a>` : ""}
+    ${w.resets?.weekly ? `<span>Weekly reset in ${countdown(w.resets.weekly)}</span>` : ""}</div>${message}${content}</div>`;
+}
+export default accountReport("world", "World", paint, s => JSON.stringify([s.account?.key, s.tasks?.sig, s.sources?.inventory?.baseline, s.ready]),
+  w => JSON.stringify({ ...w, events: activeEvents(w.events) }));
