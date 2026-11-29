@@ -28,16 +28,19 @@ function rivenCard(r) {
 
 
 const tabs = [["ranges", "Weapon ranges"], ["scan", "Last scan"]];
-let version = 0, refresh, lastOwner, selected = "", positive = 3, negative = 1;
+let version = 0, refresh, lastOwner, catalogReady, selected = "", positive = 3, negative = 1;
 export default {
   id: "rivens", title: "Rivens", icon: "rivens",
-  onState(state) { if (refresh && lastOwner !== (state.account?.key ?? null)) refresh(); },
+  onState(state) {
+    if (refresh && (lastOwner !== (state.account?.key ?? null) || (catalogReady != null && catalogReady !== Boolean(state.ready)))) refresh();
+  },
   async render(view, params, app) {
     const run = ++version, hash = location.hash, owner = app.state.account?.key ?? null;
     lastOwner = owner; refresh = app.refresh;
     const current = () => app.active !== false && run === version && hash === location.hash && owner === (app.state?.account?.key ?? null);
     const tab = params.get("view") === "scan" ? "scan" : "ranges";
-    view.innerHTML = `<div class="page"><div class="page-head"><h1>Rivens</h1></div>${sectionNav("rivens", "view", tabs, tab, "Riven views")}
+    catalogReady = tab === "ranges" ? Boolean(app.state.ready) : null;
+    view.innerHTML = `<div class="page report-page"><div class="page-head"><h1>Rivens</h1></div>${sectionNav("rivens", "view", tabs, tab, "Riven views")}
       <section class="card" data-riven>Loading...</section></div>`;
     const panel = view.querySelector("[data-riven]");
     if (tab === "scan") {
@@ -63,11 +66,13 @@ export default {
     const catalog = await api("rivens");
     if (!current()) return;
     const weapons = catalog.rows.map(r => r.name).sort((a,b) => a.localeCompare(b));
-    if (!weapons.length) { panel.textContent = "No weapon dispositions in the loaded catalog."; return; }
+    if (!weapons.length) { panel.textContent = catalogReady ? "No weapon dispositions in the loaded catalog." : app.state.dataError || "Waiting for the weapon catalog."; return; }
     const wanted = params.get("weapon") || selected;
     selected = weapons.includes(wanted) ? wanted : weapons[0];
-    panel.innerHTML = `<h2>Roll ranges</h2><div class="toolbar"><label>Weapon <select data-weapon>${weapons.map(w =>
-      `<option ${w === selected ? "selected" : ""}>${esc(w)}</option>`).join("")}</select></label>
+    const unavailable = params.has("weapon") && !weapons.includes(wanted);
+    panel.innerHTML = `<h2>Roll ranges</h2>${unavailable ? `<p class="muted">${esc(wanted)} has no catalog entry. Choose a weapon to see its ranges.</p>` : ""}
+      <div class="toolbar"><label>Weapon <select data-weapon>${unavailable ? '<option value="" selected>Choose a weapon</option>' : ""}${weapons.map(w =>
+      `<option ${!unavailable && w === selected ? "selected" : ""}>${esc(w)}</option>`).join("")}</select></label>
       <label>Roll configuration <select data-roll>${[[2,0],[2,1],[3,0],[3,1]].map(([p,n]) =>
         `<option value="${p},${n}" ${p === positive && n === negative ? "selected" : ""}>${p} buffs, ${n} curse${n === 1 ? "" : "s"}</option>`).join("")}</select></label></div>
       <div data-ranges aria-live="polite"></div>`;
@@ -76,6 +81,7 @@ export default {
     const show = async () => {
       const token = ++sequence;
       selected = weapon.value; [positive, negative] = roll.value.split(",").map(Number);
+      if (!selected) { box.textContent = ""; return; }
       box.textContent = "Loading ranges...";
       try {
         const r = await api("riven?" + new URLSearchParams({weapon: selected, pos: positive, neg: negative}));

@@ -16,7 +16,8 @@ const missions = (list) => list.map((m, i) => `<div class="list-row"><span class
     <div class="main"><div class="t">${esc(m.type)}</div><div class="s">${esc(m.node || "")}${m.modifier ? ` · ${esc(m.modifier)}` : ""}</div></div></div>`).join("");
 
 function baroCard(baro) {
-  if (!baro.activation && !baro.expiry) return `<div class="card"><h2>Baro Ki'Teer</h2><p class="muted">Schedule unavailable.</p></div>`;
+  if (!(epoch(baro.activation) > Date.now() / 1000) && !(baro.active && epoch(baro.expiry) > Date.now() / 1000))
+    return `<div class="card"><h2>Baro Ki'Teer</h2><p class="muted">Waiting for the next visit schedule.</p></div>`;
   const stock = baro.active && baro.inventory?.length
     ? `<div class="list scroll">${baro.inventory.map((i) => `<div class="list-row">${art(i.image, "sm")}
         <span class="grow ellipsis">${esc(i.item)}</span>${duc(i.ducats)}<span class="muted num">${fmt(i.credits)} cr</span></div>`).join("")}</div>`
@@ -178,11 +179,13 @@ function steelPathCard(sp) {
 }
 
 function darvoCard(d) {
-  const left = d.stock - d.sold;
+  if (epoch(d.expiry) <= Date.now() / 1000) return '<div class="card"><h2>Darvo\'s deal</h2><p class="muted">Waiting for the next deal.</p></div>';
+  const known = d.stock != null && d.sold != null && d.stock >= d.sold && d.sold >= 0;
+  const left = known ? d.stock - d.sold : null;
   return `<div class="card"><div class="card-head"><h2>Darvo's deal</h2></div>
-    ${lead(d.image ? art(d.image, "lg") : emblem(ICON.darvo), esc(d.item), left > 0 ? `${fmt(left)} of ${fmt(d.stock)} left` : `<span class="pill warn">Sold out</span>`, `ends in<b>${countdown(d.expiry)}</b>`)}
+    ${lead(d.image ? art(d.image, "lg") : emblem(ICON.darvo), esc(d.item), !known ? "Stock unknown" : left > 0 ? `${fmt(left)} of ${fmt(d.stock)} left` : `<span class="pill warn">Sold out</span>`, d.expiry ? `ends in<b>${countdown(d.expiry)}</b>` : "")}
     <div class="row">${gimg(ICON.darvo, 20)}<span class="muted grow">Darvo, daily</span>${plat(d.price)}
-      <span class="faint" style="text-decoration:line-through">${fmt(d.originalPrice)}</span><span class="pill gold">−${esc(d.discount)}%</span></div></div>`;
+      ${d.originalPrice != null ? `<s class="faint">${fmt(d.originalPrice)}</s>` : ""}${d.discount != null ? `<span class="pill">-${esc(d.discount)}%</span>` : ""}</div></div>`;
 }
 
 const sections = [["now", "Active now"], ["weekly", "Weekly and Duviri"], ["vendors", "Vendors"]];
@@ -214,10 +217,10 @@ function paint(view, w, params) {
     content = `<div class="cycles scenic">${w.cycles.map(c => cycleTile(c)).join("")}</div>` +
       grid(eventsCard(w.events), alertsCard(w.alerts || []), sortieCard(w.sortie), arbitrationCard(w.arbitration), bountiesCard(w), invasionsCard(w.invasions || []));
   }
-  view.innerHTML = `<div class="page"><div class="page-head"><div><h1>World</h1></div></div>
+  view.innerHTML = `<div class="page report-page"><div class="page-head"><h1>World</h1></div>
     ${sectionNav("world", "view", sections, tab, "World activities")}
     <div class="report-resets">${w.resets?.daily ? `<a href="#standing">Daily reset in ${countdown(w.resets.daily)}</a>` : ""}
     ${w.resets?.weekly ? `<span>Weekly reset in ${countdown(w.resets.weekly)}</span>` : ""}</div>${message}${content}</div>`;
 }
-export default accountReport("world", "World", paint, s => JSON.stringify([s.account?.key, s.tasks?.sig, s.sources?.inventory?.baseline, s.ready]),
-  w => JSON.stringify({ ...w, events: activeEvents(w.events) }));
+export default accountReport("world", "World", paint, s => JSON.stringify([s.account?.key, s.tasks?.sig, s.sources?.inventory?.baseline, s.sources?.profile?.fetched, s.ready]),
+  w => JSON.stringify([w, activeEvents(w.events).length, ...[w.baro?.activation, w.baro?.expiry, w.darvo?.expiry].map(t => epoch(t) > Date.now() / 1000)]));

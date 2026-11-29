@@ -9,6 +9,14 @@ let stack = [];
 let opener;
 let requestVersion = 0;
 let missionTimer;
+let account = null;
+export function setAccount(key) { account = key; }
+function canDisplay(result, version) {
+  if (version !== requestVersion) return false;
+  if (result.accountKey === account) return true;
+  close();
+  return false;
+}
 
 export const isOpen = () => !$("#drawer").hidden;
 
@@ -64,7 +72,7 @@ export async function open(key, push = true, opts = {}) {
     d.querySelector(".stack").innerHTML = `<div class="callout">${esc(e.message)}</div>`;
     return;
   }
-  if (version !== requestVersion) return;
+  if (!canDisplay(x, version)) return;
   const body = x.kind === "item" ? item(x) : x.kind === "part" ? part(x) : x.kind === "drop"
     ? `<div class="dhead">${art(x.image, "xl")}<div class="grow"><h2>${esc(x.name)}</h2>
         ${x.task ? `<div class="row">${taskButton(x.task)}</div>` : ""}</div></div>${acquisition(x.name, x.drops, x.dropCoverage)}`
@@ -127,9 +135,9 @@ function syndicate(x) {
   // cannot be traded) is folded away.
   const tradable = offers.filter((o) => o.slug);
   const other = offers.filter((o) => !o.slug);
-  const row = (o) => `<div class="list-row ${o.available ? "" : "dim"}">${art(o.image, "sm")}
+  const row = (o) => `<div class="list-row ${o.available === false ? "dim" : ""}">${o.image ? art(o.image, "sm") : ""}
       <div class="main"><div class="t">${esc(o.name)}</div>
-        <div class="s">${fmt(o.standing)} standing${o.level > x.title ? ` · needs rank ${o.level}` : ""}</div></div>
+         <div class="s">${fmt(o.standing)} standing${!x.known || o.level > x.title ? ` / requires rank ${fmt(o.level)}` : ""}</div></div>
       <div style="text-align:right">${o.slug ? plat(o.price) : `<span class="faint">not tradable</span>`}
         ${o.perK != null ? `<div class="faint num" style="font-size:12.5px">${o.perK}p / 1k</div>` : ""}</div></div>`;
   const ranks = (x.ranks || []).filter((r) => r.level > 0).map((r) => `<div class="list-row ${r.level === x.title ? "here" : ""}">
@@ -146,7 +154,7 @@ function syndicate(x) {
     ${(x.allies || []).length ? `<div class="dsec"><h2>Standing earned here also changes</h2><div class="chips">${x.allies.map((a) =>
       `<span class="chip res ${a.share > 0 ? "owned" : ""}">${a.share > 0 ? "+" : "−"}${Math.abs(Math.round(a.share * 100))}% ${esc(a.name)}</span>`).join("")}</div></div>` : ""}
     <div class="dsec"><h2>What standing buys <span class="count">${tradable.length} tradable</span>${x.pricing ? ` <span class="muted" style="letter-spacing:0;text-transform:none;font-weight:400">pricing ${x.pricing}…</span>` : ""}</h2>
-      <p class="muted" style="margin:-4px 0 8px;font-size:13px">What you can buy at your rank first, by platinum per 1,000 standing (the lowest sell order on warframe.market).</p>
+      <p class="muted" style="margin:-4px 0 8px;font-size:13px">${x.known ? "Offers at your rank appear first, sorted by platinum per 1,000 standing." : "Your rank is unknown. Each offer shows its rank requirement."}</p>
       <div class="list">${tradable.map(row).join("") || `<div class="muted">Nothing this syndicate offers sells on warframe.market.</div>`}</div>
       ${other.length ? `<details class="more"><summary>${other.length} more that cannot be traded</summary><div class="list">${other.map(row).join("")}</div></details>` : ""}</div>
     ${ranks ? `<div class="dsec"><h2>Ranks</h2><div class="list">${ranks}</div></div>` : ""}`;
@@ -165,7 +173,7 @@ async function openSyndicate(key, version, again = 0) {
     else d.querySelector(".stack").innerHTML = `<div class="callout">${esc(e.message)}</div>`;
     return;
   }
-  if (version !== requestVersion) return;
+  if (!canDisplay(x, version)) return;
   d.innerHTML = `<div class="drawer-top">
       ${stack.length > 1 ? `<button class="ghost" data-back>${icon("back")} Back</button>` : ""}
       <span class="grow"></span><button class="ghost icon" data-close title="Close (Esc)">${icon("x")}</button>
@@ -216,7 +224,7 @@ async function openTask(key, version, opts = {}, again = false) {
     else d.querySelector(".stack").innerHTML = `<div class="callout">${esc(e.message)}</div>`;
     return;
   }
-  if (version !== requestVersion) return;
+  if (!canDisplay(t, version)) return;
   const market = t.item?.setSlug;
   d.innerHTML = `<div class="drawer-top">
       ${stack.length > 1 ? `<button class="ghost" data-back>${icon("back")} Back</button>` : ""}

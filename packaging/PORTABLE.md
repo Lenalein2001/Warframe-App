@@ -2,7 +2,7 @@
 
 Extract the archive into a folder before starting the companion.
 
-- **Windows** - Open `Start Warframe Companion.exe`. The standard ZIP runs the same program as the single-file download. It needs the x64 .NET 10 and ASP.NET Core 10 runtimes and WebView2. A missing runtime opens Microsoft's download prompt.
+- **Windows** - Open `Start Warframe Companion.exe`. This needs the x64 .NET 10 and ASP.NET Core 10 runtimes and WebView2. A missing runtime opens Microsoft's download prompt. If you have the split ZIP, keep its DLLs and runtime configuration beside the EXE. This layout uses the same startup path as the installer.
 - **Linux** - Run `./Portable.sh`. Install your distribution's ASP.NET Core 10 runtime and the native libraries listed in `app/README.md`. OCR and a screenshot tool are optional.
 - If the archive contains an `app/` directory, keep it beside the launcher. This applies to Linux and Windows offline OCR bundles.
 

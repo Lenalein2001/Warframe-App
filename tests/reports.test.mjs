@@ -49,6 +49,23 @@ test("World and Standing discard a late initial reply, stale minute refresh and 
   }
 });
 
+test("World vendor stock distinguishes unknown, sold out, and an expired listing", async t => {
+  t.mock.method(globalThis, "setInterval", () => 0);
+  const { default: page } = await import("../web/js/pages/world.js");
+  const now = Date.now() / 1000, deal = { item: "Fixture item", expiry: now + 60, price: 10 };
+  const data = { accountKey: "a", cycles: [], darvo: deal, baro: { active: true, location: "Stale relay", expiry: now - 1 } };
+  globalThis.fetch = async () => ({ ok: true, json: async () => data });
+  globalThis.location = { hash: "#world?view=vendors" };
+  const view = {}, app = { state: { account: { key: "a" } }, every() {}, refresh() {} };
+  const draw = () => page.render(view, new URLSearchParams("view=vendors"), app);
+  await draw();
+  assert.match(view.innerHTML, /Stock unknown/); assert.doesNotMatch(view.innerHTML, /Sold out|Stale relay|-0%/);
+  Object.assign(deal, { stock: 2, sold: 2 });
+  await draw(); assert.match(view.innerHTML, /Sold out/);
+  deal.expiry = now - 1;
+  await draw(); assert.match(view.innerHTML, /Waiting for the next deal/); assert.doesNotMatch(view.innerHTML, /Fixture item|Sold out/);
+});
+
 test("Settings binds a delayed file choice to the account that opened it and requires a second click to clear", async t => {
   t.mock.method(globalThis, "setInterval", () => 0);
   t.mock.method(globalThis, "setTimeout", () => 0);

@@ -2,9 +2,13 @@ param(
     [ValidateSet('win-x64', 'linux-x64')][string]$Runtime = 'win-x64',
     [string]$OutputDirectory,
     [string]$TesseractRoot,
-    [switch]$IncludeOcr
+    [switch]$IncludeOcr,
+    [switch]$WindowsSplitPortable
 )
 $ErrorActionPreference = 'Stop'
+if ($WindowsSplitPortable -and ($Runtime -ne 'win-x64' -or $IncludeOcr)) {
+    throw '-WindowsSplitPortable requires win-x64 and the standard optional OCR download.'
+}
 $repoRoot = Split-Path $PSScriptRoot -Parent
 $project = Join-Path $repoRoot 'src/Desktop/Desktop.csproj'
 if ($Runtime.StartsWith('win-')) {
@@ -43,15 +47,19 @@ Copy-Item -LiteralPath (Join-Path $repoRoot 'web/fonts/OFL-Rajdhani.txt'), (Join
 if ($LASTEXITCODE -ne 0) { throw 'Release manifest creation failed.' }
 & python (Join-Path $PSScriptRoot 'release-manifest.py') $destination --verify
 if ($LASTEXITCODE -ne 0) { throw 'Release manifest verification failed.' }
-$portable = Join-Path $outputRoot "$edition-portable"
+$label = if ($WindowsSplitPortable) { 'portable-split' } else { 'portable' }
+$portable = Join-Path $outputRoot "$edition-$label"
 New-Item -ItemType Directory -Path $portable | Out-Null
-Copy-Item -LiteralPath (Join-Path $repoRoot 'packaging/PORTABLE.md') -Destination (Join-Path $portable 'README.md')
-if ($Runtime -eq 'win-x64' -and !$IncludeOcr) {
+$portableEdition = $null
+if ($WindowsSplitPortable) {
+    Get-ChildItem -LiteralPath $destination | Copy-Item -Destination $portable -Recurse
+    Rename-Item -LiteralPath (Join-Path $portable 'WarframeCompanion.Desktop.exe') -NewName 'Start Warframe Companion.exe'
+    $portableEdition = 'split-portable'
+} elseif ($Runtime -eq 'win-x64' -and !$IncludeOcr) {
     $single = Join-Path $outputRoot 'single-file'
     & (Join-Path $PSScriptRoot 'publish-single-file.ps1') -OutputDirectory $single
     Copy-Item -LiteralPath (Join-Path $single 'portable/WarframeCompanion-win-x64.exe') -Destination (Join-Path $portable 'Start Warframe Companion.exe')
-    & python (Join-Path $PSScriptRoot 'release-manifest.py') $portable --runtime $Runtime --edition single-file-portable
-    if ($LASTEXITCODE -ne 0) { throw 'Portable manifest creation failed.' }
+    $portableEdition = 'single-file-portable'
 } else {
     Copy-Item -LiteralPath $destination -Destination (Join-Path $portable 'app') -Recurse
     if ($Runtime -eq 'win-x64') {
@@ -64,7 +72,11 @@ if ($Runtime -eq 'win-x64' -and !$IncludeOcr) {
         if (Test-Path -LiteralPath $innerLauncher) { Remove-Item -LiteralPath $innerLauncher }
     }
 }
-$label = 'portable'
+Copy-Item -LiteralPath (Join-Path $repoRoot 'packaging/PORTABLE.md') -Destination (Join-Path $portable 'README.md')
+if ($portableEdition) {
+    & python (Join-Path $PSScriptRoot 'release-manifest.py') $portable --runtime $Runtime --edition $portableEdition
+    if ($LASTEXITCODE -ne 0) { throw 'Portable manifest creation failed.' }
+}
 $extension = if ($Runtime.StartsWith('win-')) { 'zip' } else { 'tar.gz' }
 $archive = Join-Path $outputRoot "WarframeCompanion-$Runtime-$label.$extension"
 & python (Join-Path $PSScriptRoot 'archive-companion.py') $portable $archive

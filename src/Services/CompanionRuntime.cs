@@ -193,7 +193,7 @@ public sealed partial class CompanionRuntime : IAsyncDisposable
         if (path == "fissures/rotation") return World.Rotation();
         string Q(string key) => query.GetValueOrDefault(key) ?? "";
         var view = View(path == "inventory/changes", out var previous, out var accountKey,
-            syncedCountsOnly: path is "primes/overview" or "overview/details" or "mastery/overview" or "relics/guide" or "relics" or "fissures"
+            syncedCountsOnly: path is "primes/overview" or "overview/details" or "mastery/overview" or "relics/guide" or "relics" or "fissures" or "standing" or "syndicate" or "world"
                 || path == "item" && Catalog.FindRelic(Q("key")) != null);
         var farming = new FarmingPlanner(view);
         return path switch
@@ -323,7 +323,16 @@ public sealed partial class CompanionRuntime : IAsyncDisposable
             case "account/switch":
                 lock (sync) { var key = J.S(body, "key"); if (!registry.Accounts.Any(a => a.Key == key)) throw new InventoryException("Unknown account."); var next = new RegistryState { Active = key, Accounts = registry.Accounts, Switched = J.Now }; if (registry.Active != key) { pendingMemory = null; memoryCancellation?.Cancel(); ScanError = null; lastSuccessfulScan = null; } SaveRegistry(next); } break;
             case "account/forget":
-                lock (sync) { var key = J.S(body, "key"); if (key == playingKey) { pendingMemory = null; memoryCancellation?.Cancel(); ScanError = null; lastSuccessfulScan = null; } var accounts = registry.Accounts.Where(a => a.Key != key).ToList(); SaveRegistry(new() { Accounts = accounts, Active = registry.Active == key ? accounts.FirstOrDefault()?.Key : registry.Active, Switched = J.Now }); } break;
+                lock (sync)
+                {
+                    RequireReviewedAccount();
+                    var key = J.S(body, "key");
+                    if (!registry.Accounts.Any(a => a.Key == key)) throw new InventoryException("Unknown account.");
+                    if (key == playingKey) { pendingMemory = null; memoryCancellation?.Cancel(); ScanError = null; lastSuccessfulScan = null; }
+                    var accounts = registry.Accounts.Where(a => a.Key != key).ToList();
+                    SaveRegistry(new() { Accounts = accounts, Active = registry.Active == key ? accounts.FirstOrDefault()?.Key : registry.Active, Switched = J.Now });
+                }
+                break;
             case "sources/profile":
             case "profile/import":
                 var profile = StateStore.ParseProfile(path == "sources/profile" ? body["file"] ?? throw new InventoryException("Choose a profile file.") : body);

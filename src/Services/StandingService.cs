@@ -62,7 +62,7 @@ public sealed class StandingService(GameView view)
         });
         var focusRead = focus.HasValue && focusTime >= midnight; var focusLeft = focusRead ? focus : null; var latest = readings.OrderByDescending(r => r.Time).FirstOrDefault();
         return (JsonObject)J.Node(new { syndicates = rows, pools, focus = new { left = focusLeft, cap = focusCap.HasValue ? Math.Max(focusCap.Value, focusLeft ?? 0) : (long?)null, read = focusRead }, masteryRank, cap,
-            reset = WorldService.NextDaily(DateTimeOffset.UtcNow).ToString("O"), asOf = readings.Count > 0 ? latest.Time : (double?)null, source = readings.Count > 0 ? latest.Label : null, universal = view.HeldStack(Universal), loaded = entries.Length > 0 });
+            reset = WorldService.NextDaily(DateTimeOffset.UtcNow).ToString("O"), asOf = readings.Count > 0 ? latest.Time : (double?)null, source = readings.Count > 0 ? latest.Label : null, inventoryKnown = view.Inventory?.Complete == true, universal = view.RecordedStack(Universal), loaded = entries.Length > 0 });
     }
     private JsonObject Row(string tag, JsonNode s, Affiliation? mine)
     {
@@ -75,8 +75,8 @@ public sealed class StandingService(GameView view)
             steps = ranks.Length > 0 && J.N(ranks[^1], "maxStanding") <= 10, standing = a.Standing, title = a.Title,
             rankName = rank == null ? a.Title == 0 ? "Neutral" : "Rank " + a.Title : Text(J.Get(rank, "name"), "Rank " + a.Title), rankIcon = Icon(J.Get(rank, "icon")), topRank = ranks.Length > 0 ? J.N(ranks[^1], "level") : (long?)null,
             progress = progress.Value, size = progress.Size, atCap = mine != null && progress.AtCap, full = mine != null && progress.Full,
-            next = next == null ? null : new { level = J.N(next, "level"), name = Text(J.Get(next, "name"), "Rank " + J.N(next, "level")), credits = J.N(J.Get(next, "sacrifice"), "credits"),
-                items = J.A(J.Get(next, "sacrifice"), "items").Select(i => { var uid = J.S(i, "ItemType") ?? ""; var name = view.Catalog.NameOf(uid); return new { name, count = J.N(i, "ItemCount", 1), have = view.Inventory == null ? (long?)null : view.HeldStack(uid), image = view.Catalog.ArtByName(name) }; }) },
+            next = mine == null || next == null ? null : new { level = J.N(next, "level"), name = Text(J.Get(next, "name"), "Rank " + J.N(next, "level")), credits = J.N(J.Get(next, "sacrifice"), "credits"),
+                items = J.A(J.Get(next, "sacrifice"), "items").Select(i => { var uid = J.S(i, "ItemType") ?? ""; var name = view.Catalog.NameOf(uid); return new { name, count = J.N(i, "ItemCount", 1), have = view.RecordedStack(uid), image = view.Catalog.ArtByName(name) }; }) },
             pool = Pool(J.S(s, "dailyLimitBin")), medallions = new { standing = medals.Sum(m => m.count * m.each), items = medals, capped = J.B(J.Get(s, "medallionsCappedByDailyLimit")) },
             allies = J.O(J.Get(s, "alignments")).Select(p => new { tag = p.Key, share = J.D(p.Value), name = Name(p.Key) }), offers = J.A(s, "favours").Count() });
     }
@@ -88,10 +88,10 @@ public sealed class StandingService(GameView view)
         var offers = J.A(s, "favours").Select(o => {
             var uid = (J.S(o, "storeItem") ?? "").Replace("/StoreItems", "", StringComparison.Ordinal); var slug = view.Market.Slug(uid, null, null); var price = view.Market.Price(slug);
             if (slug != null && price == null) waiting++; var standing = J.N(o, "standingCost"); var level = J.N(o, "requiredLevel");
-            return new { uid, name = view.Market.Item(slug)?.Name ?? view.Catalog.NameOf(uid), image = view.Market.Item(slug)?.Image ?? view.ImageFor(uid), standing, level, available = level <= title, slug, price = price?.Sell,
+            return new { uid, name = view.Market.Item(slug)?.Name ?? view.Catalog.NameOf(uid), image = view.Market.Item(slug)?.Image ?? view.ImageFor(uid), standing, level, available = J.B(row["known"]) ? level <= title : (bool?)null, slug, price = price?.Sell,
                 perK = price?.Sell is { } sell && standing > 0 ? Math.Round(sell * 1000.0 / standing, 2) : (double?)null };
         }).OrderByDescending(o => o.available).ThenByDescending(o => o.perK ?? -1).ToArray();
-        row["offers"] = J.Array(offers); row["pricing"] = waiting;
+        row["accountKey"] = view.Owner; row["offers"] = J.Array(offers); row["pricing"] = waiting;
         row["ranks"] = J.Array(J.A(s, "titles").OrderBy(r => J.N(r, "level")).Select(r => new { level = J.N(r, "level"), name = Text(J.Get(r, "name"), "Rank " + J.N(r, "level")), icon = Icon(J.Get(r, "icon")), min = J.N(r, "minStanding"), max = J.N(r, "maxStanding") }));
         row["pools"] = summary["pools"]?.DeepClone(); return row;
     }

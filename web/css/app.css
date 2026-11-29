@@ -383,7 +383,7 @@ button.route-link { background: transparent; border: 0; padding: 0; font: inheri
 .palette-input input:focus { outline: none; }
 .palette-results { list-style: none; margin: 0; padding: 6px; overflow-y: auto; }
 .palette-results li { display: flex; align-items: center; gap: 12px; padding: 8px 10px; border-radius: var(--radius); cursor: pointer; }
-.palette-results li.sel { background: var(--raise); }
+.palette-results li.sel { background: var(--panel-2); box-shadow: inset 3px 0 var(--text-2); }
 .palette-results .main { flex: 1; min-width: 0; }
 .palette-results .t { font-weight: 600; }
 .palette-results .s { font-size: 12.5px; color: var(--muted); }
@@ -511,7 +511,7 @@ pre.lines { margin: 8px 0 0; padding: 10px 12px; background: var(--bg-2); border
 .acct-manage { font-size: 12.5px; color: var(--muted); padding: 6px 8px 2px; border-top: 1px solid var(--line); margin-top: 4px; }
 .acct-list { display: grid; gap: 10px; }
 .acct-row { padding: 12px 14px; border-radius: var(--radius); background: var(--bg-2); border: 1px solid var(--line); }
-.acct-row.on { border-color: rgba(212, 178, 106, .4); }
+.acct-row.on { border-color: var(--line-2); box-shadow: inset 3px 0 var(--text-2); }
 .acct-row .t { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .acct-row .t b { font: 700 17px/1.2 var(--display); letter-spacing: .02em; }
 .acct-row .s { font-size: 13px; color: var(--muted); margin-top: 3px; }
@@ -543,7 +543,7 @@ a.list-row.plain { color: inherit; text-decoration: none; }
 .syn-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 12px; }
 .syn-card { position: relative; display: grid; gap: 8px; align-content: start; padding: 14px 16px; border-radius: var(--radius-lg); background: linear-gradient(180deg, var(--panel) 0%, var(--card-end) 100%); border: 1px solid var(--line); border-top: 3px solid var(--syn, var(--line-2)); cursor: pointer; min-width: 0; transition: border-color .12s, transform .12s; }
 .syn-card:hover { transform: translateY(-1px); border-color: var(--line-2); border-top-color: var(--syn, var(--line-2)); }
-.syn-card.unmet { opacity: .62; }
+.syn-card.unmet { border-top-color: var(--line-2); }
 .syn-head { display: flex; align-items: center; gap: 12px; min-width: 0; }
 .syn-head .name { font: 700 18px/1.15 var(--display); letter-spacing: .02em; }
 .syn-head .rank { color: var(--text-2); font-weight: 600; font-size: 14px; }
@@ -616,7 +616,9 @@ details.more summary:hover { color: var(--text); }
 .riv-weapon { font: 700 22px/1.1 var(--display); letter-spacing: .02em; }
 .riv-overall, .riv-grade { font: 700 18px/1 var(--display); }
 .riv-overall { padding: 6px 9px; border-radius: 5px; color: var(--on-accent); }
-.riv-overall.a { background: var(--good); } .riv-overall.b { background: var(--gold); } .riv-overall.c { background: var(--warn); }
+.riv-overall.a { background: var(--good-bg); color: var(--good); }
+.riv-overall.b { background: var(--gold-bg); color: var(--gold-2); }
+.riv-overall.c { background: var(--warn-bg); color: var(--warn-ink); }
 .riv-grade { width: 2.2em; }
 .riv-grade.a { color: var(--good); } .riv-grade.b { color: var(--gold); } .riv-grade.c { color: var(--warn); }
 .riv-stats { display: grid; gap: 2px; }
@@ -712,7 +714,10 @@ button.item-link:hover { color: var(--gold); text-decoration: underline; }
 
 .section-nav, .report-resets { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 16px; }
 .section-nav a { padding: 7px 12px; border: 1px solid var(--line); border-radius: var(--radius); color: var(--text-2); }
-.section-nav a[aria-current] { border-color: var(--gold); color: var(--gold-2); background: var(--panel-2); }
+.section-nav a[aria-current] { border-color: var(--line-2); color: var(--text); background: var(--panel-2); box-shadow: inset 0 -2px var(--text-2); }
+.report-page .card, .settings-page .card, .report-page .trade-summary .tile, .report-page .syn-card { background: var(--well); }
+.report-page .syn-card:not(.unmet) { border-top-color: color-mix(in srgb, var(--syn, var(--muted)) 45%, var(--line)); }
+.report-page .syn-card:focus-visible, .section-nav a:focus-visible { outline: 2px solid var(--text-2); outline-offset: 2px; }
 .report-resets { gap: 8px 20px; color: var(--muted); font-size: 13px; }
 .world-section-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr)); align-items: start; gap: 16px; margin-top: 16px; }
 .settings [data-settings-group][hidden] { display: none; }

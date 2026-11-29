@@ -210,6 +210,7 @@ async function pollOnce(version) {
   if (version !== stateVersion) return;
   const previous = app.state;
   app.state = state;
+  drawer.setAccount(state?.account?.key ?? null);
   if (!state) {
     if (connection !== "offline") {
       connection = "offline";
@@ -387,6 +388,7 @@ window.addEventListener("wfp:changed", () => { app.refresh(); poll(); });
 window.addEventListener("wfp:account", () => {
   closeAccountViews();
   app.state = null;
+  drawer.setAccount(null);
   connection = "switching";
   acctShown = "";
   $("#acct").replaceChildren();

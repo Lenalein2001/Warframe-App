@@ -38,7 +38,13 @@ for package in json.loads((packages / 'measurements.json').read_text(encoding='u
         offline_bundle = (extracted / 'app').is_dir()
         manifest_root = extracted / 'app' if offline_bundle else extracted
         subprocess.run([sys.executable, str(pathlib.Path(__file__).with_name('release-manifest.py')), str(manifest_root), '--verify'], check=True)
+        manifest = json.loads((manifest_root / 'build-manifest.json').read_text(encoding='utf-8'))
+        split_portable = manifest['edition'] == 'split-portable'
         expected = {'README.md', 'Start Warframe Companion.exe', 'app' if offline_bundle else 'build-manifest.json'}
+        if split_portable:
+            expected.update({'WarframeCompanion.Desktop.runtimeconfig.json', 'LICENSE', 'licenses',
+                             'Photino.Native.dll', 'WebView2Loader.dll', 'e_sqlite3.dll',
+                             'libSkiaSharp.dll', 'warframe_native.dll'})
         assert {p.name for p in extracted.iterdir()} == expected
         if offline_bundle:
             assert (extracted / 'app/tools/tesseract/tesseract.exe').is_file(), 'Standard ZIP reintroduced the child launcher'
@@ -56,6 +62,7 @@ for package in json.loads((packages / 'measurements.json').read_text(encoding='u
                                            stdout=out, stderr=err,
                                            env=env,
                                            creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
+                launch_seconds = time.monotonic() - started
                 try:
                     while True:
                         if process.poll() is not None:
@@ -69,10 +76,11 @@ for package in json.loads((packages / 'measurements.json').read_text(encoding='u
                             time.sleep(.2)
                     backend_seconds = time.monotonic() - started
                     trace = (data / 'startup-timing.log').read_text().splitlines()
-                    timings.append({'edition': edition, 'restart': restart,
+                    timings.append({'edition': manifest['edition'], 'restart': restart,
+                                    'process_creation_seconds': launch_seconds,
                                     'headless_backend_seconds': backend_seconds, 'stages': trace})
                     (packages / 'startup-smoke.json').write_text(json.dumps(timings, indent=2), encoding='utf-8')
-                    assert (data / 'extraction').exists() == (not offline_bundle), 'Unexpected native library layout'
+                    assert (data / 'extraction').exists() == (not offline_bundle and not split_portable), 'Unexpected native library layout'
                     assert state['accounts'] == [], 'Package accessed real account data'
                     assert state['version'] == (pathlib.Path(__file__).resolve().parents[1] / 'VERSION').read_text().strip()
                     assert b'<html' in request(port, ''), 'Embedded interface missing'
@@ -92,7 +100,8 @@ for package in json.loads((packages / 'measurements.json').read_text(encoding='u
                                              capture_output=True, timeout=30, creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
                     assert command.returncode == 0, 'Authenticated desktop command failed with a proxy configured'
                     assert process.wait(timeout=15) == 0, 'Unclean application shutdown'
-                    print(f'{edition}: {"restart" if restart else "first start"}, headless backend ready in {backend_seconds:.3f}s, isolated data and clean shutdown passed')
+                    print(f'{manifest["edition"]}: {"restart" if restart else "first start"}, backend ready in {backend_seconds:.3f}s '
+                          f'(process creation {launch_seconds:.3f}s), isolated data and clean shutdown passed')
                 finally:
                     if process.poll() is None:
                         process.kill()

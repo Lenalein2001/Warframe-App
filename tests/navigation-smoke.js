@@ -15,6 +15,7 @@ let unavailableQueue, emptyQueue;
 let uncoveredGoals;
 let accountWithoutMastery;
 let accountWithoutRelics;
+let accountWithoutTrade;
 const fissureEnds = Date.now() / 1000 + 1800;
 function rotationFixture() {
   return { available: true, fissures: [
@@ -84,6 +85,7 @@ window.fetch = async (path, options = {}) => {
     data.accounts = ["Alpha", "Beta"].map(k => ({ key: k, name: k, active: key === k, masteryRank: k === accountWithoutMastery ? null : 3 }));
   } else if (route === "farming/hud") data = structuredClone(hudChoices.get(key));
   else if (route === "fissures/rotation") data = rotationFixture();
+  else if (route === "syndicate") data = { accountKey: key, name: "Faction for " + key };
   else if (route === "task") data = { accountKey: key, name: "Orokin Cell", uid: "/Cell", kind: "resource", state: "missing",
     target: 4, onBoard: true, held: { count: 0, known: false }, drops: [] };
   else if (route === "item") {
@@ -138,7 +140,12 @@ window.fetch = async (path, options = {}) => {
     data.pending = [];
   }
   if (route === "trade/review") {
-    Object.assign(data, { complete: true, recipesKnown: true, rows: [{ name: key + " Prime Grip", uid: "/Grip", have: 2, reserve: 1, spare: 1, price: 12, ducats: 15 }] });
+    const complete = key !== accountWithoutTrade;
+    Object.assign(data, { complete, pending: 0, recipesKnown: true, rows: [
+      { name: key + " Prime Grip", uid: "/Grip", have: 2, reserve: 1, spare: complete ? 1 : null, price: 12, ducats: 15 },
+      { name: "Paris Prime String", uid: "/String", have: 3, reserve: 1, spare: complete ? 2 : null, price: null, ducats: 45 },
+      { name: "Lex Prime Receiver", uid: "/Receiver", have: 1, reserve: 1, spare: null, manual: true }
+    ] });
   }
   if (route === "overview/details") {
     const known = key !== accountWithoutMastery;
@@ -271,6 +278,18 @@ async function run() {
     location.hash = "#settings?section=" + section;
     await until(() => ready("settings") && $("#view [data-settings-group=" + section + "]:not([hidden])"), section);
   }
+  await settingsSection("accounts");
+  const reviewed = owner, otherProfile = owner === "Alpha" ? "Beta" : "Alpha";
+  const forget = () => $("#accounts [data-forget=" + otherProfile + "]");
+  forget().click();
+  check(forget().textContent === "Remove this profile?", "First click did not arm confirmation");
+  for (const key of [otherProfile, reviewed]) {
+    $("#acctBtn").click(); $("#acctMenu [data-acct=" + key + "]").click();
+    await until(() => $("#accounts")?.dataset.owner === key && $("#acctBtn").textContent.includes(key), "Settings did not switch to " + key);
+  }
+  check(forget().textContent === "Forget", "Settings retained another account's confirmation");
+  forget().click();
+  check(forget().textContent === "Remove this profile?" && !forget().disabled, "One click submitted an old confirmation");
   const root = document.documentElement;
   function luminance(token) {
     const value = getComputedStyle(root).getPropertyValue(token).trim().slice(1);
@@ -429,6 +448,13 @@ async function run() {
   (innerWidth < 1000 ? $(".farming-editor") : $("#farmingGoals").closest("[data-settings-group]")).scrollIntoView({ block: "start" });
   await visit("inventory");
   const drawer = await import("/js/drawer.js");
+  const displayed = owner;
+  owner = owner === "Alpha" ? "Beta" : "Alpha";
+  for (const id of ["fixture-rifle", "task:/Cell", "syndicate:Faction"]) {
+    await drawer.open(id);
+    check($("#drawer").hidden, "A response for a different account opened " + id);
+  }
+  owner = displayed;
   const metricValues = () => [...document.querySelectorAll("#drawer .kv > div > b")].map(el => el.textContent);
   for (const id of ["fixture-rifle", "fixture-part", "fixture-relic", "task:/Cell"]) {
     await drawer.open(id);
@@ -577,7 +603,18 @@ async function run() {
     window.dispatchEvent(new Event("wfp:changed"));
     await until(() => ready(page) && (page === "relics" ? !$("[data-owned]").disabled : !$("[data-held]").disabled), "A covering sync failed to restore ownership");
   }
-  await visit(innerWidth >= 1000 ? "relics" : "fissures");
+  await visit("market");
+  accountWithoutTrade = owner === "Alpha" ? "Beta" : "Alpha";
+  $("#acctBtn").click(); $("#acctMenu [data-acct=" + accountWithoutTrade + "]").click();
+  await until(() => ready("market") && $("#view").textContent.includes("complete inventory sync is needed"), "Trade kept the previous account's totals");
+  check([...document.querySelectorAll(".trade-summary b")].every(el => el.textContent === "Unknown"), "Partial holdings acquired a value");
+  accountWithoutTrade = null; window.dispatchEvent(new Event("wfp:changed"));
+  await until(() => $("#view").textContent.includes("1/2 stacks priced"), "Trade lost partial market coverage");
+  const filter = $("[data-filter]");
+  filter.value = "review"; filter.dispatchEvent(new Event("change"));
+  check($("#view tbody").textContent.includes("Lex Prime Receiver") && !$("#view tbody").textContent.includes("Paris Prime String"), "Unverified filter included confirmed holdings");
+  filter.value = "all"; filter.dispatchEvent(new Event("change"));
+  if (innerWidth < 1000) await settingsSection("accounts");
   await pause(200);
   check(issues.length === 0, issues.join("; "));
 }

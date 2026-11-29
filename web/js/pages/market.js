@@ -12,15 +12,18 @@ function drawParts(view, data) {
   const quoted = extra.filter(r => r.price != null);
   const ducatRows = extra.filter(r => r.ducats != null);
   const sum = (list, fn) => list.reduce((n, r) => n + fn(r), 0);
+  const unverified = rows.filter(r => r.spare == null).length;
   const notice = data.pending ? "Extra counts are paused until pending inventory changes sync."
     : !data.complete ? "A complete inventory sync is needed to calculate extras." : !data.recipesKnown ? "Some farming recipes are missing. Extra counts are unavailable." : "";
-  view.innerHTML = `<div class="page">${header("parts")}
+  const pricedTotal = (valued, key, format) => notice || (!valued.length && (extra.length || unverified))
+    ? "Unknown" : format(sum(valued, r => r.spare * r[key]));
+  view.innerHTML = `<div class="page report-page">${header("parts")}
     ${notice ? `<p class="callout">${notice}</p>` : ""}
-    <div class="tiles trade-summary"><div class="tile"><b>${notice ? "Unknown" : fmt(sum(extra, r => r.spare))}</b><span>confirmed extra copies</span></div>
-    <div class="tile"><b>${quoted.length ? plat(sum(quoted, r => r.spare * r.price)) : "Unknown"}</b><span>sell listings - ${quoted.length}/${extra.length} extra stacks priced</span></div>
-    <div class="tile"><b>${ducatRows.length ? fmt(sum(ducatRows, r => r.spare * r.ducats)) : "Unknown"}</b><span>ducats - ${ducatRows.length}/${extra.length} extra stacks valued</span></div></div>
+    <div class="tiles trade-summary"><div class="tile"><b>${notice || (unverified && !extra.length) ? "Unknown" : fmt(sum(extra, r => r.spare))}</b><span>confirmed extra copies</span></div>
+    <div class="tile"><b>${pricedTotal(quoted, "price", plat)}</b><span>platinum in listed extras${extra.length ? ` (${quoted.length}/${extra.length} stacks priced)` : ""}</span></div>
+    <div class="tile"><b>${pricedTotal(ducatRows, "ducats", fmt)}</b><span>ducats in valued extras${extra.length ? ` (${ducatRows.length}/${extra.length} stacks valued)` : ""}</span></div></div>
     <h2>Prime parts held</h2><p class="muted">Set needs, farming goals and copies to keep are reserved. Counts use the exact relic reward. Manual counts are marked for review.</p>
-    <div class="toolbar"><label>Show <select data-filter><option value="all">All held parts</option><option value="extra">Confirmed extras</option><option value="reserved">Reserved</option></select></label>
+    <div class="toolbar"><label>Show <select data-filter><option value="all">All held parts</option><option value="extra">Confirmed extras</option><option value="reserved">Reserved</option><option value="review">Unverified (${unverified})</option></select></label>
     <label>Sort by <select data-sort><option value="value">Total platinum</option><option value="ducats">Total ducats</option><option value="ratio">Ducats per platinum</option><option value="name">Name</option></select></label></div>
     <div class="table-wrap"><table class="table"><thead><tr><th>Part</th><th>Held</th><th>Keep target</th><th>Extra</th><th>Sell each</th><th>Ducats each</th><th>Ducats/p</th></tr></thead><tbody></tbody></table></div></div>`;
   const filterEl = view.querySelector("[data-filter]"), sortEl = view.querySelector("[data-sort]");
@@ -29,9 +32,9 @@ function drawParts(view, data) {
   const value = r => sort === "ratio" ? ratio(r) : r.spare == null || r[sort === "ducats" ? "ducats" : "price"] == null ? null : r.spare * r[sort === "ducats" ? "ducats" : "price"];
   const body = view.querySelector("tbody");
   const draw = () => {
-    const visible = rows.filter(r => filter === "all" || (filter === "extra" ? r.spare > 0 : r.reserve > 0));
+    const visible = rows.filter(r => filter === "all" || (filter === "extra" ? r.spare > 0 : filter === "review" ? r.spare == null : r.reserve > 0));
     visible.sort((a,b) => (sort === "name" ? 0 : (value(b) ?? -1) - (value(a) ?? -1)) || a.name.localeCompare(b.name));
-    body.innerHTML = visible.map(r => `<tr><td><div class="row">${art(r.image,"sm")}<button type="button" class="item-link" data-open="${esc(r.uid)}">${esc(r.name)}</button>
+    body.innerHTML = visible.map(r => `<tr><td><div class="row">${r.image ? art(r.image,"sm") : ""}<button type="button" class="item-link" data-open="${esc(r.uid)}">${esc(r.name)}</button>
       ${r.vaulted ? '<span class="pill vaulted">vaulted</span>' : ""}</div></td><td>${fmt(r.have)}${r.manual ? " (manual)" : ""}</td><td>${fmt(r.reserve)}</td>
       <td>${r.spare == null ? "Unverified" : fmt(r.spare)}</td><td>${plat(r.price)}</td><td>${fmt(r.ducats)}</td><td>${fmt(ratio(r) == null ? null : Math.round(ratio(r)*10)/10)}</td></tr>`).join("")
       || '<tr><td colspan="7" class="muted">No matching parts in the current records.</td></tr>';
@@ -43,7 +46,7 @@ function drawParts(view, data) {
 }
 
 function priceCheck(view) {
-  view.innerHTML = `<div class="page">${header("prices")}<div class="card"><div class="card-head"><h2>Market orders</h2></div>
+  view.innerHTML = `<div class="page report-page">${header("prices")}<div class="card"><div class="card-head"><h2>Market orders</h2></div>
     <input type="search" data-price-query placeholder="Search tradable items" aria-label="Search tradable items" value="${esc(priceQuery)}">
     <div class="table-wrap"><table class="table"><thead><tr><th>Item</th><th>Lowest sell</th><th>Highest buy</th><th>Ducats</th></tr></thead><tbody></tbody></table></div></div></div>`;
   const input = view.querySelector("[data-price-query]"), body = view.querySelector("tbody");

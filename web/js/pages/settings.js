@@ -84,9 +84,6 @@ function sources(S) {
 
 // ------------------------------------------------------------------ accounts
 
-/** The account whose Forget button was pressed once, and when: a second press deletes it. */
-let forgetting = { key: null, t: 0 };
-
 function accounts(S) {
   const list = S.accounts || [];
   const linkForm = (key) => `<div class="row" style="margin-top:8px"><input type="text" class="acc-id" aria-label="Warframe account ID" data-for="${esc(key || "")}" placeholder="Account id (24 characters, 0-9 a-f)" spellcheck="false" style="width:min(300px,100%)">
@@ -94,7 +91,6 @@ function accounts(S) {
   if (!list.length) {
     return `<div class="empty"><b>No account yet</b>One is added when the game logs in. You can also enter your account id.</div>${linkForm(null)}`;
   }
-  const confirming = (key) => forgetting.key === key && Date.now() - forgetting.t < 5000;
   const one = (a) => {
     const badge = gimg(a.masteryRank == null ? ICON.mastery : mrBadge(a.masteryRankMax ?? a.masteryRank), 36);
     const rank = a.masteryRank == null ? "MR unknown" : a.masteryRankMax != null && a.masteryRankMax !== a.masteryRank ? `MR ${a.masteryRank}-${a.masteryRankMax}` : `MR ${a.masteryRank}`;
@@ -107,12 +103,12 @@ function accounts(S) {
             · profile ${a.profile ? ago(a.profile) : "not loaded"} · inventory ${a.inventory ? ago(a.inventory) : "none"}</div>
           ${a.profileError ? `<div class="s warn-text">${esc(a.profileError)}</div>` : ""}</div>
         ${a.active ? "" : `<button data-show="${esc(a.key)}">Show</button>`}
-        <button class="${confirming(a.key) ? "danger" : "ghost"}" data-forget="${esc(a.key)}">${confirming(a.key) ? "Remove this profile?" : "Forget"}</button></div>
+        <button class="ghost" data-forget="${esc(a.key)}" aria-label="Forget ${esc(a.name)}">Forget</button></div>
       ${a.id ? "" : linkForm(a.key)}
       ${ids ? `<div class="muted" style="font-size:13px;margin-top:8px">Ids seen in EE.log while ${esc(a.name)} played:</div>${ids}` : ""}
     </div>`;
   };
-  return `<p class="muted" style="margin:0 0 10px;font-size:13.5px">Every account that logs in on this machine gets its own profile, inventory, counts and pins. The window follows the game: when it logs in to an account, that account is shown. Switch with the account button at the top of the sidebar.</p>
+  return `<p class="muted" style="margin:0 0 10px;font-size:13.5px">Inventory, farming goals and pins belong to the account shown. Use Show to review another account.</p>
     <div class="acct-list">${list.map(one).join("")}</div>`;
 }
 
@@ -157,7 +153,7 @@ export default {
     const tools = S.sources.tools || {};
     // Windows copies the screen itself and has one kind of overlay, so those choices are Linux's.
     const linux = S.os !== "windows";
-    view.innerHTML = `<div class="page"><div class="page-head"><div><h1>Settings</h1>${overlays ? "" : "<p>Changes save as you make them.</p>"}</div></div>
+    view.innerHTML = `<div class="page settings-page"><div class="page-head"><h1>Settings</h1></div>
     ${sectionNav("settings", "section", groups, selected, "Settings sections")}
     <div class="settings">
       ${section("appearance", "Companion appearance", appearanceChoices("ui_theme", "Colour theme", [
@@ -264,7 +260,7 @@ export default {
       $("#keysNote").textContent = h.note || "";
       $("#keysLines").textContent = (h.lines || []).join("\n");
     };
-    showKeys();
+    if (overlays) showKeys();
     $("#installKeys").onclick = async () => {
       const r = await act("hotkeys/register");
       if (r) { toast(!r.file ? "Hotkeys registered" : r.sourced ? `Installed: ${r.file} is sourced and reloaded` : `Updated ${r.file} and reloaded`); showKeys(); }
@@ -301,6 +297,9 @@ export default {
       const saved = key === "ui_theme" ? S.appearance?.theme : S.appearance?.layout;
       if (saved) { radio.checked = radio.value === saved; s[key] = saved; }
     }
+    if (document.querySelector('[data-settings-group="overlays"]:not([hidden])') &&
+        replaceChanged($("#ocrSetup"), ocrSetup(S.sources.tools || {}))) wireOcr();
+    if (!document.querySelector('[data-settings-group="accounts"]:not([hidden])')) return;
     updateMemoryScan(S);
     const sourceBox = $("#sources");
     const stamp = sourceReview(S);
@@ -312,7 +311,6 @@ export default {
       sourceBox.innerHTML = markup;
       wireSources(sourceBox, S);
     }
-    if (replaceChanged($("#ocrSetup"), ocrSetup(S.sources.tools || {}))) wireOcr();
     // Preserve focus and drafts unless the account being displayed changes.
     if ($("#accounts").dataset.owner !== (S.account?.key ?? "") || !$("#accounts").contains(document.activeElement)) {
       if (replaceChanged($("#accounts"), accounts(S)) || $("#accounts").dataset.owner !== (S.account?.key ?? "")) wireAccounts($("#accounts"), S.account?.key ?? null);
@@ -335,17 +333,32 @@ function wireAccounts(root, owner) {
   for (const b of root.querySelectorAll("[data-show]")) {
     b.onclick = async () => { if (await act("account/switch", { key: b.dataset.show })) window.dispatchEvent(new CustomEvent("wfp:account")); };
   }
+  let armed, deadline, timer;
+  const reset = () => {
+    clearTimeout(timer);
+    if (armed) {
+      armed.textContent = "Forget";
+      armed.className = "ghost";
+      armed.setAttribute("aria-label", armed.dataset.label);
+      armed = null;
+    }
+  };
   for (const b of root.querySelectorAll("[data-forget]")) {
     b.onclick = async () => {
       const key = b.dataset.forget;
-      if (forgetting.key !== key || Date.now() - forgetting.t > 5000) {
-        forgetting = { key, t: Date.now() };
+      if (armed !== b || Date.now() >= deadline) {
+        reset();
+        armed = b; deadline = Date.now() + 5000;
+        b.dataset.label = b.getAttribute("aria-label");
         b.textContent = "Remove this profile?";
+        b.setAttribute("aria-label", "Confirm: " + b.dataset.label);
         b.className = "danger";
+        timer = setTimeout(reset, 5000);
         return;
       }
-      forgetting = { key: null, t: 0 };
-      if (await act("account/forget", { key }, "Account forgotten")) window.dispatchEvent(new CustomEvent("wfp:account"));
+      reset(); b.disabled = true;
+      if (await act("account/forget", { key, accountKey: owner }, "Account forgotten")) window.dispatchEvent(new CustomEvent("wfp:account"));
+      else b.disabled = false;
     };
   }
 }

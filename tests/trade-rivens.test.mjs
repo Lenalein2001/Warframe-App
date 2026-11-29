@@ -53,6 +53,27 @@ test("Riven overlay preserves a recoil buff's signed value and flags uncertain g
   assert.match(html, />Check<\/span>/);
 });
 
+test("Riven ranges recover when the catalog loads without substituting an unrelated weapon", async () => {
+  const { default: page } = await import("../web/js/pages/rivens.js");
+  let refreshes = 0;
+  const seen = [], catalog = { rows: [] }, weapon = { value: "" }, roll = { value: "3,1" }, box = {};
+  const panel = { querySelector: s => s === "[data-weapon]" ? weapon : s === "[data-roll]" ? roll : box };
+  const view = { querySelector: () => panel };
+  const app = { state: { account: { key: "a" }, ready: false }, refresh() { refreshes++; } };
+  globalThis.fetch = async url => { seen.push(url); return response(url.endsWith("rivens") ? catalog : { weapon: "Paris", stats: [] }); };
+  globalThis.location = { hash: "#rivens?weapon=Unavailable" };
+  const params = new URLSearchParams("weapon=Unavailable");
+  await page.render(view, params, app);
+  assert.match(panel.textContent, /Waiting for the weapon catalog/);
+  catalog.rows.push({ name: "Paris" }); app.state.ready = true;
+  page.onState(app.state); assert.equal(refreshes, 1);
+  await page.render(view, params, app);
+  assert.match(panel.innerHTML, /Unavailable has no catalog entry/);
+  assert.deepEqual(seen, ["/api/rivens", "/api/rivens"]);
+  weapon.value = "Paris"; await weapon.onchange();
+  assert.match(box.innerHTML, /Paris/);
+});
+
 test("Search keeps the keyboard selection when catalog hits arrive and Escape restores the opener", async t => {
   t.mock.method(globalThis, "setInterval", () => 0);
   let debounce, resolveFind, focused;

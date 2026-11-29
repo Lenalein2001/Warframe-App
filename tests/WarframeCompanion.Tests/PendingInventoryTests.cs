@@ -8,6 +8,35 @@ internal static class PendingInventoryTests
 {
     internal static void Register(Action<string, Action> test)
     {
+        test("Standing waits for confirmed rank and inventory on each account", () =>
+        {
+            using var f = new Fixture();
+            f.View.Catalog.SyndicateExport = JsonNode.Parse("""{"Faction":{"titles":[{"level":1,"maxStanding":5000}],"favours":[{"storeItem":"/Gun","requiredLevel":0,"standingCost":1000}]}}""");
+            JsonNode Detail() => f.Query("syndicate", "tag", "Faction");
+            f.Send("profile/import", JsonNode.Parse("""{"XPInfo":[],"Affiliations":[{"Tag":"Faction","Title":0,"Standing":100}]}""")!);
+            f.Import(f.At - 60);
+            var ranked = Detail();
+            Check(J.B(ranked["known"]) && J.B(ranked["offers"]![0]!["available"]) && ranked["next"] != null && J.B(f.Get("standing")["inventoryKnown"]), "Recorded neutral rank or inventory missing");
+            f.Switch("second");
+            f.Import(f.At - 30, complete: false);
+            var unread = Detail();
+            Check(J.S(unread, "accountKey") == "second" && !J.B(unread["known"]) && unread["next"] == null &&
+                unread["offers"]![0]!["available"] == null && !J.B(f.Get("standing")["inventoryKnown"]), "Incomplete account inherited rank, stock or vendor access");
+            f.Switch("first");
+            Check(J.S(Detail(), "accountKey") == "first" && J.B(Detail()["known"]), "Switch back lost standing");
+        });
+        test("Forget account requires the account reviewing the request", () =>
+        {
+            using var f = new Fixture();
+            f.Import(f.At - 60, reward: 3);
+            f.Switch("second");
+            Reject(() => f.Send("account/forget", J.Node(new { key = "first", accountKey = "first" })), "Stale confirmation removed an account");
+            Reject(() => f.Send("account/forget", J.Node(new { key = "first" })), "Unbound confirmation succeeded");
+            f.Switch("first");
+            Check(f.Raw?.Counts.GetValueOrDefault("/Reward") == 3, "Rejected request changed inventory");
+            f.Send("account/forget", J.Node(new { key = "second", accountKey = "first" }));
+            Check(J.A(f.Get("state"), "accounts").Count() == 1 && J.S(f.Get("state")["account"], "key") == "first", "Wrong account remained");
+        });
         test("Relic routes keep catalog sources available and reconcile confirmed counts across switches", () =>
         {
             using var f = new Fixture();

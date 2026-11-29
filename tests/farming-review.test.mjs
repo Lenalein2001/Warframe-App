@@ -117,6 +117,7 @@ test("drawer controls submit the account from the detail response and reject inv
       ? { accountKey: "original", uid: "/Ore", name: "Ore", kind: "resource", onBoard: true, held: { count: 1 }, target: 3 }
       : { accountKey: "original", uid: "/Gear", key: "/Gear", name: "Gear", kind: "item", manual: true, parts: [], resources: [], requires: [], task: { uid: "/Gear" } } };
   };
+  drawer.setAccount("original");
   await drawer.open("task:/Ore");
   const target = control("[data-target]");
   Object.assign(target, { value: "-2", valueAsNumber: -2, reportValidity: () => false });

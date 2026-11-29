@@ -99,8 +99,10 @@ function render(s, review) {
   if (!s.account) return `<div class="empty"><b>No account yet</b>Start the game once, or link your account in <a href="#settings">Settings</a>.</div>`;
   if (review) {
     const rows = s.syndicates.filter(r => (r.known && (r.atCap || r.full)) || r.medallions?.standing > 0);
-    return rows.length ? `<div class="syn-grid">${rows.map(r => card(r, s.pools)).join("")}</div>`
-      : '<p class="empty">No standing thresholds or held hand-ins in the current records.</p>';
+    const missing = [!s.syndicates.some(r => r.known) && "syndicate ranks", !s.inventoryKnown && "held medallions"].filter(Boolean);
+    const note = missing.length ? `<p class="muted" role="status">Waiting for ${missing.join(" and ")} from this account.</p>` : "";
+    return note + (rows.length ? `<div class="syn-grid">${rows.map(r => card(r, s.pools)).join("")}</div>`
+      : note ? "" : '<p class="empty">No standing thresholds or held hand-ins in the current records.</p>');
   }
   const factions = s.syndicates.filter((r) => r.kind === "faction");
   const shared = s.pools.find((p) => p.key === "DailyAffiliation");
@@ -131,7 +133,7 @@ function render(s, review) {
 
 function paint(view, s, params) {
   const review = params.get("show") === "review";
-  view.innerHTML = `<div class="page"><div class="page-head"><div><h1>Standing</h1><p>${esc(s.account || "")}</p></div></div>
+  view.innerHTML = `<div class="page report-page"><div class="page-head"><div><h1>Standing</h1><p>${esc(s.account || "")}</p></div></div>
     ${sectionNav("standing", "show", [["all", "All syndicates"], ["review", "Thresholds and hand-ins"]], review ? "review" : "all", "Standing views")}
     ${render(s, review)}</div>`;
   for (const el of view.querySelectorAll("[data-syn]")) el.onclick = () => drawer.open("syndicate:" + el.dataset.syn);
