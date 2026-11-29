@@ -405,6 +405,25 @@ public static class IntegrationTests
             finally { server.DisposeAsync().AsTask().GetAwaiter().GetResult(); }
             using var reopened = ProfileInstance.Acquire(directory);
         }));
+        test("Failed and cancelled host preparation release the profile lease", () => InDirectory(directory =>
+        {
+            try
+            {
+                CompanionServer.Start(directory, offline: true, port: 0, watchGame: false).GetAwaiter().GetResult();
+                throw new Exception("Invalid port was accepted");
+            }
+            catch (ArgumentOutOfRangeException e) when (e.ParamName == "port") { }
+
+            using var cancelled = new CancellationTokenSource();
+            cancelled.Cancel();
+            try
+            {
+                CompanionServer.Start(directory, offline: true, cancellation: cancelled.Token, watchGame: false).GetAwaiter().GetResult();
+                throw new Exception("Cancelled startup completed");
+            }
+            catch (OperationCanceledException) { }
+            using var lease = ProfileInstance.Acquire(directory);
+        }));
         test("API credentials rotate, stay private and are removed on shutdown", () => InDirectory(directory =>
         {
             using var listener = new TcpListener(IPAddress.Loopback, 0); listener.Start();

@@ -10,9 +10,29 @@ public sealed partial class CompanionRuntime
 {
     private readonly SemaphoreSlim ocrGate = new(1);
     private JsonNode rewards = new JsonObject();
+    private JsonNode RewardResult(string? owner)
+    {
+        lock (sync) return J.S(rewards, "accountKey") == owner ? rewards.DeepClone() : new JsonObject();
+    }
     private JsonNode riven = new JsonObject();
     private long rivenGeneration;
     private string? rivenOwner;
+    private (long Session, string? Owner) overlayContext;
+    public event Action? ScanContextChanged;
+    private void RefreshScanContext()
+    {
+        var next = (gameSession, playingKey ?? registry.Active);
+        if (overlayContext == next) return;
+        overlayContext = next;
+        ScanContextChanged?.Invoke();
+    }
+    public bool IsScanOverlayCurrent(string kind, JsonNode result)
+    {
+        // Settings samples and farming frames have their own presentation lifecycle.
+        if (result["scanSession"] == null) return true;
+        lock (sync) return J.N(result, "scanSession") == gameSession && J.S(result, "accountKey") == (playingKey ?? registry.Active)
+            && J.N(result, "scanGeneration") == (kind == "rewards" ? rewardGeneration : rivenGeneration);
+    }
     private (string? Owner, long Generation, long? Session) BeginRivenRead(bool game)
     {
         lock (sync) return (game ? playingKey ?? Active?.Key : Active?.Key, ++rivenGeneration, game ? gameSession : null);
@@ -24,6 +44,9 @@ public sealed partial class CompanionRuntime
             if (capture.Generation != rivenGeneration || capture.Session.HasValue &&
                 (capture.Session != gameSession || capture.Owner != (playingKey ?? Active?.Key))) return false;
             rivenOwner = capture.Owner;
+            result["accountKey"] = capture.Owner;
+            result["scanSession"] = capture.Session;
+            result["scanGeneration"] = capture.Generation;
             riven = result.DeepClone();
             return true;
         }
@@ -69,19 +92,21 @@ public sealed partial class CompanionRuntime
     }
     private GameView PlayingView()
     {
-        lock (sync) return ViewOf(registry.Accounts.FirstOrDefault(a => a.Key == playingKey) ?? Active, false, out _);
+        lock (sync) return ViewOf(registry.Accounts.FirstOrDefault(a => a.Key == playingKey) ?? Active, false, out _, syncedCountsOnly: true);
     }
     public async Task<JsonNode> ScanRewards(bool automatic, CancellationToken cancellation, string? savedImage = null, double? imageScale = null)
     {
-        if (!await ocrGate.WaitAsync(0, cancellation)) { lock (sync) return rewards.DeepClone(); }
+        if (!await ocrGate.WaitAsync(0, cancellation)) return J.Node(new { busy = true, items = Array.Empty<object>(), error = "A scan is already running." });
         return await ReadRewards(automatic, cancellation, savedImage, imageScale);
     }
     private async Task<JsonNode> ReadRewards(bool automatic, CancellationToken cancellation, string? savedImage, double? imageScale)
     {
         string? accountKey;
         string? screenId;
-        lock (sync) { accountKey = playingKey ?? registry.Active; screenId = rewardScreenId; }
-        var generation = Interlocked.Read(ref rewardGeneration); var started = J.Now; CapturedScreen? screen = null;
+        long generation, session;
+        lock (sync) { accountKey = playingKey ?? registry.Active; screenId = rewardScreenId; generation = rewardGeneration; session = gameSession; }
+        bool Current() => generation == rewardGeneration && session == gameSession && accountKey == (playingKey ?? registry.Active);
+        var started = J.Now; CapturedScreen? screen = null;
         try
         {
             var ocrExecutable = Ocr.Executable ?? throw new InventoryException("Install the optional OCR files in Settings to use screen scanning and overlays.");
@@ -105,15 +130,17 @@ public sealed partial class CompanionRuntime
                 foreach (var variant in new[] { 2, 3, 4, 0 }) { var read = await ScreenCapture.Text(screen.Bitmap, rectangle, 6, variant, cancellation, ocrExecutable); text.Add(read); var match = OcrReader.Match(read, names.Keys); if (match.Score > best.Score) best = match; if (best.Score >= .98) break; }
                 if (best.Name == null || best.Score < .9 && items.Any(i => J.S(i, "name") == best.Name)) continue;
                 var reward = names[best.Name]; var uid = Catalog.Aliases.GetValueOrDefault(reward.Uid) ?? reward.Uid; var part = Catalog.Parts.GetValueOrDefault(uid); var slug = Market.Slug(uid, reward.Slug, reward.Name);
-                var (have, needed) = view.RewardBalance(uid, part);
+                var (have, needed) = view.RewardCardBalance(reward.Uid, uid, part);
                 items.Add(J.Node(new { name = reward.Name, uid, inventoryUid = reward.Uid, score = best.Score, slug, have, needed, vaulted = part?.Vaulted, ducats = Market.Item(slug)?.Ducats, price = Market.Price(slug)?.Sell, slot = layout == null ? (int?)null : slot }));
             }
             string? Best() => items.Where(i => J.N(i, "price") > 0).OrderByDescending(i => J.N(i, "price")).Select(i => J.S(i, "name")).FirstOrDefault();
-            var result = J.Node(new { t = started, screenId, items, best = Best(), ocr = string.Join('\n', text), error = items.Count == 0 ? "No reward names could be read." : layout == null ? "Unconfirmed screen: these names are not recorded in history." : null, cards = layout?.Cards, scale = layout?.Scale });
+            var result = J.Node(new { accountKey, t = started, screenId, items, best = Best(), ocr = string.Join('\n', text), error = items.Count == 0 ? "No reward names could be read." : layout == null ? "Unconfirmed screen: these names are not recorded in history." : null, cards = layout?.Cards, scale = layout?.Scale });
             var record = savedImage == null && layout != null && items.Count > 0;
             lock (sync)
             {
-                if (accountKey != (playingKey ?? registry.Active) || generation != Interlocked.Read(ref rewardGeneration)) return new JsonObject();
+                if (!Current()) return new JsonObject();
+                result["scanSession"] = session;
+                result["scanGeneration"] = generation;
                 rewards = result.DeepClone();
                 if (automatic && items.Count == 0) Event("Automatic reward scan found no readable reward names.", "error");
                 if (record) History.Record(result, accountKey);
@@ -130,22 +157,22 @@ public sealed partial class CompanionRuntime
                     result["items"] = J.Array(items); result["best"] = Best();
                     lock (sync)
                     {
-                        if (accountKey != (playingKey ?? registry.Active) || generation != Interlocked.Read(ref rewardGeneration)) break;
+                        if (!Current()) break;
                         rewards = result.DeepClone();
                         History.Record(result, accountKey);
                     }
                     OverlayUpdated?.Invoke("rewards", result.DeepClone());
                 }
             }
-            return result;
+            lock (sync) return Current() ? result : new JsonObject();
         }
         catch (Exception e) when (!cancellation.IsCancellationRequested && e is IOException or InventoryException or OperationCanceledException or System.ComponentModel.Win32Exception or UnauthorizedAccessException)
         {
             var message = e is InventoryException ? e.Message : "Screen capture/OCR failed or timed out.";
-            var error = J.Node(new { t = J.Now, items = Array.Empty<object>(), error = message });
+            var error = J.Node(new { accountKey, t = J.Now, items = Array.Empty<object>(), error = message });
             lock (sync)
             {
-                if (generation != Interlocked.Read(ref rewardGeneration) || accountKey != (playingKey ?? registry.Active)) return new JsonObject();
+                if (!Current()) return new JsonObject();
                 rewards = error;
                 if (automatic) Event("Automatic reward scan: " + message, "error");
             }
@@ -174,18 +201,19 @@ public sealed partial class CompanionRuntime
             var graded = best.Stats.Select(s => RivenService.Roll(weapon, s.Stat, s.Value, pos, neg, s.Negative)).OfType<GradedStat>().ToArray();
             var result = J.Node(new { t = J.Now, weapon = weapon.Name, image = Catalog.ImageUrl(weapon.Image), positives = pos, negatives = neg, unread, stats = graded,
                 overall = graded.Length > 0 && graded.All(g => !g.OutOfRange && !g.SignConflict) ? RivenService.Grade(graded.Average(g => g.Deviation)) : null, traded = Rivens.Traded(weapon.Name), market = (object?)null, marketError = (string?)null, ocr = raw, error = (string?)null });
-            if (!StoreRiven(capture, result)) return result;
+            if (!StoreRiven(capture, result)) return new JsonObject();
             if (savedImage == null && J.B(config["riven_overlay_enabled"])) OverlayRequested?.Invoke(new("riven", result.DeepClone(), frame.X, frame.Y, frame.Bitmap.Width, frame.Bitmap.Height, unit, (int)J.N(config, "riven_overlay_seconds", 20), false, J.S(config, "overlay_backend") ?? "auto", frame.CoordinateScale));
             if (!Offline)
             {
                 try { result["market"] = await Market.RivenListings(weapon, graded.Where(g => !g.Negative).Select(g => g.Stat), cancellation); }
                 catch (Exception e) when (!cancellation.IsCancellationRequested && e is IOException or HttpRequestException or TaskCanceledException) { result["marketError"] = "Riven listings are unavailable."; }
-                if (StoreRiven(capture, result)) OverlayUpdated?.Invoke("riven", result.DeepClone());
+                if (!StoreRiven(capture, result)) return new JsonObject();
+                OverlayUpdated?.Invoke("riven", result.DeepClone());
             }
             return result;
         }
         catch (Exception e) when (!cancellation.IsCancellationRequested && e is IOException or InventoryException or TaskCanceledException)
-        { var error = J.Node(new { t = J.Now, stats = Array.Empty<object>(), error = e is InventoryException ? e.Message : "Screen capture/OCR failed or timed out." }); StoreRiven(capture, error); return error.DeepClone(); }
+        { var error = J.Node(new { t = J.Now, stats = Array.Empty<object>(), error = e is InventoryException ? e.Message : "Screen capture/OCR failed or timed out." }); return StoreRiven(capture, error) ? error : new JsonObject(); }
         finally { ocrGate.Release(); }
     }
     private async Task TestOverlay(CancellationToken cancellation)

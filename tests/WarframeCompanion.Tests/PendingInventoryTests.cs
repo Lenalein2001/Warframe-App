@@ -8,6 +8,20 @@ internal static class PendingInventoryTests
 {
     internal static void Register(Action<string, Action> test)
     {
+        test("Reward scan results and queued overlay frames belong to their account", () =>
+        {
+            using var f = new Fixture();
+            var first = f.ScanMissingRewardImage();
+            Check(J.S(first, "error") != null && J.S(f.Get("rewards"), "accountKey") == "first", "Missing first account scan");
+            var frame = J.Node(new { accountKey = "first", scanSession = 0, scanGeneration = 0 });
+            Check(f.CurrentFrame(frame), "Current frame rejected");
+            f.Switch("second");
+            Check(f.Get("rewards").AsObject().Count == 0 && !f.CurrentFrame(frame), "Previous account scan remained available");
+            f.Import(f.At, complete: false);
+            Check(f.Get("rewards").AsObject().Count == 0, "Partial sync exposed another account's scan");
+            f.Switch("first");
+            Check(J.S(f.Get("rewards"), "accountKey") == "first", "Switch back lost the owner's scan");
+        });
         test("Standing waits for confirmed rank and inventory on each account", () =>
         {
             using var f = new Fixture();
@@ -725,6 +739,8 @@ internal static class PendingInventoryTests
         private string account = "first";
         internal long At { get; } = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
         internal GameView View => runtime.View();
+        internal JsonNode ScanMissingRewardImage() => runtime.ScanRewards(false, CancellationToken.None, Path.Combine(directory, "missing-fixture.png")).GetAwaiter().GetResult();
+        internal bool CurrentFrame(JsonNode frame) => runtime.IsScanOverlayCurrent("rewards", frame);
         internal JsonNode Get(string route, string key = "") => runtime.Get(route, new Dictionary<string,string> { ["key"] = key });
         internal JsonNode Query(string route, string name, string value) => runtime.Get(route, new Dictionary<string,string> { [name] = value });
         internal void Send(string route, JsonNode body) => Post(route, body);

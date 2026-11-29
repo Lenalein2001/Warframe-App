@@ -62,6 +62,7 @@ internal static class Program
                 server.Runtime.OverlayUpdated += overlay.Update;
                 server.Runtime.RewardScreenClosed += overlay.HideRewards;
                 server.Runtime.FarmingHudChanged += overlay.RefreshFarming;
+                server.Runtime.ScanContextChanged += overlay.RefreshScan;
                 server.Runtime.RegisterHotkeys = hotkeys.Register; server.Runtime.HotkeyStatus = hotkeys.Status;
                 using var notifications = new NativeNotifications();
                 server.Runtime.NotificationRequested += notifications.Show;

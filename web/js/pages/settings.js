@@ -206,6 +206,7 @@ export default {
         ${select("overlay_position", "Price panels", "Above the cards leaves the row under them in view, where it shows what the squad picks.", [["below", "Under the cards"], ["above", "Above the cards"]])}
         ${number("overlay_seconds", "Take the prices down at the latest after", "Seconds. They normally go with the reward screen.", { min: 3, max: 120 })}
         ${toggle("riven_overlay_enabled", "Show riven grades over the game", "After a riven scan with the hotkey.")}
+        ${overlay ? `<details class="riven-preview"><summary>Preview Riven grades</summary><div class="scan-hud" aria-label="Sample Riven grades">${overlay.renderRivenPreview()}</div></details>` : ""}
         ${number("riven_overlay_seconds", "Hide the riven panel after", "Seconds.", { min: 3, max: 300 })}
         ${linux ? select("overlay_backend", "Keep overlays above the game with", "Takes effect after a restart.", [["auto", "Automatic"], ["layer-shell", "Layer shell (Hyprland, Sway, KDE)"], ["x11", "X11 window (GNOME, X11 sessions)"]]) : ""}
         ${linux ? "" : `<div class="callout" style="margin-top:8px">The overlays only show over the game in <b>borderless</b> or windowed mode, not in exclusive fullscreen.</div>`}

@@ -440,7 +440,7 @@ async function run() {
   check(farmFrame("Alpha gear", "Need 3 cells", true).textContent.includes("Need 3 cells"), "Confirmed HUD omitted shortage");
   const waiting = farmFrame("Beta gear", "Need 3 cells", false);
   check(waiting.textContent.includes("Beta gear") && !/Alpha gear|Need 3 cells/.test(waiting.textContent), "New account or pending frame retained old goal data");
-  await until(() => frame.contentWindow.getComputedStyle(waiting).backgroundColor === "rgb(21, 25, 30)", "Packaged farming HUD stylesheet missing");
+  await until(() => frame.contentWindow.getComputedStyle(waiting).backgroundColor === "rgb(16, 21, 25)", "Packaged farming HUD stylesheet missing");
   frame.remove();
   await settingsSection("appearance");
   await choose("theme", innerWidth >= 1000 ? "abyssal" : "verdigris");
@@ -622,7 +622,43 @@ async function run() {
   filter.value = "review"; filter.dispatchEvent(new Event("change"));
   check($("#view tbody").textContent.includes("Lex Prime Receiver") && !$("#view tbody").textContent.includes("Paris Prime String"), "Unverified filter included confirmed holdings");
   filter.value = "all"; filter.dispatchEvent(new Event("change"));
-  if (innerWidth < 1000) await settingsSection("appearance");
+  // Render frames with the same packaged HTML, native message bridge and bounds
+  // used by the overlay host. All values and backgrounds belong to this fixture.
+  const stage = document.createElement("section");
+  stage.innerHTML = '<h1>Overlay samples</h1><div data-reward-frame></div><div data-secondary style="display:flex;gap:16px;flex-wrap:wrap;align-items:flex-start"></div>';
+  $("#view").replaceChildren(stage);
+  const theme = innerWidth >= 1000 ? "abyssal" : "verdigris";
+  async function hud(parent, kind, width, height, result, boxes, style) {
+    const frame = document.createElement("iframe");
+    frame.title = kind;
+    frame.style.cssText = "border:0;display:block;max-width:100%;margin-bottom:16px";
+    frame.width = width; frame.height = height;
+    frame.src = "/fixture-overlay-" + theme + ".html";
+    parent.append(frame);
+    await until(() => frame.contentDocument?.body?.dataset.bridge === "ready", kind + " bridge");
+    frame.contentWindow.deliver(JSON.stringify({kind, result, boxes, unit:1, style}));
+    check(frame.contentDocument.documentElement.dataset.theme === theme, "Wrong overlay theme");
+    return frame.contentDocument;
+  }
+  const wide = innerWidth >= 1000, count = wide ? 4 : 2, step = 226;
+  const items = [{name:"Ash Prime Systems Blueprint", price:24, have:1, needed:2, ducats:65}, {name:"Forma Blueprint", price:null, have:null},
+    {name:"Braton Prime Barrel", price:4, have:2, ducats:15}, {name:"Fragor Prime Head", price:8, have:0, vaulted:true, ducats:45}].slice(0, count);
+  const rewards = await hud(stage.querySelector("[data-reward-frame]"), "rewards", step*count, wide ? 86 : 48,
+    {items, best:items[0].name}, items.map((_,i) => [i*step,0,step-6,wide ? 86 : 48]), wide ? "detailed" : "compact");
+  check(rewards.querySelectorAll(".slot").length === count && rewards.body.textContent.includes("Awaiting sync"), "Missing incomplete reward slot");
+  const name = rewards.querySelector(".best .name");
+  await rewards.fonts.load(rewards.defaultView.getComputedStyle(name).font, name.textContent);
+  check(name.clientWidth > 0 && name.scrollWidth <= name.clientWidth, "Top quote cut off the sample reward name");
+  const base = frame => frame.defaultView.getComputedStyle(frame.querySelector(".slot,.riven,.farming-hud")).backgroundColor;
+  const riven = await hud(stage.querySelector("[data-secondary]"), "riven", 330, 242,
+    {weapon:"Rubico", positives:2, negatives:0, stats:[{stat:"Critical Chance",grade:"A",value:101.2,deviation:6},
+      {stat:"Critical Damage",grade:"C",value:80.5,deviation:12,outOfRange:true}],market:{lowest:34,count:3}}, []);
+  check(riven.querySelectorAll(".roll").length === 1 && riven.querySelector(".grade.c").textContent === "Check" &&
+    riven.querySelector(".riven").scrollHeight <= 242, "Uncertain Riven grade or clipped panel");
+  const farming = await hud(stage.querySelector("[data-secondary]"), "farming", 370, 95,
+    {rows:[{name:"Ash Prime", detail:"Need 2 systems"},{name:"Forma",detail:"1 still needed"}],confirmed:wide}, []);
+  check(farming.body.textContent.includes("Need 2 systems") === wide, "Incomplete farming detail shown");
+  check(base(riven) === base(farming) && base(riven) !== "rgba(0, 0, 0, 0)", "HUD palettes differ or are transparent");
   await pause(200);
   check(issues.length === 0, issues.join("; "));
 }

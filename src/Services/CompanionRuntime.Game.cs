@@ -213,6 +213,7 @@ public sealed partial class CompanionRuntime
     {
         lock (sync) {
             playingKey = null; gameSession++; memoryCancellation?.Cancel();
+            RefreshScanContext();
             farmingLoginId = null;
             RefreshFarmingHud();
             pendingMemory = null;

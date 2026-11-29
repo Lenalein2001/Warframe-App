@@ -1,6 +1,7 @@
 using System.Drawing;
 using System.Runtime.InteropServices;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using Photino.NET;
 using WarframeCompanion.Services;
 
@@ -15,6 +16,12 @@ internal sealed class NativeOverlay(PhotinoWindow parent, string url, string dir
     private int currentLeft, currentTop;
     private long farmingRevision, farmingMission;
     private volatile bool disposed;
+    public void RefreshScan() => _ = Task.Run(() =>
+    {
+        if (disposed) return;
+        try { parent.Invoke(() => { if (!disposed && current != null && !runtime.IsScanOverlayCurrent(current.Kind, current.Result)) HideOnUi(); }); }
+        catch (Exception e) { if (!disposed) reportError("Overlay refresh failed: " + e.Message); }
+    });
 
     // Photino's modal loop can outlive the event that opened it. Never block the game
     // log reader or an account switch on a window, and reject queued work on arrival.
@@ -61,6 +68,7 @@ internal sealed class NativeOverlay(PhotinoWindow parent, string url, string dir
     public void Show(OverlayRequest request) => parent.Invoke(() => { try { ShowOnUi(request); } catch (Exception e) { overlay = null; reportError("Overlay failed: " + e.Message); } });
     private void ShowOnUi(OverlayRequest request)
     {
+        if (!runtime.IsScanOverlayCurrent(request.Kind, request.Result)) return;
         var credential = WarframeCompanion.Host.LocalApiCredential.Read(directory, new Uri(url).Port)["Bearer ".Length..];
         var sessionUrl = url + "/session?token=" + credential + "&overlay=";
         var foreground = OperatingSystem.IsWindows() ? GetForegroundWindow() : 0;
@@ -97,6 +105,7 @@ internal sealed class NativeOverlay(PhotinoWindow parent, string url, string dir
         window.RegisterWebMessageReceivedHandler((_, message) =>
         {
             if (message != "ready" || overlay != window) return;
+            if (!runtime.IsScanOverlayCurrent(request.Kind, request.Result)) { HideOnUi(); return; }
             if (request.Kind == "farming" && !runtime.IsFarmingHudCurrent(farmingRevision)) { HideOnUi(); return; }
             if (OperatingSystem.IsWindows() && foreground != 0 && GetForegroundWindow() == window.WindowHandle) SetForegroundWindow(foreground);
             window.SendWebMessage(JsonSerializer.Serialize(new { kind = request.Kind, result = current!.Result, unit = request.Unit,
@@ -113,7 +122,9 @@ internal sealed class NativeOverlay(PhotinoWindow parent, string url, string dir
     public void Update(string kind, System.Text.Json.Nodes.JsonNode result) => parent.Invoke(() => SendUpdate(kind, result));
     private void SendUpdate(string kind, System.Text.Json.Nodes.JsonNode result)
     {
-        if (current?.Kind != kind) return;
+        if (current?.Kind != kind || !runtime.IsScanOverlayCurrent(kind, result) ||
+            kind != "farming" && !JsonNode.DeepEquals(current.Result["t"], result["t"])) return;
+        current = current with { Result = result };
         var payload = JsonSerializer.Serialize(new { kind, result, unit = current.Unit, style = current.Kind == "rewards" ? current.RewardStyle : "detailed", boxes = currentBoxes.Select(b => new[] { b.X - currentLeft, b.Y - currentTop, b.Width, b.Height }) }, J.Options);
         if (OperatingSystem.IsLinux()) LinuxUpdate(payload); else overlay?.SendWebMessage(payload);
     }
@@ -121,6 +132,7 @@ internal sealed class NativeOverlay(PhotinoWindow parent, string url, string dir
     public void Dispose()
     {
         disposed = true;
+        runtime.ScanContextChanged -= RefreshScan;
         runtime.FarmingHudChanged -= RefreshFarming;
         runtime.RewardScreenClosed -= HideRewards;
         HideOnUi();

@@ -212,10 +212,14 @@ public static class ServiceTests
             var component = frame.Components.Single();
             frame.Components = [component with { Count = 3 }];
             var part = view.Catalog.Parts[component.Uid];
-            var confirmed = new GameView(view.Catalog, view.Inventory! with { Complete = true }, null, manual, view.Market);
+            var confirmed = new GameView(view.Catalog, view.Inventory! with { Complete = true, FoundryCaptured = true }, null, manual, view.Market);
             Equal<(long?, long?)>((2, 1), confirmed.RewardBalance(component.Uid, part));
+            Equal<(long?, long?)>((1, 1), confirmed.RewardCardBalance(part.Alt!, component.Uid, part));
+            var noQueue = new GameView(view.Catalog, confirmed.Inventory! with { FoundryCaptured = false }, null, manual, view.Market);
+            Equal<(long?, long?)>((1, null), noQueue.RewardCardBalance(part.Alt!, component.Uid, part));
             var partial = new GameView(view.Catalog, view.Inventory! with { Complete = false }, null, manual, view.Market);
             Equal<(long?, long?)>((2, null), partial.RewardBalance(component.Uid, part));
+            Equal<(long?, long?)>((null, null), partial.RewardCardBalance(part.Alt!, component.Uid, part));
             var missing = new GameView(view.Catalog, null, null, manual, view.Market);
             Equal<(long?, long?)>((null, null), missing.RewardBalance(component.Uid, part));
             var pending = new GameView(view.Catalog, confirmed.Inventory, null, manual, view.Market)

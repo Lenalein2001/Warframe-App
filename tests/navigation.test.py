@@ -40,9 +40,11 @@ def sample(executable, temporary):
     try:
         auth_file = data / f"api-{port}.auth"
         deadline = time.monotonic() + 60
-        def get(path):
+        def get(path, payload=None):
             credential = auth_file.read_text().removeprefix("Authorization: ").strip()
-            req = urllib.request.Request(f"http://127.0.0.1:{port}/{path}", headers={"Authorization": credential})
+            body = json.dumps(payload).encode() if payload is not None else None
+            req = urllib.request.Request(f"http://127.0.0.1:{port}/{path}", data=body,
+                                         headers={"Authorization": credential, "Content-Type": "application/json"})
             with http.open(req, timeout=5) as response:
                 return response.headers.get_content_type(), response.read()
 
@@ -63,6 +65,14 @@ def sample(executable, temporary):
         shim = (b"<head><script>window.external.receiveMessage=fn=>window.deliver=fn;"
                 b"window.external.sendMessage=msg=>document.body.dataset.bridge=msg;</script>")
         resources["/fixture-overlay.html"] = (mime, overlay.replace(b"<head>", shim, 1))
+        for theme in ("abyssal", "verdigris", "lotus", "orokin"):
+            get("api/settings", {"ui_theme": theme})
+            for bridge in ("native", "photino"):
+                mime, themed = get("overlay.html?bridge=" + bridge)
+                marker = f'data-theme="{theme}"'.encode()
+                assert (marker in themed) == (theme != "orokin"), (bridge, theme)
+                if bridge == "photino":
+                    resources[f"/fixture-overlay-{theme}.html"] = (mime, themed.replace(b"<head>", shim, 1))
         for asset in web.rglob("*"):
             if asset.is_file() and asset.suffix in {".js", ".mjs", ".css", ".woff2", ".ttf", ".png"}:
                 path = asset.relative_to(web).as_posix()

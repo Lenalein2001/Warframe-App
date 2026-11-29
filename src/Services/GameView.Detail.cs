@@ -17,11 +17,18 @@ public sealed partial class GameView
         if (Pending.Count > 0) return (null, null);
         var have = IngredientCount(uid);
         if (Inventory?.Complete != true || !have.HasValue) return (have, null);
+        if (part?.Items.Count > 0 && (!Inventory.FoundryCaptured || part.Items.Any(id =>
+            !Catalog.Items.TryGetValue(id, out var item) || !OwnershipKnown(item)))) return (have, null);
         var shortage = part?.Items.Select(id => Catalog.Items.GetValueOrDefault(id)).OfType<GameItem>()
             .Where(item => Status(item) is { Status: not "mastered", Owned: 0, Building: false })
             .SelectMany(item => item.Components).Where(c => c.Kind == "part" && c.Uid == uid)
             .Select(c => Math.Max(0, c.Count - have.Value)).DefaultIfEmpty().Max() ?? 0;
         return (have, shortage);
+    }
+    internal (long? Have, long? Needed) RewardCardBalance(string rewardUid, string componentUid, GamePart? part)
+    {
+        if (Pending.Count > 0 || Inventory?.Complete != true) return (null, null);
+        return (HeldStack(rewardUid), RewardBalance(componentUid, part).Needed);
     }
     public JsonNode? PartRecipe(string uid)
     {

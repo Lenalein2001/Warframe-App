@@ -1,76 +1,20 @@
 <!doctype html>
 <!-- Both desktop hosts use this renderer. The host supplies the scan result, the display scale
      and the bounds of each panel in its transparent overlay window. -->
-<html>
+<html lang="en">
 <head>
 <meta charset="utf-8">
 <link rel="stylesheet" href="/fonts.css">
 <link rel="stylesheet" href="/css/farming-overlay.css">
+<link rel="stylesheet" href="/css/overlay-preview.css">
 <style>
-  :root { --u: 1px; --bronze: #b2976f; --value: #c9b28d; --mint: #99b7ac; --warm: #c59a86; }
+  :root { color-scheme: dark; }
   html, body { margin: 0; height: 100%; background: transparent; overflow: hidden; user-select: none; }
-  body { font: 13px "Source Sans 3", "Segoe UI", sans-serif; color: #a3b0b8; }
-  #root { height: 100%; box-sizing: border-box; position: relative; }
-
-  /* One panel under or above each reward card, where the app places it. */
-  .slot { position: absolute; min-width: 0; box-sizing: border-box; display: flex; flex-direction: column;
-          justify-content: center; padding: calc(5 * var(--u)) calc(9 * var(--u));
-          background: rgba(8, 12, 17, 0.97); border: 1px solid rgba(150, 170, 186, 0.3); border-radius: calc(3 * var(--u)); }
-  .slot.best { background: #27231d; border-color: #857156; }
-  .top { display: flex; align-items: center; gap: calc(6 * var(--u)); min-width: 0; }
-  .name { flex: 1; min-width: 0; font: 600 calc(14.5 * var(--u)) "Rajdhani", "Arial Narrow", sans-serif; color: #a9b7c2;
-          white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .tag { font: 700 calc(12 * var(--u)) "Rajdhani", sans-serif; color: #181511; background: var(--bronze);
-         border-radius: 2px; padding: 0 calc(4 * var(--u)); }
-  .money { display: flex; align-items: center; gap: calc(4 * var(--u)); }
-  .money .p { height: calc(20 * var(--u)); }
-  .plat { font: 700 calc(27 * var(--u)) / 1.15 "Rajdhani", "Arial Narrow", sans-serif; color: var(--value); }
-  .plat.none { color: #6f7d89; }
-  .ducats { margin-left: auto; display: flex; align-items: center; gap: calc(3 * var(--u));
-            font: 600 calc(16 * var(--u)) "Rajdhani", sans-serif; color: var(--value); }
-  .ducats img { height: calc(16 * var(--u)); }
-  .info { font-size: calc(13 * var(--u)); color: #8a99a6; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .needed { color: var(--mint); font-weight: 700; }
-  .vaulted { color: var(--warm); }
-  .err { color: var(--warm); font-size: calc(13 * var(--u)); }
-  /* Compact panels preserve the card x positions while reducing overlay height. */
-  .slot.compact { padding: calc(3 * var(--u)) calc(7 * var(--u)); gap: calc(1 * var(--u)); }
-  .compact-meta { display: flex; align-items: center; gap: calc(7 * var(--u)); min-width: 0; height: calc(19 * var(--u)); }
-  .compact-price { display: flex; align-items: center; gap: calc(3 * var(--u)); }
-  .compact-price img { height: calc(15 * var(--u)); }
-  .compact-price .plat { font-size: calc(20 * var(--u)); }
-  .compact .ducats { margin-left: 0; font-size: calc(13 * var(--u)); }
-  .compact .ducats img { height: calc(13 * var(--u)); }
-  .compact .info { flex: 1; min-width: 0; text-align: right; }
-
-  /* The riven grades beside the card. */
-  .riven { height: 100%; box-sizing: border-box; display: flex; flex-direction: column; gap: calc(6 * var(--u));
-           padding: calc(9 * var(--u)); background: rgba(8, 12, 17, 0.97); border: 1px solid rgba(150, 170, 186, 0.3);
-           border-top: calc(3 * var(--u)) solid #82748f; border-radius: calc(3 * var(--u)); }
-  .rhead { display: flex; align-items: center; gap: calc(8 * var(--u)); }
-  .rhead img { width: calc(40 * var(--u)); height: calc(40 * var(--u)); object-fit: contain; }
-  .rhead .names { flex: 1; min-width: 0; }
-  .weapon { font: 700 calc(21 * var(--u)) / 1.1 "Rajdhani", sans-serif; color: #d4d8d8; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .sub { font-size: calc(13 * var(--u)); color: #8a99a6; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .overall { font: 700 calc(20 * var(--u)) "Rajdhani", sans-serif; color: #0b1016; border-radius: calc(3 * var(--u)); padding: 0 calc(4 * var(--u)); }
-  .overall.a { background: var(--mint); } .overall.b { background: var(--bronze); } .overall.c { background: var(--warm); }
-  .rule { border-top: 1px solid rgba(150, 170, 186, 0.18); padding-top: calc(5 * var(--u)); display: grid; gap: calc(3 * var(--u)); }
-  .line { display: flex; align-items: baseline; gap: calc(8 * var(--u)); min-width: 0; }
-  .grade { width: 2ch; font: 700 calc(17 * var(--u)) "Rajdhani", sans-serif; }
-  .grade.a { color: var(--mint); } .grade.b { color: var(--value); } .grade.c { color: var(--warm); }
-  .stat { flex: 1; min-width: 0; font-size: calc(15 * var(--u)); color: #d4d8d8; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .dev { font: 600 calc(13 * var(--u)) "Rajdhani", sans-serif; color: #8a99a6; }
-  .roll { height: calc(5 * var(--u)); background: rgba(255, 255, 255, 0.08); position: relative; }
-  .roll i { position: absolute; left: 0; top: 0; bottom: 0; }
-  .roll b { position: absolute; left: 50%; top: 0; bottom: 0; width: 1px; background: rgba(255, 255, 255, 0.35); }
-  .roll.a i { background: var(--mint); } .roll.b i { background: var(--bronze); } .roll.c i { background: var(--warm); }
-  .price { display: flex; align-items: center; gap: calc(5 * var(--u)); min-width: 0; }
-  .price img { height: calc(17 * var(--u)); }
-  .price .v { font: 700 calc(16 * var(--u)) "Rajdhani", sans-serif; color: var(--value); }
+  #root { height: 100%; position: relative; }
 </style>
 </head>
 <body>
-<div id="root"></div>
+<div id="root" class="scan-hud"></div>
 <script type="module">
   import { renderFarming, renderRewards, renderRiven } from "/js/overlay-render.mjs";
   const root = document.getElementById("root");

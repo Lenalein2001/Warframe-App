@@ -41,9 +41,7 @@ public sealed partial class GameView
                 else if (Catalog.Parts.TryGetValue(uid, out var part))
                 {
                     var (have, need) = RewardBalance(uid, part);
-                    var uncertain = !Inventory.FoundryCaptured || part.Items.Any(id =>
-                        !Catalog.Items.TryGetValue(id, out var target) || HudEquipmentUnknown(target));
-                    detail = !uncertain && need > 0 ? $"{need:N0} still needed" : $"{have:N0} held";
+                    detail = need > 0 ? $"{need:N0} still needed" : $"{have:N0} held";
                 }
                 else if (Catalog.Relics.TryGetValue(uid, out var relic)) detail = $"{relic.Uids.Values.Sum(Count):N0} held";
                 else if (thing != null)

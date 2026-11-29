@@ -31,20 +31,55 @@ public sealed class CompanionServer : IAsyncDisposable
         try { return await StartOwned(directory, offline, port, cancellation, migrateLegacy, watchGame, lease, deferRuntimeStart, startupStage); }
         catch { lease.Dispose(); throw; }
     }
+    private static async Task<(CompanionRuntime Runtime, WebApplication App, int Port)> PrepareHost(
+        string directory, bool offline, int? port, bool migrateLegacy, CancellationToken cancellation, Action<string>? startupStage)
+    {
+        // The builder can prepare ASP.NET services while the runtime opens the profile.
+        // Bind the listener only after the runtime has supplied its configured port.
+        var builderTask = Task.Run(() =>
+        {
+            startupStage?.Invoke("webhost-builder-start");
+            var builder = WebApplication.CreateSlimBuilder();
+            builder.Logging.ClearProviders();
+            startupStage?.Invoke("webhost-builder-ready");
+            return builder;
+        }, cancellation);
+        var runtimeTask = Task.Run(() =>
+        {
+            startupStage?.Invoke("runtime-services-start");
+            var runtime = new CompanionRuntime(directory, offline, migrateLegacy);
+            startupStage?.Invoke("runtime-services-ready");
+            return runtime;
+        }, cancellation);
+        try
+        {
+            await Task.WhenAll(builderTask, runtimeTask);
+            var runtime = await runtimeTask;
+            var builder = await builderTask;
+            var selectedPort = port ?? (int)J.N(runtime.GetSettings(), "port", 8642);
+            if (selectedPort is < 1024 or > 65535) throw new ArgumentOutOfRangeException(nameof(port));
+            builder.WebHost.ConfigureKestrel(options =>
+            {
+                options.Listen(IPAddress.Loopback, selectedPort);
+                options.Limits.MaxRequestBodySize = InventoryParser.MaxBytes;
+                options.Limits.RequestHeadersTimeout = TimeSpan.FromSeconds(10);
+            });
+            return (runtime, builder.Build(), selectedPort);
+        }
+        catch
+        {
+            try { if (builderTask.IsCompletedSuccessfully) builderTask.Result.Configuration.Dispose(); }
+            finally { if (runtimeTask.IsCompletedSuccessfully) await runtimeTask.Result.DisposeAsync(); }
+            throw;
+        }
+    }
     private static async Task<CompanionServer> StartOwned(string directory, bool offline, int? port, CancellationToken cancellation, bool migrateLegacy, bool watchGame, FileStream lease, bool deferRuntimeStart, Action<string>? startupStage)
     {
-        startupStage?.Invoke("runtime-services-start");
-        var runtime = new CompanionRuntime(directory, offline, migrateLegacy); var selectedPort = port ?? (int)J.N(runtime.GetSettings(), "port", 8642);
-        if (selectedPort is < 1024 or > 65535) throw new ArgumentOutOfRangeException(nameof(port));
-        startupStage?.Invoke("runtime-services-ready");
+        var (runtime, app, selectedPort) = await PrepareHost(directory, offline, port, migrateLegacy, cancellation, startupStage);
         var url = "http://127.0.0.1:" + selectedPort;
         var token = LocalApiCredential.Create();
         var cookie = "wfc-session-" + selectedPort;
-        startupStage?.Invoke("webhost-builder-start");
-        var builder = WebApplication.CreateSlimBuilder(); builder.Logging.ClearProviders();
-        builder.WebHost.ConfigureKestrel(k => { k.Listen(IPAddress.Loopback, selectedPort); k.Limits.MaxRequestBodySize = InventoryParser.MaxBytes; k.Limits.RequestHeadersTimeout = TimeSpan.FromSeconds(10); });
-        startupStage?.Invoke("webhost-builder-ready");
-        var app = builder.Build(); runtime.QuitRequested += () => app.Lifetime.StopApplication();
+        runtime.QuitRequested += () => app.Lifetime.StopApplication();
         startupStage?.Invoke("webhost-built");
         var assembly = typeof(CompanionServer).Assembly;
         var assets = assembly.GetManifestResourceNames().Where(n => n.StartsWith("web/", StringComparison.Ordinal)).ToDictionary(n => n[4..].Replace('\\', '/'), n => n, StringComparer.Ordinal);
@@ -100,6 +135,8 @@ public sealed class CompanionServer : IAsyncDisposable
                 if (name == "overlay.html" && (request.Query["bridge"] == "photino" || request.Query["bridge"] == "native"))
                 {
                     using var reader = new StreamReader(stream); var html = await reader.ReadToEndAsync(context.RequestAborted);
+                    var theme = J.S(runtime.GetSettings(), "ui_theme");
+                    if (theme is "abyssal" or "lotus" or "verdigris") html = html.Replace("<html lang=\"en\">", $"<html lang=\"en\" data-theme=\"{theme}\">", StringComparison.Ordinal);
                     const string bridge = "<script>window.ipc={postMessage:m=>window.external.sendMessage(m)};window.external.receiveMessage(m=>{const d=JSON.parse(m);window.render(d.kind,d.result,d.unit,d.boxes,d.style);});</script>";
                     html = html.Replace("<head>", "<head>" + (request.Query["bridge"] == "photino" ? bridge : "<script>window.ipc={postMessage:()=>{}};</script>"), StringComparison.Ordinal); response.ContentLength = null;
                     if (request.Method != "HEAD") await response.WriteAsync(html, context.RequestAborted); return;

@@ -7,10 +7,10 @@
   min-width: 0;
   overflow: hidden;
   padding: calc(2 * var(--u)) calc(10 * var(--u));
-  border: 1px solid #434b52;
+  border: 1px solid var(--hud-line);
   border-radius: calc(5 * var(--u));
-  background: #15191e;
-  color: #c4ccd2;
+  background: var(--hud-surface);
+  color: var(--hud-text);
   font: 400 calc(13 * var(--u)) / 1.12 "Source Sans 3", "Segoe UI", sans-serif;
 }
 #root .farming-hud { --u: inherit; }
@@ -25,14 +25,14 @@
   font: 700 calc(16 * var(--u)) / 1 "Rajdhani", "Arial Narrow", sans-serif;
   white-space: nowrap;
 }
-.farming-hud__status { color: #b3a38b; white-space: nowrap; }
+.farming-hud__status { color: var(--hud-price); white-space: nowrap; }
 .farming-hud__goals { list-style: none; padding: 0; margin: 0; }
 .farming-hud__goal {
   display: grid;
   align-content: center;
   gap: calc(1 * var(--u));
   height: calc(34 * var(--u));
-  border-top: 1px solid #2d353c;
+  border-top: 1px solid var(--hud-line);
   box-sizing: border-box;
 }
 .farming-hud__name, .farming-hud__detail {
@@ -41,13 +41,13 @@
   white-space: nowrap;
 }
 .farming-hud__name { font-weight: 600; }
-.farming-hud__detail, .farming-hud__more { color: #9ca8b0; }
+.farming-hud__detail, .farming-hud__more { color: var(--hud-muted); }
 .farming-hud__more {
   display: flex;
   align-items: center;
   height: calc(22 * var(--u));
   margin: 0;
-  border-top: 1px solid #2d353c;
+  border-top: 1px solid var(--hud-line);
   box-sizing: border-box;
 }
 .farming-placement {

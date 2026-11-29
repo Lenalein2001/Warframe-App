@@ -221,7 +221,7 @@ public sealed partial class CompanionRuntime : IAsyncDisposable
             "search" => Market.Search(Q("q")), "world" => WorldSummary(view), "fissures" => World.Fissures(view, GetSettings()["fissure_watch"]),
             "rivens" => Rivens.Rows(Catalog), "riven" => RivenService.Table(Catalog, Q("weapon"), ParseCount(Q("pos"), 3), ParseCount(Q("neg"), 1)),
             "history" => RewardSelections(accountKey),
-            "rewards" => rewards.DeepClone(), "riven/result" => RivenResult(accountKey), "hotkeys" => HotkeyStatus?.Invoke() ?? J.Node(new { compositor = (string?)null, lines = Array.Empty<string>(), note = "Open the desktop app to register global hotkeys." }),
+            "rewards" => RewardResult(accountKey), "riven/result" => RivenResult(accountKey), "hotkeys" => HotkeyStatus?.Invoke() ?? J.Node(new { compositor = (string?)null, lines = Array.Empty<string>(), note = "Open the desktop app to register global hotkeys." }),
             "standing" => Standing(view), "syndicate" => new StandingService(view).Detail(Q("tag"), view.Profile?.MasteryRank ?? view.Inventory?.MasteryRank) ?? throw new InventoryException("Unknown syndicate."),
             _ => throw new NotSupportedException("This service is not attached: " + path)
         };
@@ -243,6 +243,7 @@ public sealed partial class CompanionRuntime : IAsyncDisposable
         store.Write("registry", next);
         if (registry.Active != next.Active) farmingEditorEpoch++;
         registry = next;
+        RefreshScanContext();
         RefreshFarmingHud();
     }
     private void EditAccount(Action<AccountState> edit)
