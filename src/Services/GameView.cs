@@ -23,14 +23,17 @@ public sealed partial class GameView(Catalog catalog, InventorySnapshot? invento
         return Catalog.Parts.GetValueOrDefault(uid)?.Alt is { } alt ? checked(value + (HandCount(alt) ?? HeldStack(alt))) : value;
     }
     public long Xp(string uid) => Math.Max(Profile?.Xp.GetValueOrDefault(uid) ?? 0, Math.Max(Inventory?.Xp.GetValueOrDefault(uid) ?? 0, Inventory?.Equipment.GetValueOrDefault(uid)?.Xp ?? 0));
+    internal bool MasteryKnown => Profile != null || Inventory?.Complete == true;
+    private static long RecordedRank(GameItem item, long xp) => Math.Min(item.MaxRank, (long)Math.Sqrt(Math.Max(0, xp) / item.XpFactor));
     public long? Owned(string uid) => Inventory == null ? null : Inventory.Equipment.GetValueOrDefault(uid)?.Count ?? 0;
     internal bool OwnershipKnown(GameItem item) => Owned(item.Uid) > 0 || Inventory?.Complete == true &&
         (EquipmentSection(item.Category) is { } section ? Inventory.OptionalQuantitySections?.ContainsKey(section) == true : item.Category == "Warframes");
     internal long? RecordedOwnership(string uid) => Catalog.Items.TryGetValue(uid, out var item) && OwnershipKnown(item) ? Owned(uid) : null;
     public ItemStatus Status(GameItem it)
     {
-        var xp = Xp(it.Uid); var rank = Math.Min(it.MaxRank, (long)Math.Sqrt(Math.Max(0, xp) / it.XpFactor)); var marked = Manual.Mastered.ContainsKey(it.Uid);
-        return new(xp, marked ? it.MaxRank : rank, marked || rank >= it.MaxRank ? "mastered" : xp > 0 ? "leveling" : "missing", marked, Owned(it.Uid),
+        var xp = Xp(it.Uid); var rank = RecordedRank(it, xp);
+        return new(xp, rank, rank >= it.MaxRank ? "mastered" : xp > 0 ? "leveling" : MasteryKnown ? "missing" : "unknown",
+            !MasteryKnown && xp == 0 && Manual.Mastered.ContainsKey(it.Uid), Owned(it.Uid),
             it.Components.Any(c => c.Kind == "part" && Foundry.Contains(c.Uid) && c.Name.EndsWith(it.Name + " Blueprint", StringComparison.Ordinal)));
     }
     public PartRecipe? RecipeForPart(string uid)
@@ -80,8 +83,9 @@ public sealed partial class GameView(Catalog catalog, InventorySnapshot? invento
     }
     public JsonNode MasteryProgress()
     {
-        var categories = Catalog.Items.Values.GroupBy(i => i.Category).Select(g => new { category = g.Key, mastered = g.Count(i => Status(i).Status == "mastered"), total = g.Count(),
-            points = g.Sum(i => Status(i).Rank * (long)(i.XpFactor / 5)), possible = g.Sum(i => i.MaxRank * (long)(i.XpFactor / 5)) }).OrderByDescending(g => g.total).ToArray();
+        var categories = Catalog.Items.Values.GroupBy(i => i.Category, i => (rank: RecordedRank(i, Xp(i.Uid)), i.MaxRank, perRank: (long)(i.XpFactor / 5)))
+            .Select(g => new { category = g.Key, mastered = g.Count(i => i.rank >= i.MaxRank), total = g.Count(),
+                points = g.Sum(i => i.rank * i.perRank), possible = g.Sum(i => i.MaxRank * i.perRank) }).OrderByDescending(g => g.total).ToArray();
         var points = categories.Sum(c => c.points); var possible = categories.Sum(c => c.possible); var progress = Progress();
         long starChart = 0, steelPath = 0, railjack = 0, drifter = 0;
         if (progress != null)
@@ -90,7 +94,7 @@ public sealed partial class GameView(Catalog catalog, InventorySnapshot? invento
             foreach (var (skill, rank) in progress.Intrinsics) { var xp = Math.Max(0, rank) * 1500; if (skill.StartsWith("LPS_DRIFT_", StringComparison.Ordinal)) drifter += xp; else railjack += xp; }
         }
         var total = points + starChart + steelPath + railjack + drifter; var ranks = RankFor(total);
-        return J.Node(new { points, possible, total, lacks = progress == null ? "profile" : Catalog.NodeXp.Count == 0 ? "starChart" : null, rank = ranks.Rank, rankFloor = ranks.Floor, nextAt = ranks.Next,
+        return J.Node(new { known = MasteryKnown, mastered = categories.Sum(c => c.mastered), points, possible, total, lacks = progress == null ? "profile" : Catalog.NodeXp.Count == 0 ? "starChart" : null, rank = ranks.Rank, rankFloor = ranks.Floor, nextAt = ranks.Next,
             sources = new { gear = points, starChart, steelPath, railjack, drifter }, byCategory = categories });
     }
     public JsonArray Mastery() => J.Array(Catalog.Items.Values.OrderBy(i => i.Category, StringComparer.Ordinal).ThenBy(i => i.Name, StringComparer.Ordinal).Select(it =>
@@ -277,13 +281,28 @@ public sealed partial class GameView(Catalog catalog, InventorySnapshot? invento
     }
     public JsonNode Collection()
     {
-        var counts = Inventory?.Counts ?? []; var sets = Catalog.Items.Values.Where(i => i.IsPrime).Select(i => Parts(i)).Where(p => p.Count > 0).ToArray();
+        var counts = Inventory?.Counts ?? [];
+        int setsComplete = 0, setsStarted = 0;
+        foreach (var item in Catalog.Items.Values.Where(i => i.IsPrime))
+        {
+            bool any = false, all = true;
+            foreach (var part in item.Components.Where(c => c.Kind == "part"))
+            {
+                var held = Count(part.Uid);
+                any |= held > 0;
+                all &= held >= part.Count;
+            }
+            if (any && all) setsComplete++;
+            else if (any) setsStarted++;
+        }
         return J.Node(new { relics = counts.Where(p => Catalog.RelicUids.ContainsKey(p.Key) && p.Value > 0).Sum(p => p.Value), relicKinds = counts.Count(p => Catalog.RelicUids.ContainsKey(p.Key) && p.Value > 0),
-            primeParts = counts.Where(p => p.Value > 0 && Catalog.Parts.GetValueOrDefault(Catalog.Aliases.GetValueOrDefault(p.Key) ?? "")?.Name.Contains("Prime", StringComparison.Ordinal) == true).Sum(p => p.Value),
-            setsComplete = sets.Count(p => p.All(c => c.Have >= c.Need)), setsStarted = sets.Count(p => p.Any(c => c.Have >= c.Need) && p.Any(c => c.Have < c.Need)), mods = Inventory?.Mods ?? 0, stacks = counts.Count });
+            primeParts = counts.Where(p => p.Value > 0 && Catalog.Parts.GetValueOrDefault(Catalog.Aliases.GetValueOrDefault(p.Key) ?? p.Key)?.Name.Contains("Prime", StringComparison.Ordinal) == true).Sum(p => p.Value),
+            setsComplete, setsStarted, modsKnown = Inventory?.Upgrades != null && Inventory.OptionalQuantitySections?.ContainsKey("RawUpgrades") == true,
+            mods = Inventory?.Mods ?? 0, stacks = counts.Count });
     }
     public JsonArray Pinned()
     {
+        if (Manual.Pinned.Count == 0) return [];
         var needed = NeededParts(); var result = new JsonArray();
         foreach (var key in Manual.Pinned)
         {

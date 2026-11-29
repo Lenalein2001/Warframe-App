@@ -38,12 +38,18 @@ export function left(t) {
 }
 
 /** A countdown that the page ticker keeps current. */
-export const countdown = (t, done = "now") => `<span data-until="${esc(t)}" data-done="${esc(done)}">${esc(left(t) === "now" ? done : left(t))}</span>`;
+export function countdown(t, done = "now") {
+  const remaining = left(t);
+  if (!remaining) return '<span class="muted">Unknown</span>';
+  return `<span data-until="${esc(t)}" data-done="${esc(done)}">${esc(remaining === "now" ? done : remaining)}</span>`;
+}
 
 setInterval(() => {
+  if (document.hidden) return;
   for (const el of $$("[data-until]")) {
     const l = left(el.dataset.until);
-    el.textContent = l === "now" ? el.dataset.done : l;
+    const text = l === "now" ? el.dataset.done : l;
+    if (el.textContent !== text) el.textContent = text;
   }
 }, 1000);
 
@@ -152,7 +158,7 @@ export const art = (src, cls = "") => (src
   ? `<img class="art ${cls}" loading="lazy" decoding="async" alt="" src="${esc(artUrl(src, ART_PX[cls] || 42))}" onerror="imgFail(this)" onload="imgDone(this)">`
   : `<div class="art ${cls}"></div>`);
 
-export const STATUS = { mastered: "Mastered", leveling: "Leveling", missing: "Not levelled" };
+export const STATUS = { unknown: "Awaiting sync", mastered: "Mastered", leveling: "Leveling", missing: "Not levelled" };
 /** A farming task's colour (src/tasks.rs): red, yellow, green. */
 export const TASK_STATE = { missing: "Collect", resources: "Check requirements", ready: "Ready to build", building: "In the foundry", pending: "Awaiting sync", done: "Goal reached" };
 export const statusPill = (s) => `<span class="pill ${esc(s)}">${STATUS[s] || esc(s)}</span>`;

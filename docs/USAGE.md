@@ -18,7 +18,7 @@ The panel opens for 20 seconds after a mission on the selected, identified accou
 
 ## Inventory and crafting uses
 
-Item details show inventory quantities and mastery as read-only values. You can still change farming targets and the number of copies to reserve. If an older profile has a manual mastery mark, **Clear manual mastery mark** returns that item to its recorded progress.
+Item details show inventory quantities and mastery as read-only values. You can still change farming targets and the number of copies to reserve. Mastery uses recorded affinity from the selected account. Older manual marks are preserved in storage and do not award ranks or points.
 
 In Inventory, combine **Weapons**, **Mastered** and **Crafting use** filters, or choose **Review mastered weapons** to show mastered weapons with no known crafting uses. **Clear filters** returns to all items. Open an item to see the recipes that consume it, quantities required, and the target items' mastery and ownership. Open a target to follow its next crafting use.
 

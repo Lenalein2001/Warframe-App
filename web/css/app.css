@@ -663,6 +663,19 @@ details.more summary:hover { color: var(--text); }
 .kv input.goal { width: 100%; max-width: 130px; font: 700 17px/1.2 var(--display); padding: 4px 8px; }
 
 .overview-shortcuts { margin: 12px 0; }
+.overview-page .card, .mastery-page .mastery-card, .mastery-page .mastery-categories { background: var(--well); }
+.overview-page .tile, .mastery-page .mastery-categories .tile { background: var(--panel); }
+.overview-page .hero .bar i, .mastery-page .bar i { background: var(--muted); }
+.mastery-page .mastery-categories { padding: 12px 14px; border: 1px solid var(--line); border-radius: var(--radius); }
+.mastery-filters { margin-bottom: 14px; }
+.mastery-filters summary { width: fit-content; color: var(--text-2); cursor: pointer; }
+.mastery-filters .toolbar { margin: 8px 0 0; }
+.mastery-page .table-wrap { background: var(--well); }
+.overview-page button.item-link:focus-visible { outline: 2px solid var(--text-2); }
+@media (max-width: 1050px) {
+  .overview-page .hero { grid-template-columns: auto minmax(0, 1fr); }
+  .overview-page .purse { grid-column: 1 / -1; }
+}
 .overview-activity summary, .mastery-categories summary { cursor: pointer; font-weight: 600; }
 .overview-activity[open] summary, .mastery-categories[open] summary { margin-bottom: 10px; }
 .mastery-categories, .foundry-queue { margin-bottom: 18px; }

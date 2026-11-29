@@ -419,15 +419,14 @@ function item(x) {
         ${x.vaulted ? `<span class="pill vaulted">Vaulted</span>` : ""}${x.building ? `<span class="pill lotus">In the foundry</span>` : ""}
         ${x.owned ? `<span class="pill good">Owned</span>` : ""}</div></div></div>
     <div class="kv">
-      <div><span>Rank</span><b>${x.rank} / ${x.maxRank}</b></div>
-      <div><span>Mastery</span><b>${fmt(x.points)} / ${fmt(x.maxPoints)}</b></div>
-      <div><span>${x.isPrime ? "Set listing" : "Affinity"}</span><b>${x.isPrime ? plat(x.setPrice) : fmt(x.xp)}</b></div>
+      <div><span>Rank</span><b>${x.status === "unknown" ? "Unknown" : `${x.rank} / ${x.maxRank}`}</b></div>
+      <div><span>Mastery</span><b>${x.status === "unknown" ? "Unknown" : `${fmt(x.points)} / ${fmt(x.maxPoints)}`}</b></div>
+      <div><span>${x.isPrime ? "Set listing" : "Affinity"}</span><b>${x.isPrime ? plat(x.setPrice) : x.status === "unknown" ? "Unknown" : fmt(x.xp)}</b></div>
     </div>
     <div class="bar lotus" style="margin-top:10px"><i style="width:${pct}%"></i></div>
     <div class="row wrap item-actions">
       ${x.pendingBuild ? '<span class="pill">Build awaiting inventory sync</span>' : ""}
       ${x.task ? taskButton(x.task) : ""}
-      ${x.manual ? '<button class="ghost" data-clear-mastery title="Remove this saved manual mastery mark">Clear manual mastery mark</button>' : ""}
       ${x.disposition > 0 ? `<a href="#rivens?weapon=${encodeURIComponent(x.name)}" data-leave>Riven ranges</a>` : ""}
     </div>
     ${x.parts.length ? `<div class="dsec"><h2>Parts ${x.buildable ? `<span class="pill good" title="Counts may include unbuilt blueprints; check the foundry and resources">parts collected</span>` : ""}</h2>${parts}</div>` : ""}
@@ -492,16 +491,10 @@ function wire(d, x, version) {
   for (const button of d.querySelectorAll("[data-copy-relic]")) button.onclick = () => copyRelic(button.dataset.copyRelic);
   const pin = d.querySelector("[data-pin]");
   if (pin) pin.onclick = async () => {
-    if (await act("manual/pin", { accountKey: x.accountKey, uid: x.key, pinned: !x.pinned }, x.pinned ? "Unpinned" : "Pinned to the Overview")) refresh();
+    if (await act("manual/pin", { accountKey: x.accountKey, uid: x.key, pinned: !x.pinned }, x.pinned ? "Unpinned" : "Pinned to the Overview") && version === requestVersion) refresh();
   };
   const board = d.querySelector("[data-board]");
   if (board) board.onclick = async () => {
-    if (await setOnBoard(board.dataset.uid, board.dataset.board === "1", x.accountKey)) refresh();
-  };
-  const clear = d.querySelector("[data-clear-mastery]");
-  if (clear && x.manual) clear.onclick = async () => {
-    clear.disabled = true;
-    if (await act("manual/mastered", { accountKey: x.accountKey, uid: x.uid, mastered: false }, "Manual mark cleared")) refresh();
-    else if (version === requestVersion) clear.disabled = false;
+    if (await setOnBoard(board.dataset.uid, board.dataset.board === "1", x.accountKey) && version === requestVersion) refresh();
   };
 }

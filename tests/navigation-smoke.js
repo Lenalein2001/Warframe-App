@@ -13,6 +13,7 @@ let ownedCells = 4;
 let cellsOwner;
 let unavailableQueue, emptyQueue;
 let uncoveredGoals;
+let accountWithoutMastery;
 window.addEventListener("error", e => { if (e.message) issues.push(e.message); });
 window.addEventListener("unhandledrejection", e => issues.push(String(e.reason)));
 
@@ -65,7 +66,13 @@ window.fetch = async (path, options = {}) => {
     Object.assign(data.sources.inventory, { source: "fixture", imported: Date.now() / 1000 - 90 });
     data.appearance = { theme: fixtures.settings.ui_theme, layout: fixtures.settings.ui_layout };
     data.account = { ...data.account, key, name: key };
-    data.accounts = ["Alpha", "Beta"].map(k => ({ key: k, name: k, active: key === k, masteryRank: 10 }));
+    const known = key !== accountWithoutMastery;
+    Object.assign(data, { mastered: known ? 1 : 0, total: 3, masteryRank: known ? 3 : null,
+      currencies: known ? { credits: 138000, endo: 1600 } : {} });
+    Object.assign(data.mastery, { known, points: known ? 4400 : 0, possible: 9000, total: known ? 4400 : 0,
+      byCategory: [{ category: "Primary", mastered: known ? 1 : 0, total: 3 }] });
+    if (!known) Object.assign(data.sources.inventory, { source: null, imported: null, baseline: 0 });
+    data.accounts = ["Alpha", "Beta"].map(k => ({ key: k, name: k, active: key === k, masteryRank: k === accountWithoutMastery ? null : 3 }));
   } else if (route === "farming/hud") data = structuredClone(hudChoices.get(key));
   else if (route === "fissures/rotation") data = { fissures: [], expired: true };
   else if (route === "task") data = { accountKey: key, name: "Orokin Cell", uid: "/Cell", kind: "resource", state: "missing",
@@ -106,6 +113,22 @@ window.fetch = async (path, options = {}) => {
   }
   if (route === "trade/review") {
     Object.assign(data, { complete: true, recipesKnown: true, rows: [{ name: key + " Prime Grip", uid: "/Grip", have: 2, reserve: 1, spare: 1, price: 12, ducats: 15 }] });
+  }
+  if (route === "overview/details") {
+    const known = key !== accountWithoutMastery;
+    Object.assign(data, { inventoryKnown: known, currencies: known ? { credits: 1250 } : null, pinned: [], foundryKnown: known,
+      foundry: known ? [{ uid: "fixture-rifle", name: "Braton Prime", known: true, done: 1 },
+        { uid: "fixture-bow", name: "Paris", known: true, done: Date.now() / 1000 + 300 }] : [],
+      collection: { setsStarted: 2, setsComplete: 1, primeParts: 6, modsKnown: false, relics: 3, relicKinds: 2 } });
+  }
+  if (route === "mastery/overview") {
+    const known = key !== accountWithoutMastery;
+    Object.assign(data, { inventoryKnown: known, masteryKnown: known, items: [
+      ["Braton Prime", 14], ["Paris", 0], ["Boltor", 30]
+    ].map(([name, rank]) => ({ uid: name, name, category: "Primary", rank: known ? rank : 0, maxRank: 30,
+      status: !known ? "unknown" : rank === 30 ? "mastered" : rank ? "leveling" : "missing",
+      points: rank * 100, maxPoints: 3000, owned: known && rank === 14 ? 1 : 0, ownershipKnown: known,
+      masteryReq: 2, parts: [] })) });
   }
   if (route === "primes/overview") {
     const known = key !== uncoveredGoals;
@@ -457,7 +480,38 @@ async function run() {
     window.dispatchEvent(new Event("wfp:changed"));
     await until(() => ready(page) && (page === "primes" ? !$("[data-progress]").disabled : !!$("#board .ready")), "Covering sync did not restore progress");
   }
-  if (innerWidth >= 1000) await visit("primes");
+  for (const [page, endpoint] of [["home","overview/details"], ["mastery","mastery/overview"]]) {
+    await visit(page);
+    if (page === "home") {
+      const link = $("#foundry .item-link");
+      link.focus();
+      await pause(1100);
+      document.dispatchEvent(new Event("visibilitychange")); await pause(30);
+      check(document.activeElement === link && link.isConnected, "Unchanged Overview poll replaced a focused job");
+      check($("#hero .purse").innerText.includes("1,250") && $("#foundry [data-until]"), "Overview omitted confirmed credits or job timer");
+      check($("#collection").innerText.includes("Unknown") && $("#hero .facts"), "Overview treated missing mod coverage as zero");
+    } else {
+      $("#resetEquipment").closest("details").open = true;
+      const category = $("#cat");
+      category.value = "Primary"; category.dispatchEvent(new Event("change"));
+      check($("#appliedFilters").textContent.includes("1 active"), "Mastery did not report the active equipment filter");
+      $("#resetEquipment").click();
+      check(!category.value && $("#resetEquipment").disabled, "Mastery did not clear the equipment filter");
+    }
+    holdNext(endpoint); window.dispatchEvent(new Event("wfp:changed")); await requested;
+    const old = release;
+    accountWithoutMastery = owner === "Alpha" ? "Beta" : "Alpha";
+    $("#acctBtn").click(); $("#acctMenu [data-acct=" + accountWithoutMastery + "]").click();
+    await until(() => ready(page) && $("#acctBtn").textContent.includes(accountWithoutMastery) &&
+      $("#view").textContent.includes("Waiting for a profile"), "Missing coverage retained the previous account");
+    old(); await pause(15);
+    if (page === "home") check(!$("#hero .facts") && !$("#foundry .item-link") && !$("#hero .purse") && [...document.querySelectorAll("#collection .tile b")].every(tile => tile.textContent === "Unknown"), "Late Overview or old collection leaked");
+    else check(!$("#tb").textContent.includes("0/30") && $("#tb").textContent.includes("Awaiting sync") && $("#status [data-v=todo]").disabled, "Unknown mastery was displayed as rank zero");
+    accountWithoutMastery = null;
+    window.dispatchEvent(new Event("wfp:changed"));
+    await until(() => ready(page) && (page === "home" ? $("#hero .facts") : !$("#status [data-v=todo]").disabled), "Confirmed progress did not return");
+  }
+  if (innerWidth >= 1000) await visit("home");
   await pause(200);
   check(issues.length === 0, issues.join("; "));
 }

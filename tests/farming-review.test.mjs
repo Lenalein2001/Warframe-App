@@ -132,10 +132,9 @@ test("drawer controls submit the account from the detail response and reject inv
   assert.doesNotMatch(control("#drawer").innerHTML, /Mark as mastered|data-count/);
   await board.onclick();
   await control("[data-pin]").onclick();
-  await control("[data-clear-mastery]").onclick();
-  assert.deepEqual(writes.at(-1)[1], { accountKey: "original", uid: "/Gear", mastered: false });
+  assert.doesNotMatch(control("#drawer").innerHTML, /data-clear-mastery/);
   assert.deepEqual(writes.map(([url]) => url), ["/api/manual/task", "/api/manual/task",
-    "/api/manual/task", "/api/manual/pin", "/api/manual/mastered"]);
+    "/api/manual/task", "/api/manual/pin"]);
   assert.ok(writes.every(([, body]) => body.accountKey === "original"));
   assert.equal(writes[0][1].target, 4);
 });
@@ -315,7 +314,8 @@ test("Owned-to-level shortcut clears old search filters, excludes mastered gear 
   globalThis.location = { hash: "#mastery" };
   globalThis.history = { replaceState: (_, __, hash) => { location.hash = hash; } };
   const row = { uid: "/a", name: "Held", owned: 1, status: "leveling", category: "Primary", rank: 5, maxRank: 30, points: 500, maxPoints: 3000 };
-  const response = { accountKey: "gear", inventoryKnown: true, items: [row,
+  const response = { accountKey: "gear", inventoryKnown: true, masteryKnown: true, items: [row,
+    { ...row, name: "Nearly finished", rank: 29, points: 2900 },
     { ...row, name: "Uncovered", owned: 0, ownershipKnown: false },
     { ...row, name: "Sold", owned: 0, ownershipKnown: true },
     { ...row, name: "Finished", status: "mastered" }] };
@@ -327,8 +327,8 @@ test("Owned-to-level shortcut clears old search filters, excludes mastered gear 
   element("#q").oninput({ target: { value: "Sold" } });
   location.hash = "#mastery?show=owned";
   await mastery.render(view, new URLSearchParams("show=owned"), app);
-  assert.equal(element("#cnt").textContent, "1 item");
-  assert.match(element("#tb").innerHTML, /Held/);
+  assert.equal(element("#cnt").textContent, "2 items");
+  assert.match(element("#tb").innerHTML, /Nearly finished[\s\S]*Held/);
   assert.match(element("#tb").innerHTML, /2,500 mastery XP/);
   assert.doesNotMatch(element("#tb").innerHTML, /Uncovered|Sold|Finished/);
 });

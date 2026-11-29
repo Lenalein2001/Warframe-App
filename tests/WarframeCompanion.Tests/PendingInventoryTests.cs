@@ -8,6 +8,59 @@ internal static class PendingInventoryTests
 {
     internal static void Register(Action<string, Action> test)
     {
+        test("Mastery uses recorded affinity across restarts, partial reads and account switches", () =>
+        {
+            using var f = new Fixture();
+            JsonNode Gun() => J.A(f.Get("mastery/overview"), "items").Single(r => J.S(r, "uid") == "/Gun");
+            f.Send("manual/mastered", J.Node(new { accountKey = "first", uid = "/Gun", mastered = true }));
+            Check(J.S(Gun(), "status") == "unknown" && !J.B(f.Get("state")["mastery"]?["known"]), "An old mark supplied mastery without XP");
+            f.Import(f.At - 50, guns: 1, xp: 100000);
+            Check(J.S(Gun(), "status") == "leveling" && J.N(Gun(), "rank") == 10 && J.N(f.Get("state"), "mastered") == 0,
+                "A saved mark overrode recorded rank or Overview totals");
+            f.Import(f.At - 40, complete: false);
+            f.Switch("second");
+            Check(J.S(Gun(), "status") == "unknown" && !J.B(f.Get("overview/details")["inventoryKnown"]), "New account inherited mastery");
+            f.Import(f.At - 20);
+            Check(J.S(Gun(), "status") == "missing", "Confirmed zero was reported as unknown");
+            f.Switch("first"); f.Restart();
+            Check(J.N(Gun(), "rank") == 10 && f.View.Manual.Mastered.ContainsKey("/Gun"), "Partial read or restart lost XP or rewrote saved data");
+            f.Import(f.At, xp: 900000, includeWeapons: false);
+            f.Import(f.At, xp: 900000, includeWeapons: false);
+            Check(J.S(Gun(), "status") == "mastered" && !J.B(Gun()["ownershipKnown"]) && J.N(f.Get("state"), "mastered") == 1,
+                "Missing weapon coverage erased mastery or a duplicate sync counted it twice");
+        });
+        test("A profile establishes mastery before the first inventory sync", () =>
+        {
+            using var f = new Fixture();
+            f.Send("profile/import", JsonNode.Parse("""{"XPInfo":[{"ItemType":"/Gun","XP":400000}]}""")!);
+            var report = f.Get("mastery/overview");
+            var gun = J.A(report, "items").Single(row => J.S(row, "uid") == "/Gun");
+            Check(J.B(report["masteryKnown"]) && !J.B(report["inventoryKnown"]) && J.N(gun, "rank") == 20 &&
+                !J.B(gun["ownershipKnown"]), "A profile gave the wrong rank or invented equipment ownership");
+            f.Screen(f.At + 1);
+            Check(J.N(f.Get("history")["session"], "screens") == 1 &&
+                JsonNode.DeepEquals(f.Get("history")["session"], f.Get("state")["session"]), "Overview reward session diverged from history");
+        });
+        test("Overview counts one of two required Prime parts and waits for inventory before counting a reward", () =>
+        {
+            using var f = new Fixture();
+            f.View.Catalog.Items["/Prime"] = new() { Uid = "/Prime", Name = "Fixture Prime", Kind = "Rifle", Category = "Primary", IsPrime = true,
+                Components = [new("/Reward", 2, "part", "Fixture Prime Receiver")] };
+            f.View.Catalog.Parts["/Reward"] = new("/Reward", "Fixture Prime Receiver", null, null);
+            JsonNode Report() => f.Get("overview/details")["collection"]!;
+            f.Import(f.At - 60, reward: 1);
+            f.Send("manual/count", J.Node(new { accountKey = "first", uid = "/Reward", count = 7 }));
+            f.Pick(f.Screen(f.At - 45), "/Reward");
+            f.Import(f.At - 30, reward: 2, complete: false);
+            Check(J.N(Report(), "setsStarted") == 1 && J.N(Report(), "primeParts") == 1 && J.N(Report(), "setsComplete") == 0 &&
+                !J.B(Report()["modsKnown"]), "Pending reward or missing mod section distorted collection totals");
+            f.Switch("second");
+            Check(!J.B(f.Get("overview/details")["inventoryKnown"]), "Collection baseline crossed accounts");
+            f.Switch("first");
+            f.Import(f.At, reward: 2);
+            Check(J.N(Report(), "setsStarted") == 0 && J.N(Report(), "setsComplete") == 1 && J.N(Report(), "primeParts") == 2,
+                "Covering sync missed or duplicated a part");
+        });
         test("Prime set parts follow confirmed inventory while pending picks, partial reads and account switches overlap", () =>
         {
             using var f = new Fixture();
@@ -658,7 +711,7 @@ internal static class PendingInventoryTests
         internal void Built(JsonNode build) => Post("foundry/built", build.DeepClone());
 
         internal void Import(double? time, int reward = 0, int alternate = 0, int material = 0, int guns = 0, bool inFoundry = false,
-            bool complete = true, int jobs = 1, bool unknownCompletion = false, bool includeWeapons = true, bool includeFoundry = true)
+            bool complete = true, int jobs = 1, bool unknownCompletion = false, bool includeWeapons = true, bool includeFoundry = true, int xp = 0)
         {
             var body = (JsonObject)JsonSerializer.SerializeToNode(new
             {
@@ -666,7 +719,7 @@ internal static class PendingInventoryTests
                 MiscItems = new[] { new { ItemType = "/Reward", ItemCount = reward }, new { ItemType = "/Alt", ItemCount = alternate }, new { ItemType = "/Metal", ItemCount = material } },
                 Recipes = new[] { new { ItemType = "/Blueprint", ItemCount = inFoundry ? 0 : 1 } },
                 Suits = Array.Empty<object>(),
-                XPInfo = Array.Empty<object>(),
+                XPInfo = Enumerable.Repeat(new { ItemType = "/Gun", XP = xp }, xp > 0 ? 1 : 0),
                 LongGuns = Enumerable.Repeat(new { ItemType = "/Gun" }, guns),
                 PendingRecipes = Enumerable.Repeat(new { ItemType = "/Blueprint", CompletionDate = unknownCompletion ? (long?)null : At - 120 }, inFoundry ? jobs : 0)
             })!;

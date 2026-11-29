@@ -148,7 +148,7 @@ public sealed partial class CompanionRuntime : IAsyncDisposable
             return new(Catalog, pair.Current, copy.Profile, copy.Manual, Market) { Owner = copy.Key };
         }
         var working = snapshots.Working(copy.Key, identity);
-        // The Prime set report uses synced quantities. Only this detached view drops older count overrides.
+        // Inventory reports use synced quantities. Only this detached view drops older count overrides.
         if (syncedCountsOnly) copy.Manual.Counts.Clear();
         return new(Catalog, syncedCountsOnly ? working.Snapshot : GameView.ApplyPending(working, copy.Manual), copy.Profile, copy.Manual, Market) {
             Owner = copy.Key, OwnerName = copy.Name, Baseline = working.Baseline, ConfirmedJobs = working.Snapshot?.Foundry ?? [],
@@ -163,7 +163,7 @@ public sealed partial class CompanionRuntime : IAsyncDisposable
             // Keep identity and inventory from the same account even during a switch.
             var view = View();
             var account = Active; var inv = view.Inventory; var profile = account?.Profile;
-            var mastered = Catalog.Items.Values.Count(i => view.Status(i).Status == "mastered");
+            var mastery = view.MasteryProgress();
             var sources = new {
                 eeLog = new { path = Log.Path, active = GameProcess != null, searching = Log.Path == null },
                 profile = new { fetched = profile?.Fetched, source = profile?.Source, error = account?.ProfileError, items = profile?.Xp.Count ?? 0 },
@@ -181,8 +181,8 @@ public sealed partial class CompanionRuntime : IAsyncDisposable
                         : snapshots.CurrentMetadata(a.Id ?? a.Key);
                     return new { key = a.Key, name = a.Name, id = a.Id, source = a.Source, active = a.Key == registry.Active, playing = GameProcess != null && a.Key == playingKey, masteryRank = a.Profile?.MasteryRank ?? saved?.MasteryRank ?? a.Badge, masteryRankMax = a.Profile?.MasteryRank == null && saved?.MasteryRank == null ? a.BadgeMax : null,
                         profile = a.Profile?.Fetched, profileError = a.ProfileError, inventory = saved?.SourceTimestamp, seen = a.Seen, evidence = a.Evidence }; }),
-                masteryRank = profile?.MasteryRank ?? inv?.MasteryRank ?? account?.Badge, masteryRankMax = profile?.MasteryRank == null && inv?.MasteryRank == null ? account?.BadgeMax : null, mastered, total = Catalog.Items.Count, mastery = view.MasteryProgress(), currencies = inv?.Currencies,
-                foundry = view.PendingFoundry(includeBuildOffers: false), foundryKnown = view.FoundryKnown, collection = view.Collection(), pinned = view.Pinned(), tasks = new FarmingPlanner(view).Board(true), session = History.Read(registry.Active, Started)["session"], sources,
+                masteryRank = profile?.MasteryRank ?? inv?.MasteryRank ?? account?.Badge, masteryRankMax = profile?.MasteryRank == null && inv?.MasteryRank == null ? account?.BadgeMax : null, mastered = J.N(mastery, "mastered"), total = Catalog.Items.Count, mastery, currencies = inv?.Currencies,
+                foundry = view.PendingFoundry(includeBuildOffers: false), foundryKnown = view.FoundryKnown, collection = view.Collection(), pinned = view.Pinned(), tasks = new FarmingPlanner(view).Board(true), session = History.Session(registry.Active, Started), sources,
                 events = events.TakeLast(15), logLines = Array.Empty<string>() });
         }
     }
@@ -191,13 +191,15 @@ public sealed partial class CompanionRuntime : IAsyncDisposable
         if (path == "state") return Summary(); if (path == "settings") return GetSettings();
         if (path == "farming/hud") { lock (sync) return FarmingHudChoices(); }
         if (path == "fissures/rotation") return World.Rotation();
-        var view = View(path == "inventory/changes", out var previous, out var accountKey, syncedCountsOnly: path == "primes/overview");
+        var view = View(path == "inventory/changes", out var previous, out var accountKey,
+            syncedCountsOnly: path is "primes/overview" or "overview/details" or "mastery/overview");
         var farming = new FarmingPlanner(view); string Q(string key) => query.GetValueOrDefault(key) ?? "";
         return path switch
         {
             "mastery" => view.Mastery(), "primes" => view.Primes(), "inventory" => view.InventoryRows(),
-            "mastery/overview" => J.Node(new { accountKey, items = view.Mastery(), inventoryKnown = view.Inventory != null }),
-            "overview/details" => J.Node(new { accountKey, fissures = World.Fissures(view, GetSettings()["fissure_watch"]),
+            "mastery/overview" => J.Node(new { accountKey, items = view.Mastery(), inventoryKnown = view.Inventory?.Complete == true, masteryKnown = view.MasteryKnown }),
+            "overview/details" => J.Node(new { accountKey, inventoryKnown = view.Inventory?.Complete == true, currencies = view.Inventory?.Currencies, collection = view.Collection(), pinned = view.Pinned(),
+                foundry = view.PendingFoundry(includeBuildOffers: false), foundryKnown = view.FoundryKnown, fissures = World.Fissures(view, GetSettings()["fissure_watch"]),
                 world = WorldSummary(view), history = RewardSelections(accountKey), standing = Standing(view) }),
             "primes/overview" => J.Node(new { accountKey, sets = view.Primes(), inventoryKnown = view.Inventory?.Complete == true,
                 synced = view.Inventory?.SourceTimestamp, masteryKnown = view.Profile != null || view.Inventory?.Complete == true,

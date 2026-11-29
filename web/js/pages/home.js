@@ -7,9 +7,9 @@ import { sigil } from "./standing.js";
 import { activeMissions, missionKind } from "../relic-locations.js";
 import { jobState, orderedJobs } from "../foundry-queue.js";
 
-const ICONS = ["platinum", "ducats", "endo", "credits"];
 
-function hero(S) {
+
+function hero(S, currencies) {
   const m = S.mastery || {};
   // The rank held: from an imported inventory, else the log's badge (a band such as 16-18 for
   // higher ranks). XP proves nothing about it: every rank needs its test, and bundles hand out
@@ -18,13 +18,13 @@ function hero(S) {
   const top = S.masteryRankMax ?? mr;
   const shown = mr == null ? "?" : top !== mr ? `${mr}-${top}` : `${mr}`;
   const share = m.possible ? Math.min(1, (m.points || 0) / m.possible) : 0;
-  const cur = S.currencies || {};
+  const cur = currencies || {};
   const purse = [["platinum", "Platinum", cur.platinum], ["ducats", "Ducats", cur.ducats],
     ["endo", "Endo", cur.endo], ["credits", "Credits", cur.credits]]
     .filter(([, , v]) => v != null)
-    .map(([k, label, v]) => `<div class="cur"><img class="ci" alt="" src="icons/${ICONS.includes(k) ? k : "platinum"}.png"><div><b>${fmt(v)}</b><span>${label}</span></div></div>`).join("");
+    .map(([k, label, v]) => `<div class="cur"><img class="ci" alt="" src="icons/${k}.png"><div><b>${fmt(v)}</b><span>${label}</span></div></div>`).join("");
   const rankName = (r) => (r > 30 ? `Legendary ${r - 30}` : `MR ${r}`);
-  const ringTitle = mr == null ? "Mastery rank: not known yet (it comes from the game log)" : "Mastery rank";
+  const ringTitle = mr == null ? "Mastery rank unavailable" : "Mastery rank";
   // m.total is the mastery XP of the game's profile screen: gear, star chart, Steel Path and
   // intrinsics. m.rank is the rank that much XP reaches once the tests are passed.
   const src = m.sources || {};
@@ -34,7 +34,7 @@ function hero(S) {
   const toNext = `<b>${fmt((m.nextAt || 0) - (m.total || 0))}</b> more for ${rankName((m.rank || 0) + 1)}`;
   let hint = "";
   if (m.lacks === "profile") {
-    hint = `This is gear only. The star chart and intrinsics are added once your profile has been read (link the account in Settings).`;
+    hint = `Gear XP only. Star chart and Intrinsics appear when account progress is available.`;
   } else if (m.lacks === "starChart") {
     hint = `The star chart is not counted yet: its data could not be downloaded.`;
   } else if (mr == null || m.rank > top) {
@@ -52,8 +52,8 @@ function hero(S) {
       <b>${mr == null ? "?" : `MR ${shown}`}</b><span>Mastery rank</span>
     </div>
     <div class="grow">
-      <h1>${esc(S.account.name || S.account.logName || "Tenno")}</h1>
-      <div class="facts">
+      <h1>${esc(S.account.name || "Tenno")}</h1>
+      ${m.known && S.total > 0 ? `<div class="facts">
         <span><b>${fmt(S.mastered)}</b>of ${fmt(S.total)} mastered</span>
         <span><b>${fmt(S.total - S.mastered)}</b>to go</span>
         <span title="${esc(breakdown)}"><b>${fmt(m.total)}${m.lacks ? "+" : ""}</b>mastery XP</span>
@@ -63,7 +63,7 @@ function hero(S) {
         <span class="muted num" style="font-size:12.5px">${(share * 100).toFixed(1)}% of all item mastery · ${fmt((m.possible || 0) - (m.points || 0))} points left in gear</span>
       </div>
       ${hint ? `<div class="hint">${icon("mastery")}<span>${hint}</span></div>` : ""}
-      ${breakdown && !m.lacks ? `<div class="muted num" style="font-size:12.5px;margin-top:6px">${esc(breakdown)}</div>` : ""}
+      ${breakdown && !m.lacks ? `<div class="muted num" style="font-size:12.5px;margin-top:6px">${esc(breakdown)}</div>` : ""}` : `<p class="muted">${m.known ? "Waiting for the equipment catalog." : "Waiting for a profile or inventory sync to show mastery progress."}</p>`}
     </div>
     ${purse ? `<div class="purse">${purse}</div>` : ""}
   </div>`;
@@ -84,7 +84,7 @@ function crackNow(data) {
     return `<p class="muted">${!data?.available ? "Fissure schedule unavailable." : !data.inventoryKnown ? "An inventory sync is needed to match your relics." : "No active mission matches your owned relics."}</p>`;
   }
   return `<div class="list">${rows.map((g) => `<div class="list-row click" data-relic="${esc(g.best.name)}">
-      ${art(g.best.image, "sm")}${era(g.tier)}<div class="main"><div class="t">${esc(g.best.name)} Relic${g.mode !== "Normal" ? ` <span class="pill">${g.mode}</span>` : ""}
+      ${art(g.best.image, "sm")}${era(g.tier)}<div class="main"><div class="t"><button type="button" class="item-link">${esc(g.best.name)} Relic</button>${g.mode !== "Normal" ? ` <span class="pill">${g.mode}</span>` : ""}
           <span class="muted" style="font-weight:400;font-size:13px"> · ${g.best.needs ? `${g.best.needs} needed drops · ` : ""}${plat(g.best.ev)} radiant</span></div>
         <div class="s">${g.missions.map((f) => `${esc(f.mission)} <span class="faint">(${esc(f.node.replace(/ \(.*\)$/, ""))}, ${countdown(f.expiry, "ending")})</span>`).join(" · ")}</div></div>
       <span class="faint num" style="font-size:12.5px">${fmt(g.owned)} ${g.tier === "Omnia" ? "relics" : esc(g.tier)}</span>
@@ -96,8 +96,8 @@ function rewards(h) {
   const s = h?.session || {};
   const head = `<div class="tiles" style="margin-bottom:10px">
       <div class="tile"><b>${fmt(s.screens || 0)}</b><span>reward screens this session</span></div>
-      <div class="tile"><b>${plat(s.bestValue || 0)}</b><span>best picks, at market price</span></div></div>`;
-  if (!entries.length) return head + `<div class="empty"><b>No reward screens yet</b>Crack a relic; the reward strip and this list fill in by themselves.</div>`;
+      <div class="tile"><b>${plat(s.bestValue || 0)}</b><span>value of the best offers this session</span></div></div>`;
+  if (!entries.length) return '<p class="muted">Scanned relic rewards will appear here.</p>';
   const row = e => `<div class="list-row">
       <span class="faint num" style="width:72px;flex:none;font-size:12.5px">${ago(e.t)}</span>
       <div class="chips grow" style="margin:0">${e.drops.map((d) => `<div class="reward-choice"><button type="button" class="chip ${d.name === e.best ? "open" : ""}" data-part="${esc(d.uid)}">
@@ -115,7 +115,7 @@ function worldCard(w) {
   return `<div class="cycles scenic small">${(w.cycles || []).map((c) => cycleTile(c, false)).join("")}</div>
     <div class="list" style="margin-top:8px">
       <div class="list-row">${gimg(PORTRAIT.baro, 30, "portrait mini")}<span class="grow">Baro Ki'Teer${baro.location ? ` <span class="muted">· ${esc(baro.location)}</span>` : ""}</span>
-        <span class="${baro.active ? "lotus" : "muted"}">${baro.active ? `here for ${countdown(baro.expiry, "leaving")}` : `arrives in ${countdown(baro.activation, "now")}`}</span></div>
+        <span class="${baro.active ? "lotus" : "muted"}">${baro.active ? `here for ${countdown(baro.expiry, "leaving")}` : baro.activation ? `arrives in ${countdown(baro.activation, "now")}` : "Schedule unavailable"}</span></div>
       ${arb ? `<a class="list-row click plain" href="#world">${gimg(factionIcon(arb.faction), 22, "", foeName(arb.faction))}
         <span class="grow">Arbitration <span class="muted">· ${esc(arb.mission)}, ${esc(arb.node)}</span></span>
         ${arbTier(arb.tier)}<span class="muted">${countdown(arb.end)}</span></a>` : ""}
@@ -127,8 +127,8 @@ function worldCard(w) {
 function foundry(S) {
   const f = S.foundry || [];
   if (!f.length) return `<p class="muted">${S.foundryKnown ? "No queued builds." : "Foundry queue unavailable in the current inventory."}</p>`;
-  return `<div class="list">${orderedJobs(f).slice(0,5).map(({job:x,state}) => `<div class="list-row ${x.known ? "click" : ""}" ${x.known ? `data-part="${esc(x.uid)}"` : ""}>${art(x.image, "sm")}
-      <div class="main"><div class="t">${esc(x.name)}</div></div>
+  return `<div class="list">${orderedJobs(f).slice(0,5).map(({job:x,state}) => `<div class="list-row ${x.known ? "click" : ""}" ${x.known ? `data-part="${esc(x.uid)}"` : ""}>${x.image ? art(x.image, "sm") : ""}
+      <div class="main"><div class="t">${x.known ? `<button type="button" class="item-link">${esc(x.name)}</button>` : esc(x.name)}</div></div>
       ${state === "ready" ? '<span class="pill good">Ready to collect</span>' : state === "untimed" ? '<span class="muted">Timer unknown</span>' : countdown(x.done,"Ready to collect")}
     </div>`).join("")}</div>${f.length > 5 ? `<a href="#foundry">View all ${fmt(f.length)} jobs</a>` : ""}`;
 }
@@ -145,19 +145,19 @@ function standingCard(s) {
       <span class="num ${p.left === 0 ? "warn-text" : "muted"}" style="width:92px;text-align:right">${p.left == null ? "Unknown" : p.left === 0 ? "capped" : `${fmt(p.left)} left`}</span></div>`;
   return `<div class="row" style="margin-bottom:6px"><span class="muted grow" style="font-size:13px">${s.cap ? `${fmt(s.cap)} a day per pool` : "Mastery rank unknown"}${used.length ? "" : s.pools.some(p => p.left != null) ? " - no standing earned in the recorded pools" : " - daily balance unknown"}</span>
       <span class="muted" style="font-size:13px">resets in ${countdown(s.reset, "a moment")}</span></div>
-    ${ready.length ? `<div class="chips" style="margin:0 0 8px">${ready.map((r) => `<span class="chip ${r.atCap ? "open" : ""}" data-syn="${esc(r.tag)}">${sigil(r.rankIcon || r.icon, 18)}${esc(r.name)}: ${r.atCap ? "standing requirement met" : "full"}</span>`).join("")}</div>` : ""}
+    ${ready.length ? `<div class="chips" style="margin:0 0 8px">${ready.map((r) => `<button type="button" class="chip ${r.atCap ? "open" : ""}" data-syn="${esc(r.tag)}">${sigil(r.rankIcon || r.icon, 18)}${esc(r.name)}: ${r.atCap ? "standing requirement met" : "full"}</button>`).join("")}</div>` : ""}
     <div class="list">${rows.slice(0, 7).map(pool).join("")}</div>`;
 }
 
 function collection(S) {
   const c = S.collection || {};
-  const recorded = S.sources?.inventory?.imported != null;
+  const recorded = S.inventoryKnown;
   return `<div class="tiles">
-    <div class="tile"><b>${fmt(c.setsComplete)}</b><span>prime sets complete</span></div>
-    <div class="tile"><b>${fmt(c.setsStarted)}</b><span>sets in progress</span></div>
+    <div class="tile"><b>${recorded ? fmt(c.setsComplete) : "Unknown"}</b><span>prime sets complete</span></div>
+    <div class="tile"><b>${recorded ? fmt(c.setsStarted) : "Unknown"}</b><span>sets in progress</span></div>
     <div class="tile"><b>${recorded ? fmt(c.primeParts) : "Unknown"}</b><span>prime parts held</span></div>
     <div class="tile"><b>${recorded ? fmt(c.relics) : "Unknown"}</b><span>relics${recorded ? ` (${fmt(c.relicKinds)} kinds)` : ""}</span></div>
-    <div class="tile"><b>${recorded ? fmt(c.mods) : "Unknown"}</b><span>mods</span></div></div>`;
+    <div class="tile"><b>${recorded && c.modsKnown ? fmt(c.mods) : "Unknown"}</b><span>mods</span></div></div>`;
 }
 
 function activity(S) {
@@ -166,18 +166,18 @@ function activity(S) {
 }
 
 const card = (title, body, link, id) => `<div class="card"><div class="card-head"><h2>${title}</h2><span class="grow"></span>
-    ${link ? `<a class="card-link" href="#${link}">Open ${icon("next")}</a>` : ""}</div><div id="${id}">${body}</div></div>`;
+    ${link ? `<a class="card-link" href="#${link}" aria-label="Open ${esc(title)}">Open ${icon("next")}</a>` : ""}</div><div id="${id}">${body}</div></div>`;
 
 let lastScreens = null;
-const rewardState = s => JSON.stringify([s.account?.key, s.session?.screens, s.sources?.inventory?.pendingSig]);
+const rewardState = s => JSON.stringify([s.account?.key, s.session?.screens, s.session?.bestValue, s.sources?.inventory?.pendingSig]);
 
 function pinned(S) {
   return `<div class="list">${(S.pinned || []).map((p) => {
     const done = p.need > 0 && p.have >= p.need;
-    return `<div class="list-row ${p.open ? "click" : ""}" ${p.open ? `data-part="${esc(p.key)}"` : ""}>${art(p.image, "sm")}
-      <div class="main"><div class="t">${esc(p.name)}</div>
-        ${p.need > 0 && p.unit !== "held" ? `<div class="bar thin lotus" style="margin-top:5px"><i style="width:${Math.min(100, (100 * p.have) / p.need).toFixed(0)}%"></i></div>` : ""}</div>
-      <span class="${done ? "lotus" : "muted"} num" style="font-size:13px">${p.unit === "held" ? `${fmt(p.have)} held${p.need ? ` · need ${p.need}` : ""}` : `${p.have}/${p.need} ${esc(p.unit)}`}</span>
+    return `<div class="list-row ${p.open ? "click" : ""}" ${p.open ? `data-part="${esc(p.key)}"` : ""}>${p.image ? art(p.image, "sm") : ""}
+      <div class="main"><div class="t">${p.open ? `<button type="button" class="item-link">${esc(p.name)}</button>` : esc(p.name)}</div>
+        ${S.inventoryKnown && p.need > 0 && p.unit !== "held" ? `<div class="bar thin lotus" style="margin-top:5px"><i style="width:${Math.min(100, (100 * p.have) / p.need).toFixed(0)}%"></i></div>` : ""}</div>
+      <span class="${done ? "lotus" : "muted"} num" style="font-size:13px">${!S.inventoryKnown ? "Awaiting inventory" : p.unit === "held" ? `${fmt(p.have)} held${p.need ? ` · need ${p.need}` : ""}` : `${p.have}/${p.need} ${esc(p.unit)}`}</span>
     </div>`;
   }).join("")}</div>`;
 }
@@ -206,12 +206,21 @@ function wire(view) {
 
 let homeApp = null;
 let requestVersion = 0, historyVersion = 0, displayedAccount, loaded = false, currentRoute;
-let baseline, shownShortcuts;
-function shortcutState(S) {
-  return [S.sources?.inventory?.pending || 0, (S.foundry || []).filter(job => jobState(job) === "ready").length];
+let confirmed, shownShortcuts, shownQueue, reportVersion;
+const queueState = jobs => (jobs || []).map(job => jobState(job)).join("/");
+const reportKey = s => JSON.stringify([s.sources?.inventory?.baseline, s.sources?.profile?.fetched, s.ready, s.pinned?.map(p => p.key)]);
+const painted = new WeakMap();
+function paint(node, html, interactive = false) {
+  if (!node || painted.get(node) === html) return;
+  node.innerHTML = html;
+  painted.set(node, html);
+  if (interactive) wire(node);
 }
-function shortcuts(S) {
-  const [pending, ready] = shortcutState(S);
+function shortcutState(S, queue) {
+  return [S.sources?.inventory?.pending || 0, (queue || []).filter(job => jobState(job) === "ready").length];
+}
+function shortcuts(S, queue) {
+  const [pending, ready] = shortcutState(S, queue);
   shownShortcuts = [pending, ready].join("/");
   return `<nav class="toolbar overview-shortcuts" aria-label="Account shortcuts">
     ${ready ? `<a class="btn ghost" href="#foundry?queue=ready">${fmt(ready)} ready to collect</a>` : ""}
@@ -230,7 +239,7 @@ export default {
     const version = ++requestVersion, route = location.hash, owner = S.account?.key ?? null;
     const current = () => app.active !== false && version === requestVersion && route === location.hash && owner === (app.state?.account?.key ?? null);
     if (!loaded || owner !== displayedAccount) view.innerHTML = '<p role="status">Loading account overview...</p>';
-    loaded = false; displayedAccount = owner; currentRoute = route; baseline = S.sources?.inventory?.baseline;
+    loaded = false; displayedAccount = owner; currentRoute = route; reportVersion = reportKey(S);
     const details = await api("overview/details").catch(() => null);
     if (!current()) return;
     if (!details || details.accountKey !== owner) {
@@ -239,33 +248,39 @@ export default {
       return;
     }
     let {fissures: fis, world, history: hist, standing: stand} = details;
-    loaded = true;
+    loaded = true; confirmed = details;
     lastScreens = rewardState(S);
-    view.innerHTML = `<div class="page">
+    view.innerHTML = `<div class="page overview-page">
       ${S.dataError ? `<div class="callout" style="margin-bottom:16px">${esc(S.dataError)}</div>` : ""}
-      <div id="hero">${hero(S)}</div>
-      <div id="homeShortcuts">${shortcuts(S)}</div>
+      <div id="hero"></div>
+      <div id="homeShortcuts">${shortcuts(S, details.foundry)}</div>
       <div class="grid cols-2" style="margin-top:16px">
         <div class="stack">
-          ${card("Foundry queue", foundry(S), "foundry", "foundry")}
+          ${card("Foundry queue", "", "foundry", "foundry")}
+          ${card("Collection", collection(details), "primes", "collection")}
           ${card("Recent relic rewards", rewards(hist), null, "rewards")}
-          ${card("Collection", collection(S), "primes", "collection")}
         </div>
         <div class="stack">
-          <div id="pinnedCard" ${S.pinned?.length ? "" : "hidden"}>${card("Pinned", pinned(S), null, "pinned")}</div>
+          <div id="pinnedCard" ${details.pinned?.length ? "" : "hidden"}>${card("Pinned", pinned(details), null, "pinned")}</div>
           ${card("Relics you can open", crackNow(fis), "fissures", "crack")}
           ${card("Standing", standingCard(stand), "standing", "standingCard")}
           ${card("World", worldCard(world), "world", "world")}
-          <details class="card overview-activity"><summary>Recent activity</summary><div id="activity">${activity(S)}</div></details>
+          <details class="card overview-activity"><summary>Recent activity</summary><div id="activity"></div></details>
         </div>
       </div></div>`;
     wire(view);
+    paint($("#hero"), hero(S, details.currencies), true);
+    shownQueue = queueState(details.foundry);
+    paint($("#foundry"), foundry(details), true);
+    paint($("#activity"), activity(S));
     app.every(async () => {
+      const historyAtRequest = historyVersion;
       const update = await api("overview/details").catch(() => null);
       if (!current()) return;
       if (!update || update.accountKey !== owner) { app.refresh(); return; }
       const {fissures:f,world:w,standing:st} = update;
       fis = f;
+      if (historyAtRequest === historyVersion && update.history) paint($("#rewards"), rewards(update.history), true);
       const c = $("#crack"), wo = $("#world"), sc = $("#standingCard");
       if (c && f) { c.innerHTML = crackNow(f); wire(c); }
       if (wo && w) wo.innerHTML = worldCard(w);
@@ -280,27 +295,25 @@ export default {
   },
   async onState(S) {
     if (!homeApp || currentRoute !== location.hash) return;
-    if (displayedAccount !== (S.account?.key ?? null) || baseline !== S.sources?.inventory?.baseline) { homeApp.refresh(); return; }
+    if (displayedAccount !== (S.account?.key ?? null) || reportVersion !== reportKey(S)) { homeApp.refresh(); return; }
     if (!loaded) return;
     const h = $("#hero");
     if (!h) return;
-    h.innerHTML = hero(S);
-    wire(h);
-    $("#foundry").innerHTML = foundry(S);
-    $("#activity").innerHTML = activity(S);
-    $("#collection").innerHTML = collection(S);
-    if (shownShortcuts !== shortcutState(S).join("/")) $("#homeShortcuts").innerHTML = shortcuts(S);
-    $("#pinnedCard").hidden = !S.pinned?.length;
-    $("#pinned").innerHTML = pinned(S);
-    wire($("#foundry"));
-    wire($("#pinned"));
+    paint(h, hero(S, confirmed.currencies), true);
+    const queue = queueState(confirmed.foundry);
+    if (queue !== shownQueue) {
+      shownQueue = queue;
+      paint($("#foundry"), foundry(confirmed), true);
+    }
+    paint($("#activity"), activity(S));
+    if (shownShortcuts !== shortcutState(S, confirmed.foundry).join("/")) $("#homeShortcuts").innerHTML = shortcuts(S, confirmed.foundry);
     if (rewardState(S) !== lastScreens) {
       lastScreens = rewardState(S);
       const version = requestVersion, read = ++historyVersion;
       const hist = await api("history").catch(() => null);
       if (version !== requestVersion || read !== historyVersion || currentRoute !== location.hash) return;
       if (!hist || hist.accountKey !== (homeApp.state?.account?.key ?? null)) { lastScreens = null; return; }
-      if ($("#rewards")) { $("#rewards").innerHTML = rewards(hist); wire($("#rewards")); }
+      paint($("#rewards"), rewards(hist), true);
     }
   },
 };

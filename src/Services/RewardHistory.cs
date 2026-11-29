@@ -56,12 +56,26 @@ public sealed class RewardHistory(StateStore store)
     {
         lock (sync) return Entries.OfType<JsonNode>().FirstOrDefault(e => J.S(e, "account") == account && Id(e) == id)?.DeepClone();
     }
+    private static JsonNode SessionTotals(IEnumerable<JsonNode?> entries, double since)
+    {
+        int screens = 0; long bestValue = 0;
+        foreach (var row in entries.Where(e => J.D(e?["t"]) >= since))
+        {
+            screens++;
+            bestValue = checked(bestValue + J.A(row, "drops").Select(d => J.N(d, "price")).DefaultIfEmpty().Max());
+        }
+        return J.Node(new { since, screens, bestValue });
+    }
+    public JsonNode Session(string? account, double since)
+    {
+        lock (sync) return SessionTotals(Entries.Where(e => J.S(e, "account") == account), since);
+    }
     public JsonNode Read(string? account, double since)
     {
         lock (sync)
         {
-            var rows = Entries.Where(e => J.S(e, "account") == account).ToArray(); var session = rows.Where(e => J.D(e?["t"]) >= since).ToArray();
-            var result = J.Node(new { entries = rows.Reverse().Take(40), session = new { since, screens = session.Length, bestValue = session.Sum(e => J.A(e, "drops").Select(d => J.N(d, "price")).DefaultIfEmpty().Max()) } });
+            var rows = Entries.Where(e => J.S(e, "account") == account).ToArray();
+            var result = J.Node(new { entries = rows.Reverse().Take(40), session = SessionTotals(rows, since) });
             foreach (var row in J.A(result, "entries")) row["id"] = Id(row);
             return result;
         }

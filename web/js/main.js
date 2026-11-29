@@ -123,7 +123,7 @@ function renderRail() {
     return;
   }
   const src = S.sources, ms = src.memscan || {};
-  const inv = src.inventory.source ? `Inventory ${ago(src.inventory.imported)}` : "No inventory";
+  const inv = src.inventory.synced ? `Inventory synced ${ago(src.inventory.synced)}` : src.inventory.source ? `Inventory read ${ago(src.inventory.imported)}` : "No inventory";
   renderAccounts();
   const playing = S.account.logName && !S.account.playing ? ` <span class="faint">(${esc(S.account.logName)})</span>` : "";
   $("#railStatus").innerHTML = `
