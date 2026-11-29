@@ -12,12 +12,13 @@ import fissures from "./pages/fissures.js";
 import world from "./pages/world.js";
 import standing from "./pages/standing.js";
 import foundry from "./pages/foundry.js";
+import rivens from "./pages/rivens.js";
 import market from "./pages/market.js";
 import farming from "./pages/farming.js";
 import inventory from "./pages/inventory.js";
 import settings from "./pages/settings.js";
 
-export const PAGES = [home, mastery, primes, relics, fissures, world, standing, foundry, market, farming, inventory, settings];
+export const PAGES = [home, mastery, primes, relics, fissures, world, standing, foundry, market, rivens, farming, inventory, settings];
 /** Preserve 1-9 for the original pages and 0 for Settings. */
 const pageKey = (page, i) => page === settings ? "0" : i < 9 ? String(i + 1) : "";
 
@@ -41,7 +42,7 @@ export const app = {
 
 function route() {
   const [id, query] = (location.hash.slice(1) || "home").split("?");
-  return { page: PAGES.find((p) => p.id === id) || home, params: new URLSearchParams(query || "") };
+  return { page: PAGES.find((p) => p.id === (id === "trade" ? "market" : id)) || home, params: new URLSearchParams(query || "") };
 }
 
 function renderNav() {
@@ -184,7 +185,10 @@ async function pollOnce() {
   try {
     app.state = await api("state");
     const owner = app.state.account?.key ?? null;
-    if (lastOwner !== undefined && owner !== lastOwner && drawer.isOpen()) drawer.close();
+    if (lastOwner !== undefined && owner !== lastOwner) {
+      if (palette.isOpen()) palette.close();
+      if (drawer.isOpen()) drawer.close();
+    }
     lastOwner = owner;
   } catch {
     app.state = null;

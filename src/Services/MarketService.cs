@@ -94,9 +94,17 @@ public sealed class MarketService : IAsyncDisposable
     }
     public JsonArray Search(string query)
     {
-        if (query.Trim().Length < 2) return [];
-        return J.Array(items.Values.Where(i => i.Name?.Contains(query.Trim(), StringComparison.OrdinalIgnoreCase) == true).Take(30).Select(i => {
-            var p = Price(i.Slug); return new { slug = i.Slug, name = i.Name, ducats = i.Ducats, sell = p?.Sell, buy = p?.Buy, image = i.Image }; }));
+        query = query.Trim();
+        if (query.Length < 2) return [];
+        var matches = items.Values.Where(i => i.Name?.Contains(query, StringComparison.OrdinalIgnoreCase) == true)
+            .OrderBy(i => !string.Equals(i.Name, query, StringComparison.OrdinalIgnoreCase))
+            .ThenBy(i => !i.Name!.StartsWith(query, StringComparison.OrdinalIgnoreCase))
+            .ThenBy(i => i.Name, StringComparer.OrdinalIgnoreCase).Take(30);
+        return J.Array(matches.Select(i => {
+            var price = Price(i.Slug);
+            return new { slug = i.Slug, name = i.Name, ducats = i.Ducats, sell = price?.Sell, buy = price?.Buy,
+                quoted = price?.T, pending = queued.ContainsKey(i.Slug), image = i.Image };
+        }));
     }
     public async Task<JsonNode> Get(string url, CancellationToken cancellation)
     {

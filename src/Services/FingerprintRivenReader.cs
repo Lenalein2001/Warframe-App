@@ -37,12 +37,12 @@ public static class FingerprintRivenReader
             foreach (var value in values)
             {
                 var basis = J.D(value["value"]) ?? throw new InventoryException("The export has no numeric value for a riven trait.");
-                var absolute = tag is "ComboDurationMod" or "WeaponMeleeRangeIncMod" or "WeaponMeleeComboInitialBonusMod" or "WeaponPunctureDepthMod";
-                var centre = basis * factor * (absolute ? 1 : 100) * (negative ? -1 : 1);
+                var unit = tag switch { "ComboDurationMod" => "s", "WeaponMeleeRangeIncMod" or "WeaponPunctureDepthMod" => "m", "WeaponMeleeComboInitialBonusMod" => "", _ => "%" };
+                var centre = basis * factor * (unit == "%" ? 100 : 1) * (negative ? -1 : 1);
                 var rolled = centre * (.9 + .2 * fraction); var deviation = (-10 + 20 * fraction) * (negative ? -1 : 1);
                 var text = J.S(catalog.Dictionary?[J.S(value, "locTag") ?? ""]) ?? tag;
                 var label = Regex.Replace(CatalogLoader.Clean(text), @"[+\-]?\s*\{[^}]*\}|<[^>]*>|\bVALUE\b", "").Trim(' ', '+', '-', '%');
-                rows.Add(J.Node(new { stat = label.Length == 0 ? tag : label, tag, value = Math.Round(rolled, 1), centre = Math.Round(centre, 3), deviation = Math.Round(deviation, 3), grade = RivenService.Grade(deviation), negative, outOfRange = false, signConflict = false }));
+                rows.Add(J.Node(new { stat = label.Length == 0 ? tag : label, tag, unit, value = Math.Round(rolled, 1), centre = Math.Round(centre, 3), deviation = Math.Round(deviation, 3), grade = RivenService.Grade(deviation), negative, outOfRange = false, signConflict = false }));
             }
         }
         return J.Node(new { t = J.Now, source = "game fingerprint", weapon = weapon.Name, image = Catalog.ImageUrl(weapon.Image), rank, positives = buffs.Count, negatives = curses.Count, unread = 0,

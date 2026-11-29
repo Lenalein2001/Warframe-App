@@ -5,11 +5,17 @@ namespace WarframeCompanion.Services;
 public sealed partial class GameView
 {
     public JsonNode Coverage => J.Node(new { available = Catalog.Drops.Available, total = Catalog.Drops.Total });
+    private long? IngredientCount(string uid)
+    {
+        bool Known(string key) => Inventory?.Complete == true || Inventory?.Counts.ContainsKey(key) == true || HandCount(key).HasValue;
+        var alternate = Catalog.Parts.GetValueOrDefault(uid)?.Alt;
+        return Known(uid) && (alternate == null || Known(alternate)) ? Count(uid) : null;
+    }
     public JsonNode? PartRecipe(string uid)
     {
         var recipe = RecipeForPart(uid); if (recipe == null) return null;
         return J.Node(new { quantity = recipe.Quantity, credits = recipe.Credits, seconds = recipe.Seconds, ingredients = recipe.Ingredients.Select(n => new {
-            uid = n.Uid, name = n.Name, count = n.Count, image = IconOf(n.Uid, n.Name), have = Inventory != null || Manual.Counts.ContainsKey(n.Uid) ? Count(n.Uid) : (long?)null, drops = Catalog.Drops.ForName(n.Name) }) });
+            uid = n.Uid, name = n.Name, count = n.Count, image = IconOf(n.Uid, n.Name), have = IngredientCount(n.Uid), drops = Catalog.Drops.ForName(n.Name) }) });
     }
     public JsonObject? Detail(string key, HashSet<string>? openEras = null)
     {
@@ -50,7 +56,7 @@ public sealed partial class GameView
         if (Catalog.Items.TryGetValue(key, out var it))
         {
             var st = Status(it); var parts = Parts(it, true).Select(p => {
-                var node = (JsonObject)J.Node(p); node["relics"] = References(Catalog.Parts.GetValueOrDefault(p.Uid)?.Relics ?? []);
+                var node = (JsonObject)J.Node(p); node["exactHeld"] = HandCount(p.Uid) ?? HeldStack(p.Uid); node["relics"] = References(Catalog.Parts.GetValueOrDefault(p.Uid)?.Relics ?? []);
                 node["drops"] = J.Array(Catalog.Drops.ForName(p.Name, true)); node["recipe"] = PartRecipe(p.Uid); return node;
             }).ToArray();
             var setSlug = it.SetSlug == null ? null : Market.Slug(null, it.SetSlug, it.Name + " Set");
@@ -58,7 +64,7 @@ public sealed partial class GameView
                 masteryReq = it.MasteryReq, maxRank = it.MaxRank, points = st.Rank * (long)(it.XpFactor / 5), maxPoints = it.MaxRank * (long)(it.XpFactor / 5), setSlug, setPrice = Market.Price(setSlug)?.Sell,
                 parts, buildable = parts.Length > 0 && parts.All(p => J.N(p, "have") >= J.N(p, "need")), recipesAvailable = Catalog.RecipesAvailable, drops = Catalog.Drops.ForName(it.Name), dropCoverage = Coverage,
                 requires = it.Components.Where(c => c.Kind == "item").Select(c => new { uid = c.Uid, name = c.Name, count = c.Count, status = Catalog.Items.TryGetValue(c.Uid, out var req) ? Status(req).Status : null, have = Owned(c.Uid) }),
-                resources = it.Components.Where(c => c.Kind == "resource").Select(c => new { uid = c.Uid, name = c.Name, count = c.Count, have = Inventory != null || Manual.Counts.ContainsKey(c.Uid) ? Count(c.Uid) : (long?)null, image = IconOf(c.Uid, c.Name), drops = Catalog.Drops.ForName(c.Name) }),
+                resources = it.Components.Where(c => c.Kind == "resource").Select(c => new { uid = c.Uid, name = c.Name, count = c.Count, have = IngredientCount(c.Uid), image = IconOf(c.Uid, c.Name), drops = Catalog.Drops.ForName(c.Name) }),
                 disposition = it.Disposition == null ? null : (double?)Math.Round(it.Disposition.Value, 3), dots = it.DispoDots });
             MergeStatus(row, st); return WithCommon(row);
         }
@@ -67,7 +73,7 @@ public sealed partial class GameView
         {
             var slug = Market.Slug(canon, part.Slug, part.Name);
             return WithCommon((JsonObject)J.Node(new { kind = "part", key = canon, uid = canon, name = part.Name, image = ImageFor(canon), slug, price = Market.Price(slug)?.Sell, ducats = Market.Item(slug)?.Ducats,
-                vaulted = part.Vaulted, have = Count(canon), needed = NeededParts().GetValueOrDefault(canon), relics = References(part.Relics), drops = Catalog.Drops.ForName(part.Name, true), recipe = PartRecipe(canon), recipesAvailable = Catalog.RecipesAvailable,
+                vaulted = part.Vaulted, have = Count(canon), craftingCountKnown = IngredientCount(canon).HasValue, exactHeld = HandCount(canon) ?? HeldStack(canon), alternateHeld = part.Alt is { } alternate ? HandCount(alternate) ?? HeldStack(alternate) : 0, needed = NeededParts().GetValueOrDefault(canon), relics = References(part.Relics), drops = Catalog.Drops.ForName(part.Name, true), recipe = PartRecipe(canon), recipesAvailable = Catalog.RecipesAvailable,
                 dropCoverage = Coverage, usedIn = part.Items.Where(Catalog.Items.ContainsKey).Select(uid => Catalog.Items[uid]).Select(i => new { uid = i.Uid, name = i.Name, image = Services.Catalog.ImageUrl(i.Image), status = Status(i).Status }) }));
         }
         var name = Catalog.RelicUids.TryGetValue(key, out var inventoryRelic) ? inventoryRelic.Name : key.EndsWith(" Relic", StringComparison.Ordinal) ? key[..^6] : key;

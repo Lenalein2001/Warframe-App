@@ -200,16 +200,17 @@ public sealed partial class CompanionRuntime : IAsyncDisposable
             "inventory/copies" => view.CopiesToKeep(accountKey),
             "inventory/changes" => view.InventoryChanges(previous),
             "foundry" => J.Node(new { accountKey, foundryKnown = view.FoundryKnown, pending = view.PendingFoundry(), items = J.A(view.Craftable()).Concat(J.A(view.Crafts())) }),
-            "relics" => view.Relics(Q("owned") == "1"), "trade" => J.Node(new { rows = view.Trade(), source = view.Inventory == null ? "manual" : "inventory" }),
+            "relics" => view.Relics(Q("owned") == "1"), "trade" => view.TradeReview(onlyExtras: true),
+            "trade/review" => view.TradeReview(),
             "relics/guide" => J.Node(new { accountKey, relics = view.Relics(Q("owned") == "1", sources: true), coverage = view.Coverage, rotation = World.Rotation() }),
-            "find" => view.Find(Q("q")), "find-task" => farming.Find(Q("q")), "tasks" => farming.Board(),
+            "find" => view.Find(Q("q"), Q("kind")), "find-task" => farming.Find(Q("q")), "tasks" => farming.Board(),
             "tasks/relics" => view.FarmingRelics(),
             "task" => farming.Detail(Q("uid"), World.OpenEras) ?? throw new InventoryException("Unknown farming task."),
             "item" => view.Detail(Q("key"), World.OpenEras) ?? throw new InventoryException("Unknown item."),
             "search" => Market.Search(Q("q")), "world" => WorldSummary(view), "fissures" => World.Fissures(view, GetSettings()["fissure_watch"]),
             "rivens" => Rivens.Rows(Catalog), "riven" => RivenService.Table(Catalog, Q("weapon"), ParseCount(Q("pos"), 3), ParseCount(Q("neg"), 1)),
             "history" => RewardSelections(accountKey),
-            "rewards" => rewards.DeepClone(), "riven/result" => riven.DeepClone(), "hotkeys" => HotkeyStatus?.Invoke() ?? J.Node(new { compositor = (string?)null, lines = Array.Empty<string>(), note = "Open the desktop app to register global hotkeys." }),
+            "rewards" => rewards.DeepClone(), "riven/result" => RivenResult(accountKey), "hotkeys" => HotkeyStatus?.Invoke() ?? J.Node(new { compositor = (string?)null, lines = Array.Empty<string>(), note = "Open the desktop app to register global hotkeys." }),
             "standing" => Standing(view), "syndicate" => new StandingService(view).Detail(Q("tag"), view.Profile?.MasteryRank ?? view.Inventory?.MasteryRank) ?? throw new InventoryException("Unknown syndicate."),
             _ => throw new NotSupportedException("This service is not attached: " + path)
         };
@@ -335,8 +336,9 @@ public sealed partial class CompanionRuntime : IAsyncDisposable
                 break;
             case "riven/grade": return RivenService.GradeBody(Catalog, body);
             case "riven/read-fingerprint":
+                var capture = BeginRivenRead(false);
                 var directRiven = FingerprintRivenReader.Read(Catalog, body); directRiven["traded"] = Rivens.Traded(J.S(directRiven, "weapon")!);
-                lock (sync) riven = directRiven.DeepClone(); return directRiven;
+                StoreRiven(capture, directRiven); return directRiven;
             case "memory/read":
                 await CaptureMemory(cancellation);
                 cancellation.ThrowIfCancellationRequested();
@@ -359,7 +361,16 @@ public sealed partial class CompanionRuntime : IAsyncDisposable
             case "hotkeys/register": return RegisterHotkeys?.Invoke() ?? throw new InventoryException("Open the desktop app to register hotkeys.");
             case "manual/count":
                 var uid = Uid(); var count = J.Get(body, "count"); if (count != null && J.N(count, -1) < 0) throw new InventoryException("Count must be a nonnegative integer.");
-                EditReviewedAccount(a => { if (count == null) a.Manual.Counts.Remove(uid); else a.Manual.Counts[uid] = new(J.N(count), J.Now); }); break;
+                EditReviewedAccount(a => {
+                    if (body is JsonObject fields && fields.TryGetPropertyValue("expected", out var before))
+                    {
+                        var current = View();
+                        if (before is not JsonValue n || !n.TryGetValue<long>(out var expected) ||
+                            (current.HandCount(uid) ?? current.HeldStack(uid)) != expected)
+                            throw new InventoryException("The item count changed. Review the updated count.");
+                    }
+                    if (count == null) a.Manual.Counts.Remove(uid); else a.Manual.Counts[uid] = new(J.N(count), J.Now);
+                }); break;
             case "inventory/keep":
                 var keepUid = Uid();
                 if (keepUid.Length is 0 or > 1024 || string.IsNullOrWhiteSpace(keepUid) ||

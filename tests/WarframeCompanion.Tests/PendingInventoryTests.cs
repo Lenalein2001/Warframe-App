@@ -8,6 +8,91 @@ internal static class PendingInventoryTests
 {
     internal static void Register(Action<string, Action> test)
     {
+        test("Trade counts exact reward stacks and protects set needs, keep counts and reviewed counts across syncs", () =>
+        {
+            using var f = new Fixture();
+            var cat = f.View.Catalog;
+            const string bp = "/Reward", built = "/Alt";
+            var part = cat.Parts[bp] = new GamePart(bp, "Fixture Prime Chassis Blueprint", null, built);
+            part.Relics.Add(new("Lith A1", "Common", 25, false));
+            part.Items.Add("/Prime");
+            cat.Items["/Prime"] = new GameItem { Uid = "/Prime", Name = "Fixture Prime", Category = "Warframes", Kind = "Warframe",
+                IsPrime = true, Components = [new(bp, 2, "part", part.Name)] };
+            f.Import(f.At - 10, reward: 6, alternate: 8);
+            f.Send("inventory/keep", J.Node(new { accountKey = "first", uid = bp, minimum = 1 }));
+            JsonNode Row() => J.A(f.Get("trade/review"), "rows").Single();
+            Check(J.N(Row(), "have") == 6 && J.N(Row(), "reserve") == 1 && J.N(Row(), "spare") == 5, "Trade included an alternate stack or missed a reservation");
+            cat.Recipes["/PrimeRecipe"] = new("/Prime", 1, null, null, [new(built, "Built component", 2)], ConsumeOnUse: true);
+            cat.Recipes[bp] = new(built, 1, null, null, [], ConsumeOnUse: true);
+            f.Send("manual/task", J.Node(new { accountKey = "first", uid = "/Prime", onBoard = true }));
+            Check(J.N(Row(), "spare") == 5, "The same set on the farming board reserved the components twice");
+            var detail = f.Get("item", bp);
+            Check(J.N(detail, "exactHeld") == 6 && J.N(detail, "have") == 14, "Exact and combined part counts were conflated");
+            f.Import(f.At - 7, reward: 6, alternate: 0);
+            Check(J.N(Row(), "reserve") == 3 && J.N(Row(), "spare") == 3, "Set needs were lost without built components");
+            f.Import(f.At - 5, reward: 7, alternate: 8);
+            Reject(() => f.Send("manual/count", J.Node(new { accountKey = "first", uid = bp, count = 7, expected = 6 })), "A stale stepper overwrote a newer count");
+            f.Send("manual/count", J.Node(new { accountKey = "first", uid = bp, count = 8, expected = 7 }));
+            Check(J.N(Row(), "have") == 8 && Row()["spare"] == null && J.N(f.Get("item", bp), "have") == 16, "Alternate copies were counted twice or a hand count was confirmed");
+            f.Send("manual/count", J.Node(new { accountKey = "first", uid = bp, count = (long?)null }));
+            f.Pick(f.Screen(f.At), bp);
+            Check(Row()["spare"] == null && !J.A(f.Get("trade"), "rows").Any(), "Pending records were recommended as extras");
+            f.Switch("second");
+            Check(!J.A(f.Get("trade/review"), "rows").Any() && J.S(f.Get("trade/review"), "accountKey") == "second", "Trade crossed accounts");
+        });
+
+        test("Riven scans stay with their account and weapon ranges respect stat eligibility", () =>
+        {
+            using var f = new Fixture();
+            const string type = "/Lotus/Upgrades/Mods/Randomized/Test"; var catalog = f.View.Catalog; catalog.Items["/Gun"] = new GameItem { Uid = "/Gun", Name = "Test Gun", Kind = "Rifle", Category = "Primary", Disposition = 1 };
+            catalog.UpgradeExport = new JsonObject { [type] = JsonNode.Parse("""{"baseDrain":10,"fusionLimit":8,"upgradeEntries":[{"tag":"Damage","canBeBuff":true,"upgradeValues":[{"value":0.01,"locTag":"damage"}]},{"tag":"Crit","canBeBuff":true,"upgradeValues":[{"value":0.01,"locTag":"crit"}]},{"tag":"Zoom","canBeCurse":true,"upgradeValues":[{"value":0.01,"locTag":"zoom"}]}]}""") };
+            catalog.Dictionary = JsonNode.Parse("""{"damage":"Damage","crit":"Critical Chance","zoom":"Zoom"}""");
+            var payload = new JsonObject { ["ItemType"] = type, ["UpgradeFingerprint"] = JsonNode.Parse("""{"compat":"/Gun","lvl":8,"buffs":[{"Tag":"Damage","Value":1073741823},{"Tag":"Crit","Value":0}],"curses":[{"Tag":"Zoom","Value":0}],"Token":"must-not-escape"}""") };
+            f.Send("riven/read-fingerprint", payload);
+            Check(J.S(f.Get("riven/result"), "weapon") == "Test Gun", "Direct read was not visible");
+            f.Switch("second");
+            var other = f.Get("riven/result");
+            Check(other["weapon"] == null && J.S(other, "accountKey") == "second", "A scan escaped its account");
+            f.Switch("first");
+            Check(J.S(f.Get("riven/result"), "weapon") == "Test Gun", "Switch lost the previous scan");
+            var stats = J.A(f.Query("riven", "weapon", "Test Gun"), "stats").ToArray();
+            Check(stats.Single(row => J.S(row, "stat") == "Punch Through")["negMin"] == null, "Buff-only stat showed a curse range");
+            Check(stats.Single(row => J.S(row, "stat") == "Multishot")["negMin"] != null, "Ordinary curse range missing");
+        });
+
+        test("Item details leave unobserved resource quantities unknown on a partial sync", () =>
+        {
+            using var f = new Fixture();
+            var cat = f.View.Catalog;
+            cat.Items["/Tool"] = new GameItem { Uid = "/Tool", Name = "Fixture tool", Kind = "Tool", Category = "Primary",
+                Components = [new("/Unseen", 5, "resource", "Unseen"), new("/Metal", 7, "resource", "Metal")] };
+            JsonNode[] Resources() => J.A(f.Get("item", "/Tool"), "resources").ToArray();
+            Check(Resources().All(r => r["have"] == null), "Missing inventory was treated as zero");
+            f.Import(f.At - 10, material: 3, complete: false);
+            Check(Resources().All(r => r["have"] == null), "Unpromoted partial import became a confirmed inventory");
+            var view = f.View;
+            var observed = InventoryParser.Parse("""{"MiscItems":[{"ItemType":"/Metal","ItemCount":3}]}"""u8.ToArray(), "first");
+            var isolated = new GameView(cat, observed, null, view.Manual, view.Market);
+            var partial = J.A(isolated.Detail("/Tool"), "resources").ToArray();
+            Check(partial[0]["have"] == null && J.N(partial[1], "have") == 3, "Partial holdings were fabricated or erased");
+            f.Import(f.At - 5, material: 3);
+            Check(Resources()[0]["have"] != null && J.N(Resources()[0], "have") == 0, "Complete inventory lost known zero");
+        });
+
+        test("Scoped search applies before the result limit", () =>
+        {
+            using var f = new Fixture();
+            var catalog = f.View.Catalog;
+            for (var i = 0; i < 30; i++)
+                catalog.Items["/Test" + i] = new GameItem { Uid = "/Test" + i, Name = "Test " + i, Category = "Primary", Kind = "Rifle" };
+            var part = catalog.Parts["/LongPart"] = new GamePart("/LongPart", "Test Prime Receiver", null, null);
+            part.Relics.Add(new("Lith A1", "Common", 25, false));
+            var all = f.View.Find("test");
+            var parts = f.View.Find("test", "part");
+            Check(all.Count == 24 && !J.A(all).Any(r => J.S(r, "key") == part.Uid), "Unscoped limit did not apply");
+            Check(parts.Count == 1 && J.S(parts[0], "key") == part.Uid, "Part hidden by equipment result limit");
+        });
+
         test("Settings imports and clearing reject switched accounts and superseded inventory reviews", () =>
         {
             using var f = new Fixture();

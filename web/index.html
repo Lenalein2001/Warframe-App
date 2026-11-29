@@ -22,9 +22,11 @@
 <div class="palette" id="palette" hidden>
   <div class="palette-box" role="dialog" aria-label="Search">
     <div class="palette-input"><span data-icon="search"></span>
-      <input id="paletteInput" type="search" placeholder="Items, parts, relics, syndicates, pages…" autocomplete="off" spellcheck="false">
+      <input role="combobox" aria-label="Search the companion" aria-expanded="true" aria-controls="paletteResults" aria-autocomplete="list" id="paletteInput" type="search" placeholder="Items, parts, relics, syndicates, pages…" autocomplete="off" spellcheck="false">
       <kbd>Esc</kbd></div>
-    <ul class="palette-results" id="paletteResults" role="listbox"></ul>
+    <div class="palette-scopes" aria-label="Search scope" role="group"></div>
+    <ul class="palette-results" id="paletteResults" role="listbox" aria-label="Search results"></ul>
+    <div id="paletteFooter" class="palette-footer"></div>
   </div>
 </div>
 <div class="modal" id="update" hidden>

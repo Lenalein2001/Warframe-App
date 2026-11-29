@@ -211,12 +211,68 @@ public sealed partial class GameView(Catalog catalog, InventorySnapshot? invento
         }
         return result;
     }
-    public JsonArray Trade()
+    public JsonNode TradeReview(bool onlyExtras = false)
     {
-        var needed = NeededParts();
-        return J.Array(Catalog.Parts.Values.Where(p => p.Relics.Count > 0 && p.Name.Contains("Prime", StringComparison.Ordinal)).Select(p => {
-            var have = Count(p.Uid); var spare = have - needed.GetValueOrDefault(p.Uid); var slug = Market.Slug(p.Uid, p.Slug, p.Name); var price = Market.Price(slug)?.Sell; var ducats = Market.Item(slug)?.Ducats;
-            return new { uid = p.Uid, name = p.Name, have, spare, slug, price, ducats, vaulted = p.Vaulted, ducatsPerPlat = ducats > 0 && price > 0 ? Math.Round(ducats.Value / (double)price.Value, 1) : (double?)null, image = Market.Item(slug)?.Image }; }).Where(r => r.have > 0 && r.spare > 0).OrderByDescending(r => (r.price ?? 0) * r.spare));
+        // Crafting can use an already built component. A market listing is for the exact reward.
+        var board = CraftReservations(out var recipesKnown);
+        var goals = Manual.Tasks.GroupBy(t => t.Uid).ToDictionary(g => g.Key, g => g.Max(t => t.Target ?? 1));
+        var rows = new JsonArray();
+        foreach (var part in Catalog.Parts.Values.Where(p => p.Relics.Count > 0 && p.Name.Contains("Prime", StringComparison.Ordinal)))
+        {
+            var manual = HandCount(part.Uid);
+            var have = manual ?? HeldStack(part.Uid);
+            if (have <= 0) continue;
+            var setNeeds = new Dictionary<string, decimal>();
+            foreach (var uid in part.Items)
+            {
+                if (!Catalog.Items.TryGetValue(uid, out var item) || !item.IsPrime) continue;
+                var status = Status(item);
+                if (status.Status == "mastered" || status.Owned > 0 || status.Building) continue;
+                setNeeds[uid] = item.Components.Where(c => c.Kind == "part" && c.Uid == part.Uid).Sum(c => (decimal)c.Count);
+            }
+            var exactGoals = (board.GetValueOrDefault(part.Uid) ?? []).ToDictionary(g => g.Uid, g => g.Count);
+            var consumed = exactGoals.Values.Sum();
+            var planned = new Dictionary<string, decimal>(exactGoals);
+            decimal builtAvailable = 0, builtTarget = 0;
+            var alternateManual = false;
+            if (part.Alt is { } alt && alt != part.Uid)
+            {
+                var builtGoals = board.GetValueOrDefault(alt) ?? [];
+                alternateManual = HandCount(alt).HasValue;
+                var builtMinimum = Math.Max(goals.GetValueOrDefault(alt), Manual.KeepCopies.GetValueOrDefault(alt));
+                var usedByBoard = builtGoals.Sum(g => g.Count);
+                builtAvailable = HeldStack(alt) - builtMinimum - usedByBoard;
+                builtTarget = Math.Max(0, builtMinimum - HeldStack(alt));
+                // A component and its blueprint can be two steps of the same farming goal.
+                // Credit the larger count once when comparing the goal with its set.
+                if (!Catalog.Recipes.TryGetValue(part.Uid, out var componentRecipe) || componentRecipe.Result != alt)
+                    consumed += Math.Max(0, usedByBoard - Math.Max(0, HeldStack(alt) - builtMinimum));
+                else if (builtMinimum > Manual.KeepCopies.GetValueOrDefault(alt))
+                {
+                    // The ingredient planner protects keep counts. Also protect built stock promised to a direct goal.
+                    var initiallyAvailable = Math.Max(0, HeldStack(alt) - Manual.KeepCopies.GetValueOrDefault(alt));
+                    consumed += Math.Min(usedByBoard, initiallyAvailable) - Math.Min(usedByBoard, Math.Max(0, HeldStack(alt) - builtMinimum));
+                }
+                foreach (var goal in builtGoals)
+                    planned[goal.Uid] = Math.Max(planned.GetValueOrDefault(goal.Uid), goal.Count);
+            }
+            // Untracked sets can use remaining built pieces. Spend that stock only once across all sets.
+            var additional = setNeeds.Sum(kv => Math.Max(0, kv.Value - planned.GetValueOrDefault(kv.Key)));
+            var stillNeeded = Math.Max(0, additional - Math.Max(0, builtAvailable));
+            var reserve = Math.Max(goals.GetValueOrDefault(part.Uid),
+                Manual.KeepCopies.GetValueOrDefault(part.Uid) + consumed + stillNeeded + builtTarget);
+            var reviewed = Inventory?.Complete == true && Pending.Count == 0 && recipesKnown && manual == null && !alternateManual;
+            var slug = Market.Slug(part.Uid, part.Slug, part.Name);
+            var quote = Market.Price(slug); var listing = Market.Item(slug);
+            rows.Add(J.Node(new { uid = part.Uid, name = part.Name, have, reserve, manual = manual.HasValue,
+                spare = reviewed ? (long?)Math.Max(0m, have - reserve) : null, slug, price = quote?.Sell, quoted = quote?.T,
+                ducatsPerPlat = listing?.Ducats > 0 && quote?.Sell > 0 ? Math.Round(listing.Ducats.Value / (double)quote.Sell.Value, 1) : (double?)null,
+                ducats = listing?.Ducats, image = listing?.Image ?? ImageFor(part.Uid), vaulted = part.Vaulted }));
+        }
+        if (onlyExtras) rows = J.Array(J.A(rows).Where(r => J.N(r, "spare") > 0)
+            .OrderByDescending(r => (decimal)J.N(r, "price") * J.N(r, "spare")));
+        return J.Node(new { accountKey = Owner, source = Inventory == null ? "manual" : "inventory",
+            complete = Inventory?.Complete == true, pending = Pending.Count, recipesKnown, rows });
     }
     public JsonNode Collection()
     {
@@ -245,18 +301,44 @@ public sealed partial class GameView(Catalog catalog, InventorySnapshot? invento
         if (q.Split(' ', StringSplitOptions.RemoveEmptyEntries).All(t => words.Any(w => w.StartsWith(t, StringComparison.Ordinal)))) return 2;
         return lower.Contains(q, StringComparison.Ordinal) ? 3 : null;
     }
-    public JsonArray Find(string query)
+    public JsonArray Find(string query, string kind = "")
     {
         if (query.Trim().Length < 2) return [];
         var hits = new List<JsonNode>();
-        foreach (var it in Catalog.Items.Values) if (MatchRank(it.Name, query) != null) hits.Add(J.Node(new { kind = "item", key = it.Uid, name = it.Name, sub = it.Category, image = Services.Catalog.ImageUrl(it.Image), status = Status(it).Status }));
-        foreach (var p in Catalog.Parts.Values.Where(p => p.Relics.Count > 0)) if (MatchRank(p.Name, query) != null) { var slug = Market.Slug(p.Uid, p.Slug, p.Name); hits.Add(J.Node(new { kind = "part", key = p.Uid, name = p.Name, sub = p.Vaulted ? "Prime part - vaulted" : "Prime part", image = Market.Item(slug)?.Image, price = Market.Price(slug, false)?.Sell, have = Count(p.Uid) })); }
-        foreach (var r in Catalog.Relics.Values) if (MatchRank(r.Name + " Relic", query) != null) hits.Add(J.Node(new { kind = "relic", key = r.Name, name = r.Name + " Relic", sub = r.Vaulted ? "Relic - vaulted" : "Relic", image = Services.Catalog.ImageUrl(r.Image), have = r.Uids.Values.Sum(Count) }));
-          foreach (var s in J.A(new StandingService(this).Summary(null, null), "syndicates"))
-              if (J.S(s, "name") is { } name && MatchRank(name, query) != null) hits.Add(J.Node(new { kind = "syndicate", key = "syndicate:" + J.S(s, "tag"), name, sub = "Syndicate - standing and offerings", image = J.S(s, "icon") }));
-          var represented = hits.Select(h => J.S(h, "name")!).ToHashSet(StringComparer.OrdinalIgnoreCase);
-        foreach (var it in Catalog.Lookup.Values) if (!Catalog.Items.ContainsKey(it.Uid) && MatchRank(it.Name, query) != null && represented.Add(it.Name)) hits.Add(J.Node(new { kind = "lookup", key = "lookup:" + it.Uid, name = it.Name, sub = it.Category, image = Services.Catalog.ImageUrl(it.Image) }));
-          foreach (var name in Catalog.Drops.Names) if (MatchRank(name, query) != null && represented.Add(name)) hits.Add(J.Node(new { kind = "drop", key = "drop:" + name, name, sub = "Drop sources", image = Catalog.ArtByName(name) }));
-          return J.Array(hits.OrderBy(h => MatchRank(J.S(h, "name")!, query)).ThenBy(h => J.S(h, "name")!.Length).ThenBy(h => J.S(h, "name"), StringComparer.Ordinal).Take(24));
+        if (kind is "" or "item")
+        {
+            foreach (var item in Catalog.Items.Values.Where(i => MatchRank(i.Name, query) != null))
+                hits.Add(J.Node(new { kind = "item", key = item.Uid, name = item.Name, sub = item.Category,
+                    image = Services.Catalog.ImageUrl(item.Image), status = Status(item).Status }));
+        }
+        if (kind is "" or "part")
+        {
+            foreach (var part in Catalog.Parts.Values.Where(p => p.Relics.Count > 0 && MatchRank(p.Name, query) != null))
+            {
+                var slug = Market.Slug(part.Uid, part.Slug, part.Name);
+                hits.Add(J.Node(new { kind = "part", key = part.Uid, name = part.Name, sub = part.Vaulted ? "Prime part - vaulted" : "Prime part",
+                    image = Market.Item(slug)?.Image, price = Market.Price(slug, false)?.Sell, have = Count(part.Uid) }));
+            }
+        }
+        if (kind is "" or "relic")
+        {
+            foreach (var relic in Catalog.Relics.Values.Where(r => MatchRank(r.Name + " Relic", query) != null))
+                hits.Add(J.Node(new { kind = "relic", key = relic.Name, name = relic.Name + " Relic", sub = relic.Vaulted ? "Relic - vaulted" : "Relic",
+                    image = Services.Catalog.ImageUrl(relic.Image), have = relic.Uids.Values.Sum(Count) }));
+        }
+        if (kind == "")
+        {
+            foreach (var syndicate in J.A(new StandingService(this).Summary(null, null), "syndicates"))
+                if (J.S(syndicate, "name") is { } name && MatchRank(name, query) != null)
+                    hits.Add(J.Node(new { kind = "syndicate", key = "syndicate:" + J.S(syndicate, "tag"), name, sub = "Syndicate - standing and offerings", image = J.S(syndicate, "icon") }));
+            var represented = hits.Select(h => J.S(h, "name")!).ToHashSet(StringComparer.OrdinalIgnoreCase);
+            foreach (var it in Catalog.Lookup.Values)
+                if (!Catalog.Items.ContainsKey(it.Uid) && MatchRank(it.Name, query) != null && represented.Add(it.Name))
+                    hits.Add(J.Node(new { kind = "lookup", key = "lookup:" + it.Uid, name = it.Name, sub = it.Category, image = Services.Catalog.ImageUrl(it.Image) }));
+            foreach (var name in Catalog.Drops.Names)
+                if (MatchRank(name, query) != null && represented.Add(name))
+                    hits.Add(J.Node(new { kind = "drop", key = "drop:" + name, name, sub = "Drop sources", image = Catalog.ArtByName(name) }));
+        }
+        return J.Array(hits.OrderBy(h => MatchRank(J.S(h, "name")!, query)).ThenBy(h => J.S(h, "name")!.Length).ThenBy(h => J.S(h, "name"), StringComparer.Ordinal).Take(24));
     }
 }

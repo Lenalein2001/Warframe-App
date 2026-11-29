@@ -59,6 +59,10 @@ with tempfile.TemporaryDirectory(prefix='wfc-single-file-') as temporary:
             assert inventory['accountKey'] is None and inventory['pendingGroups'] == []
             primes = request('api/primes/overview')
             assert primes['accountKey'] is None and primes['tracked'] == [] and not primes['inventoryKnown']
+            assert request('js/pages/rivens.js')
+            trade = request('api/trade/review')
+            assert trade['accountKey'] is None and trade['rows'] == []
+            assert request('api/riven/result')['accountKey'] is None
             assert request('js/account-report.js')
             for route in ('world', 'standing'):
                 assert request('api/' + route)['accountKey'] is None

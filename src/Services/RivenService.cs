@@ -40,9 +40,9 @@ public sealed class RivenService(CachedJson cache)
     {
         var item = Weapon(cat, name); var (bonus, malus) = Multipliers(pos, neg);
         var rows = Data.Stats.Where(s => s.Bases[Class(item)] != null).Select(s => {
-            var basis = s.Bases[Class(item)]!.Value * item.Disposition!.Value; var centre = basis * bonus; var minus = basis * malus;
-            return new { stat = s.Name, unit = s.Unit, min = Math.Round(centre * .9, 2), centre = Math.Round(centre, 2), max = Math.Round(centre * 1.1, 2), spliced = s.Spliced,
-                negMin = malus == 0 ? (double?)null : Math.Round(minus * .9, 2), negCentre = malus == 0 ? (double?)null : Math.Round(minus, 2), negMax = malus == 0 ? (double?)null : Math.Round(minus * 1.1, 2) }; });
+            var basis = s.Bases[Class(item)]!.Value * item.Disposition!.Value; var centre = basis * bonus; var minus = basis * malus; var curse = malus != 0 && s.Sign != "PositiveOnly";
+            return new { stat = s.Name, unit = s.Unit, buffAvailable = s.Sign != "NegativeOnly", min = Math.Round(centre * .9, 2), centre = Math.Round(centre, 2), max = Math.Round(centre * 1.1, 2), spliced = s.Spliced,
+                negMin = !curse ? (double?)null : Math.Round(minus * .9, 2), negCentre = !curse ? (double?)null : Math.Round(minus, 2), negMax = !curse ? (double?)null : Math.Round(minus * 1.1, 2) }; });
         return J.Node(new { weapon = item.Name, @class = item.RivenClass, disposition = Math.Round(item.Disposition!.Value, 3), dots = item.DispoDots, positives = pos, negatives = neg, stats = rows });
     }
     public static JsonNode GradeBody(Catalog cat, JsonNode body)

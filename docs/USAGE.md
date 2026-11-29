@@ -93,3 +93,11 @@ World groups events and missions under **Active now**, Circuit rotations under *
 In Standing, **Thresholds and hand-ins** lists syndicates with a full standing bar or medallions you hold. A standing threshold can be met while the sacrifice is still missing. **Unknown** means the companion lacks a dated balance for that pool since the daily reset.
 
 In **Settings > Accounts and inventory**, file imports apply to the account shown when the file picker opened. **Clear snapshot** requires confirmation for the displayed snapshot and pending records. Older snapshots stay in history.
+
+### Trade, Rivens and search
+
+**Trade > Prime part review** lists the exact relic reward held. A built component can count toward crafting while the market listing is for its blueprint. Confirmed extra copies account for unfinished prime sets, farming reservations and saved keep counts. Pending syncs, incomplete inventory or unresolved recipes leave the extra count unverified. The platinum subtotal covers only stacks with a sell listing.
+
+Use **Trade > Price check** to compare sell and buy orders. **Rivens > Weapon ranges** shows the reference ranges for each roll configuration without a scan. An equipment drawer links directly to the matching weapon. **Last scan** shows the latest session scan when it belongs to the displayed account.
+
+Use **Ctrl+K** to search pages, equipment, parts or relics. Arrow keys select a result, Enter opens it, and Escape returns to the previous control.

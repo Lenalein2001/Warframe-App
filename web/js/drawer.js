@@ -31,7 +31,12 @@ export function close() {
   stack = [];
   // Back to the page, so its keyboard shortcuts work again.
   $("#view").focus();
-  if (location.hash.includes("item=")) history.replaceState(null, "", location.hash.replace(/[?&]item=[^&]*/, ""));
+  const [route, query] = location.hash.split("?");
+  const params = new URLSearchParams(query);
+  if (params.has("item")) {
+    params.delete("item");
+    history.replaceState(null, "", route + (params.size ? "?" + params : ""));
+  }
 }
 
 /** `opts.focusTarget`: for a farming task, start in its goal field. */
@@ -347,7 +352,7 @@ function wireTask(d, t, key, version) {
 }
 
 function stepper(uid, n) {
-  return `<span class="stepper"><button data-count="${esc(uid)}" data-c="${n - 1}" aria-label="One fewer">−</button><b>${n}</b><button data-count="${esc(uid)}" data-c="${n + 1}" aria-label="One more">+</button></span>`;
+  return `<span class="stepper"><button data-count="${esc(uid)}" data-c="${n - 1}" data-now="${n}" ${n <= 0 ? "disabled" : ""} aria-label="One fewer">−</button><b>${n}</b><button data-count="${esc(uid)}" data-c="${n + 1}" data-now="${n}" aria-label="One more">+</button></span>`;
 }
 
 function relicChips(relics) {
@@ -404,9 +409,9 @@ function item(x) {
   const pct = x.maxRank ? Math.round((x.rank / x.maxRank) * 100) : 0;
   const parts = x.parts.map((p) => `<div class="part">
       <div class="top">${art(p.image, "sm")}
-        <div class="grow"><div class="ellipsis" data-open="${esc(p.uid)}" style="cursor:pointer;font-weight:600">${esc(p.name)}</div>
+        <div class="grow"><button type="button" class="item-link ellipsis" data-open="${esc(p.uid)}">${esc(p.name)}</button>
           <div class="meta">${plat(p.price)} ${duc(p.ducats)} ${p.vaulted ? `<span class="pill vaulted">vaulted</span>` : ""}</div></div>
-        <div class="row"><span class="faint">need ${p.need}</span>${stepper(p.uid, p.have)}</div>
+        <div class="row"><span class="faint">${fmt(p.have)}/${fmt(p.need)} for crafting${p.exactHeld != null && p.exactHeld !== p.have ? " / exact:" : ""}</span>${stepper(p.uid, p.exactHeld ?? p.have)}</div>
       </div>
       ${p.relics.length ? `<div class="chips">${relicChips(p.relics)}</div>` : ""}
       ${p.drops?.length ? `<details class="more"><summary>Where to get this part (${p.drops.length})</summary><div class="list">${dropRows(p.drops)}</div></details>` : ""}
@@ -420,35 +425,37 @@ function item(x) {
     <div class="kv">
       <div><span>Rank</span><b>${x.rank} / ${x.maxRank}</b></div>
       <div><span>Mastery</span><b>${fmt(x.points)} / ${fmt(x.maxPoints)}</b></div>
-      <div><span>${x.setPrice != null ? "Set price" : "Affinity"}</span><b>${x.setPrice != null ? plat(x.setPrice) : fmt(x.xp)}</b></div>
+      <div><span>${x.isPrime ? "Set listing" : "Affinity"}</span><b>${x.isPrime ? plat(x.setPrice) : fmt(x.xp)}</b></div>
     </div>
     <div class="bar lotus" style="margin-top:10px"><i style="width:${pct}%"></i></div>
     <div class="row" style="margin-top:12px">
-      <button data-mastered="${x.manual ? 0 : 1}">${icon("check")} ${x.manual ? "Unmark as mastered" : "Mark as mastered"}</button>
+      ${x.status !== "mastered" || x.manual ? `<button data-mastered="${x.manual ? 0 : 1}">${icon("check")} ${x.manual ? "Unmark as mastered" : "Mark as mastered"}</button>` : ""}
       ${x.build?.pending ? '<span class="pill">Build recorded · awaiting sync</span>' : ""}
       ${x.build && (!x.build.pending || x.anotherBuild) ? `<button type="button" data-built>${x.build.pending ? "Record another build" : "Mark as built"}</button>` : ""}
       ${x.task ? taskButton(x.task) : ""}
-      <span class="muted" style="font-size:13px">${x.manual ? "Marked by hand." : "If the profile is out of date."}</span>
+      ${x.manual ? '<span class="muted">Marked by hand.</span>' : ""}
+      ${x.disposition > 0 ? `<a href="#rivens?weapon=${encodeURIComponent(x.name)}" data-leave>Riven ranges</a>` : ""}
     </div>
     ${acquisition(x.name, x.drops, x.dropCoverage)}
     ${x.parts.length ? `<div class="dsec"><h2>Parts ${x.buildable ? `<span class="pill good" title="Counts may include unbuilt blueprints; check the foundry and resources">parts collected</span>` : ""}</h2>${parts}</div>` : ""}
     ${x.requires.length ? `<div class="dsec"><h2>Also needs</h2><div class="list">${x.requires.map((r) => `
       <div class="list-row click" data-open="${esc(r.uid)}"><div class="main"><div class="t">${r.count > 1 ? `${r.count} × ` : ""}${esc(r.name)}</div></div>${r.status ? statusPill(r.status) : ""}</div>`).join("")}</div></div>` : ""}
-    ${x.resources.length ? `<div class="dsec"><h2>Resources</h2><div class="chips">${x.resources.map((r) => `<a class="chip res" href="${esc(wiki(r.name))}" target="_blank" rel="noopener" title="Find ${esc(r.name)} on the Warframe Wiki">${r.image ? `<img alt="" width="22" height="22" src="${esc(artUrl(r.image, 22))}" onerror="this.remove()">` : ""}${fmt(r.count)} × ${esc(r.name)}</a>`).join("")}</div>
-      ${x.resources.filter((r) => r.drops?.length).map((r) => `<details class="more"><summary>${esc(r.name)} drop sources (${r.drops.length})</summary><div class="list">${dropRows(r.drops)}</div></details>`).join("")}</div>` : ""}
+    ${x.resources.length ? `<div class="dsec"><h2>Resources per build</h2><div class="list">${resourceRows(x.resources)}</div></div>` : ""}
+
 `;
 }
 
 function part(x) {
   return `<div class="dhead">${art(x.image, "xl")}<div class="grow"><h2>${esc(x.name)}</h2>
       <div class="row wrap">${x.vaulted ? `<span class="pill vaulted">Vaulted</span>` : x.relics.length ? `<span class="pill good">Drops now</span>` : ""}
-        ${x.needed > x.have ? `<span class="pill lotus">Needed ×${x.needed}</span>` : ""}</div></div></div>
+        ${x.needed > x.have ? (x.craftingCountKnown === false ? '<span class="pill">Set shortage unknown</span>' : `<span class="pill lotus">${fmt(x.needed - x.have)} short for sets</span>`) : ""}</div></div></div>
     <div class="kv">
       <div><span>Price</span><b>${plat(x.price)}</b></div>
       <div><span>Ducats</span><b>${x.ducats ? duc(x.ducats) : "–"}</b></div>
-      <div><span>Owned</span><b>${stepper(x.uid, x.have)}</b></div>
+      <div><span>Exact part count</span><b>${stepper(x.uid, x.exactHeld ?? x.have)}</b></div>
     </div>
     ${acquisition(x.name, x.drops, x.dropCoverage)}
+    ${x.alternateHeld > 0 ? `<p class="muted">${fmt(x.alternateHeld)} alternate copies also count toward crafting.</p>` : ""}
     ${x.recipe ? recipeDetails(x.recipe) : !x.recipesAvailable ? `<p class="muted">Component recipes are unavailable; check the wiki.</p>` : ""}
     ${x.relics.length ? `<div class="dsec"><h2>Dropped by <span class="count">${x.relics.length}</span></h2><div class="list">${x.relics.map((r) => `
       <div class="list-row click" data-open="${esc(r.relic)}" data-relic="${esc(r.relic)}"><div class="main"><div class="t">${esc(r.relic)} Relic</div>
@@ -484,6 +491,7 @@ function relic(x) {
 function wire(d, x, version) {
   const refresh = () => { changed(); if (version === requestVersion) open(x.key, false); };
   d.querySelector("[data-close]").onclick = close;
+  for (const link of d.querySelectorAll("[data-leave]")) link.onclick = close;
   const back = d.querySelector("[data-back]");
   if (back) back.onclick = () => { stack.pop(); open(stack[stack.length - 1], false); };
   for (const el of d.querySelectorAll("[data-open]")) {
@@ -493,7 +501,10 @@ function wire(d, x, version) {
     b.onclick = async (e) => {
       e.stopPropagation();
       const count = Math.max(0, +b.dataset.c);
-      if (await act("manual/count", { accountKey: x.accountKey, uid: b.dataset.count, count })) refresh();
+      for (const control of b.parentElement.querySelectorAll("button")) control.disabled = true;
+      const saved = await act("manual/count", { accountKey: x.accountKey, uid: b.dataset.count, count, expected: Number(b.dataset.now) });
+      if (saved) refresh();
+      else if (version === requestVersion) open(x.key, false);
     };
   }
   for (const button of d.querySelectorAll("[data-copy-relic]")) button.onclick = () => copyRelic(button.dataset.copyRelic);

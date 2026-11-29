@@ -10,6 +10,32 @@ public sealed partial class CompanionRuntime
     private readonly SemaphoreSlim ocrGate = new(1);
     private JsonNode rewards = new JsonObject();
     private JsonNode riven = new JsonObject();
+    private long rivenGeneration;
+    private string? rivenOwner;
+    private (string? Owner, long Generation, long? Session) BeginRivenRead(bool game)
+    {
+        lock (sync) return (game ? playingKey ?? Active?.Key : Active?.Key, ++rivenGeneration, game ? gameSession : null);
+    }
+    private bool StoreRiven((string? Owner, long Generation, long? Session) capture, JsonNode result)
+    {
+        lock (sync)
+        {
+            if (capture.Generation != rivenGeneration || capture.Session.HasValue &&
+                (capture.Session != gameSession || capture.Owner != (playingKey ?? Active?.Key))) return false;
+            rivenOwner = capture.Owner;
+            riven = result.DeepClone();
+            return true;
+        }
+    }
+    private JsonNode RivenResult(string? owner)
+    {
+        lock (sync)
+        {
+            var result = owner == rivenOwner ? riven.DeepClone() : new JsonObject();
+            result["accountKey"] = owner;
+            return result;
+        }
+    }
     private long rewardGeneration;
     private string? rewardScreenId;
     private double rewardOpenedAt;
@@ -128,6 +154,7 @@ public sealed partial class CompanionRuntime
     }
     public async Task<JsonNode> ScanRiven(CancellationToken cancellation, string? savedImage = null, double? imageScale = null)
     {
+        var capture = BeginRivenRead(savedImage == null);
         await ocrGate.WaitAsync(cancellation);
         try
         {
@@ -146,19 +173,18 @@ public sealed partial class CompanionRuntime
             var graded = best.Stats.Select(s => RivenService.Roll(weapon, s.Stat, s.Value, pos, neg, s.Negative)).OfType<GradedStat>().ToArray();
             var result = J.Node(new { t = J.Now, weapon = weapon.Name, image = Catalog.ImageUrl(weapon.Image), positives = pos, negatives = neg, unread, stats = graded,
                 overall = graded.Length > 0 && graded.All(g => !g.OutOfRange && !g.SignConflict) ? RivenService.Grade(graded.Average(g => g.Deviation)) : null, traded = Rivens.Traded(weapon.Name), market = (object?)null, marketError = (string?)null, ocr = raw, error = (string?)null });
-            lock (sync) riven = result.DeepClone();
+            if (!StoreRiven(capture, result)) return result;
             if (savedImage == null && J.B(config["riven_overlay_enabled"])) OverlayRequested?.Invoke(new("riven", result.DeepClone(), frame.X, frame.Y, frame.Bitmap.Width, frame.Bitmap.Height, unit, (int)J.N(config, "riven_overlay_seconds", 20), false, J.S(config, "overlay_backend") ?? "auto", frame.CoordinateScale));
             if (!Offline)
             {
                 try { result["market"] = await Market.RivenListings(weapon, graded.Where(g => !g.Negative).Select(g => g.Stat), cancellation); }
                 catch (Exception e) when (!cancellation.IsCancellationRequested && e is IOException or HttpRequestException or TaskCanceledException) { result["marketError"] = "Riven listings are unavailable."; }
-                lock (sync) riven = result.DeepClone();
-                OverlayUpdated?.Invoke("riven", result.DeepClone());
+                if (StoreRiven(capture, result)) OverlayUpdated?.Invoke("riven", result.DeepClone());
             }
             return result;
         }
         catch (Exception e) when (!cancellation.IsCancellationRequested && e is IOException or InventoryException or TaskCanceledException)
-        { var error = J.Node(new { t = J.Now, stats = Array.Empty<object>(), error = e is InventoryException ? e.Message : "Screen capture/OCR failed or timed out." }); lock (sync) riven = error; return error.DeepClone(); }
+        { var error = J.Node(new { t = J.Now, stats = Array.Empty<object>(), error = e is InventoryException ? e.Message : "Screen capture/OCR failed or timed out." }); StoreRiven(capture, error); return error.DeepClone(); }
         finally { ocrGate.Release(); }
     }
     private async Task TestOverlay(CancellationToken cancellation)

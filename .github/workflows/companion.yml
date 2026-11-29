@@ -23,7 +23,7 @@ jobs:
           python-version: '3.x'
       - run: python tools/migration-contracts.py --check
       - run: node tests/clipboard.test.mjs
-      - run: node --test tests/inventory-changes.test.mjs tests/farming-review.test.mjs tests/copies-filter.test.mjs tests/relic-guide.test.mjs tests/reports.test.mjs
+      - run: node --test tests/inventory-changes.test.mjs tests/farming-review.test.mjs tests/copies-filter.test.mjs tests/relic-guide.test.mjs tests/reports.test.mjs tests/trade-rivens.test.mjs
       - run: python tests/release-manifest.test.py
       - if: runner.os == 'Windows'
         shell: pwsh

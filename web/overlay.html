@@ -95,7 +95,7 @@
   }
 
   const gradeClass = (g) => (g[0] === "A" ? "a" : g[0] === "B" ? "b" : "c");
-  const UNITS = { "Punch Through": "m", "Combo Duration": "s", "Initial Combo": "" };
+  const UNITS = { "Range": "m", "Punch Through": "m", "Combo Duration": "s", "Initial Combo": "" };
 
   function riven(r) {
     const p = r.positives, n = r.negatives;
@@ -107,8 +107,8 @@
     if (r.error) return `<div class="riven">${head}<div class="err">${esc(r.error)}</div></div>`;
     const rows = r.stats.map((g) => {
       const c = gradeClass(g.grade), at = Math.max(0, Math.min(100, (g.deviation + 10) * 5));
-      return `<div class="rule"><div class="line"><span class="grade ${c}">${esc(g.grade)}</span>
-        <span class="stat">${g.negative ? "−" : "+"}<b>${Math.abs(g.value)}${UNITS[g.stat] ?? "%"}</b> ${esc(g.stat)}</span>
+      return `<div class="rule"><div class="line"><span class="grade ${c}">${g.outOfRange || g.signConflict ? "Check" : esc(g.grade)}</span>
+        <span class="stat">${g.value < 0 ? "-" : "+"}<b>${Math.abs(g.value)}${esc(g.unit ?? UNITS[g.stat] ?? "%")}</b> ${esc(g.stat)}</span>
         <span class="dev">${g.deviation > 0 ? "+" : ""}${g.deviation.toFixed(1)}%</span></div>
         <div class="roll ${c}"><i style="width:${at}%"></i><b></b></div></div>`;
     }).join("");

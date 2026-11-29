@@ -1,111 +1,79 @@
-// Market: what your spare parts are worth, and a price check for anything on warframe.market.
-
-import { $, api, art, debounce, duc, esc, fmt, plat } from "../lib.js";
+import { api, art, debounce, duc, esc, fmt, plat } from "../lib.js";
+import { accountReport, sectionNav } from "../account-report.js";
 import * as drawer from "../drawer.js";
 
-const st = { sort: "plat", q: "" };
-const SORTS = [["plat", "Platinum"], ["ducats", "Ducats"], ["ratio", "Ducats per plat"]];
-
-function spareRows(rows) {
-  const key = { plat: (r) => (r.price || 0) * r.spare, ducats: (r) => (r.ducats || 0) * r.spare, ratio: (r) => r.ducatsPerPlat || 0 }[st.sort];
-  return [...rows].sort((a, b) => key(b) - key(a)).map((r) => `<tr class="click" data-uid="${esc(r.uid)}">
-      <td><div class="row">${art(r.image, "sm")}<span class="ellipsis" style="font-weight:600">${esc(r.name)}</span>${r.vaulted ? `<span class="pill vaulted">vaulted</span>` : ""}</div></td>
-      <td class="r num">${r.spare}<span class="faint"> / ${r.have}</span></td>
-      <td class="r">${plat(r.price)}</td><td class="r">${r.ducats ? duc(r.ducats) : `<span class="faint">–</span>`}</td>
-      <td class="r num">${r.ducatsPerPlat ?? `<span class="faint">–</span>`}</td>
-      <td class="r">${plat(r.price != null ? r.price * r.spare : null)}</td></tr>`).join("");
+const tabs = [["parts", "Prime part review"], ["prices", "Price check"]];
+const header = tab => `<div class="page-head"><h1>Trade</h1></div>${sectionNav("market", "view", tabs, tab, "Trade views")}`;
+let owner, filter = "all", sort = "value", priceQuery = "";
+function drawParts(view, data) {
+  if (owner !== data.accountKey) { filter = "all"; sort = "value"; owner = data.accountKey; }
+  const rows = data.rows;
+  const extra = rows.filter(r => r.spare > 0);
+  const quoted = extra.filter(r => r.price != null);
+  const ducatRows = extra.filter(r => r.ducats != null);
+  const sum = (list, fn) => list.reduce((n, r) => n + fn(r), 0);
+  const notice = data.pending ? "Extra counts are paused until pending inventory changes sync."
+    : !data.complete ? "A complete inventory sync is needed to calculate extras." : !data.recipesKnown ? "Some farming recipes are missing. Extra counts are unavailable." : "";
+  view.innerHTML = `<div class="page">${header("parts")}
+    ${notice ? `<p class="callout">${notice}</p>` : ""}
+    <div class="tiles trade-summary"><div class="tile"><b>${notice ? "Unknown" : fmt(sum(extra, r => r.spare))}</b><span>confirmed extra copies</span></div>
+    <div class="tile"><b>${quoted.length ? plat(sum(quoted, r => r.spare * r.price)) : "Unknown"}</b><span>sell listings - ${quoted.length}/${extra.length} extra stacks priced</span></div>
+    <div class="tile"><b>${ducatRows.length ? fmt(sum(ducatRows, r => r.spare * r.ducats)) : "Unknown"}</b><span>ducats - ${ducatRows.length}/${extra.length} extra stacks valued</span></div></div>
+    <h2>Prime parts held</h2><p class="muted">Set needs, farming goals and copies to keep are reserved. Counts use the exact relic reward. Manual counts are marked for review.</p>
+    <div class="toolbar"><label>Show <select data-filter><option value="all">All held parts</option><option value="extra">Confirmed extras</option><option value="reserved">Reserved</option></select></label>
+    <label>Sort by <select data-sort><option value="value">Total platinum</option><option value="ducats">Total ducats</option><option value="ratio">Ducats per platinum</option><option value="name">Name</option></select></label></div>
+    <div class="table-wrap"><table class="table"><thead><tr><th>Part</th><th>Held</th><th>Keep target</th><th>Extra</th><th>Sell each</th><th>Ducats each</th><th>Ducats/p</th></tr></thead><tbody></tbody></table></div></div>`;
+  const filterEl = view.querySelector("[data-filter]"), sortEl = view.querySelector("[data-sort]");
+  filterEl.value = filter; sortEl.value = sort;
+  const ratio = r => r.ducatsPerPlat ?? null;
+  const value = r => sort === "ratio" ? ratio(r) : r.spare == null || r[sort === "ducats" ? "ducats" : "price"] == null ? null : r.spare * r[sort === "ducats" ? "ducats" : "price"];
+  const body = view.querySelector("tbody");
+  const draw = () => {
+    const visible = rows.filter(r => filter === "all" || (filter === "extra" ? r.spare > 0 : r.reserve > 0));
+    visible.sort((a,b) => (sort === "name" ? 0 : (value(b) ?? -1) - (value(a) ?? -1)) || a.name.localeCompare(b.name));
+    body.innerHTML = visible.map(r => `<tr><td><div class="row">${art(r.image,"sm")}<button type="button" class="item-link" data-open="${esc(r.uid)}">${esc(r.name)}</button>
+      ${r.vaulted ? '<span class="pill vaulted">vaulted</span>' : ""}</div></td><td>${fmt(r.have)}${r.manual ? " (manual)" : ""}</td><td>${fmt(r.reserve)}</td>
+      <td>${r.spare == null ? "Unverified" : fmt(r.spare)}</td><td>${plat(r.price)}</td><td>${fmt(r.ducats)}</td><td>${fmt(ratio(r) == null ? null : Math.round(ratio(r)*10)/10)}</td></tr>`).join("")
+      || '<tr><td colspan="7" class="muted">No matching parts in the current records.</td></tr>';
+  };
+  filterEl.onchange = () => { filter = filterEl.value; draw(); };
+  sortEl.onchange = () => { sort = sortEl.value; draw(); };
+  body.onclick = e => { const b = e.target.closest("[data-open]"); if (b) drawer.open(b.dataset.open); };
+  draw();
 }
 
-function checkRows(rows) {
-  return rows.map((r) => `<tr>
-      <td><div class="row">${art(r.image, "sm")}<div><a href="https://warframe.market/items/${esc(r.slug)}" target="_blank" rel="noopener">${esc(r.name)}</a>
-        <a class="muted" href="https://wiki.warframe.com/w/${encodeURIComponent(r.name.replace(/ /g, "_"))}" target="_blank" rel="noopener" title="Find ${esc(r.name)} on the Warframe Wiki"> · sources</a></div></div></td>
-      <td class="r">${r.sell != null ? plat(r.sell) : `<span class="faint">…</span>`}</td>
-      <td class="r">${r.buy != null ? plat(r.buy) : `<span class="faint">…</span>`}</td>
-      <td class="r">${r.ducats ? duc(r.ducats) : ""}</td></tr>`).join("") || `<tr><td colspan="4" class="muted">Nothing on warframe.market matches.</td></tr>`;
+function priceCheck(view) {
+  view.innerHTML = `<div class="page">${header("prices")}<div class="card"><div class="card-head"><h2>Market orders</h2></div>
+    <input type="search" data-price-query placeholder="Search tradable items" aria-label="Search tradable items" value="${esc(priceQuery)}">
+    <div class="table-wrap"><table class="table"><thead><tr><th>Item</th><th>Lowest sell</th><th>Highest buy</th><th>Ducats</th></tr></thead><tbody></tbody></table></div></div></div>`;
+  const input = view.querySelector("[data-price-query]"), body = view.querySelector("tbody");
+  const note = s => { body.innerHTML = `<tr><td colspan="4" class="muted">${esc(s)}</td></tr>`; };
+  let generation = 0, retry;
+  const load = async (q, version, attempt = 0) => {
+    const current = () => version === generation && input.isConnected && input.value.trim() === q;
+    if (!current() || q.length < 2) return;
+    try {
+      const rows = await api("search?q=" + encodeURIComponent(q));
+      if (!current()) return;
+      if (!rows.length) { note("No matching market items."); return; }
+      const quote = (r, side) => r[side] != null ? plat(r[side]) : r.quoted != null ? "No orders" : r.pending && attempt < 20 ? "Loading..." : "Unavailable";
+      body.innerHTML = rows.map(r => `<tr><td><a href="https://warframe.market/items/${encodeURIComponent(r.slug)}" target="_blank" rel="noopener">${esc(r.name)}</a>
+        <a class="muted" href="https://wiki.warframe.com/w/${encodeURIComponent(r.name.replaceAll(" ", "_"))}" target="_blank" rel="noopener">Wiki</a></td>
+        <td>${quote(r,"sell")}</td><td>${quote(r,"buy")}</td><td>${fmt(r.ducats)}</td></tr>`).join("");
+      if (rows.some(r => r.pending) && attempt < 20) retry = setTimeout(() => load(q, version, attempt + 1), Math.min(5000, 1500 + 500 * attempt));
+    } catch (e) { if (current()) note(e.message); }
+  };
+  const later = debounce(load, 250);
+  input.oninput = () => {
+    clearTimeout(retry); priceQuery = input.value; generation++;
+    const q = priceQuery.trim(); note(q.length < 2 ? "Enter at least two characters." : "Looking up orders...");
+    if (q.length >= 2) later(q, generation);
+  };
+  input.oninput();
 }
-
-const UNITS = { "Punch Through": "m", "Combo Duration": "s", "Initial Combo": "" };
-const gradeClass = (g) => (g?.[0] === "A" ? "a" : g?.[0] === "B" ? "b" : "c");
-
-/** The last riven the hotkey read: the same grades and prices as the panel over the game. */
-function rivenCard(r) {
-  if (!r || (!r.weapon && !r.error)) {
-    return `<div class="empty"><b>No riven read yet</b>Open a riven in the game so its card shows (cycling it, or its own screen) and press the riven hotkey (F10 unless you changed it in Settings).</div>`;
-  }
-  if (r.error) return `<div class="callout">${esc(r.error)}</div>`;
-  const m = r.market;
-  const med = (k) => r.traded?.[k]?.median;
-  return `<div class="riv-head">${art(r.image, "lg")}<div class="grow"><div class="riv-weapon">${esc(r.weapon)}</div>
-      <div class="muted">${r.positives} positives${r.negatives ? " + 1 negative" : ""}${r.unread ? ` · ${r.unread} not readable` : ""} · ${esc(new Date(r.t * 1000).toLocaleString())}</div></div>
-      ${r.overall ? `<span class="riv-overall ${gradeClass(r.overall)}" title="The average roll">${esc(r.overall)}</span>` : ""}</div>
-    <div class="riv-stats">${r.stats.map((g) => `<div class="riv-stat"><span class="riv-grade ${gradeClass(g.grade)}">${esc(g.grade)}</span>
-      <span class="grow">${g.negative ? "−" : "+"}<b>${Math.abs(g.value)}${UNITS[g.stat] ?? "%"}</b> ${esc(g.stat)}</span><span class="muted num">${g.deviation > 0 ? "+" : ""}${g.deviation.toFixed(1)}%</span>
-      <div class="riv-roll ${gradeClass(g.grade)}"><i style="width:${Math.max(0, Math.min(100, (g.deviation + 10) * 5))}%"></i></div></div>`).join("")}</div>
-    <div class="tiles" style="margin-top:12px">
-      <div class="tile"><b>${m?.count ? plat(m.lowest) : "–"}</b><span>${m ? `lowest of ${fmt(m.count)} listed with these positives` : r.marketError ? "warframe.market did not answer" : "looking up listings…"}</span></div>
-      <div class="tile"><b>${m?.median != null ? plat(m.median) : "–"}</b><span>median listing</span></div>
-      <div class="tile"><b>${med("rerolled") != null ? plat(Math.round(med("rerolled"))) : "–"}</b><span>sold lately, rerolled</span></div>
-      <div class="tile"><b>${med("unrolled") != null ? plat(Math.round(med("unrolled"))) : "–"}</b><span>sold lately, unrolled</span></div></div>
-    ${m?.url ? `<p style="margin:10px 0 0"><a href="${esc(m.url)}" target="_blank" rel="noopener">See these listings on warframe.market</a></p>` : ""}`;
-}
-
+const report = accountReport("trade/review", "Trade", drawParts, s => JSON.stringify([s.account?.key, s.sources?.inventory?.baseline, s.sources?.inventory?.pendingSig, s.tasks?.sig, s.ready]));
 export default {
-  id: "market",
-  title: "Market",
-  icon: "market",
-  async render(view, params, app) {
-    const [d, riven] = await Promise.all([api("trade"), api("riven/result").catch(() => null)]);
-    if (d.loading) { setTimeout(() => app.refresh(), 2500); throw new Error("Downloading game data…"); }
-    const rows = d.rows;
-    const platTotal = rows.reduce((a, r) => a + (r.price || 0) * r.spare, 0);
-    const ducTotal = rows.reduce((a, r) => a + (r.ducats || 0) * r.spare, 0);
-    const parts = rows.reduce((a, r) => a + r.spare, 0);
-    view.innerHTML = `<div class="page">
-      <div class="page-head"><div><h1>Market</h1><p>Prices are the lowest sell and highest buy orders from players online on warframe.market.</p></div></div>
-      <div class="grid cols-2">
-        <div class="card"><div class="card-head"><h2>Spare prime parts</h2><span class="grow"></span>
-            <div class="seg" id="sort">${SORTS.map(([v, l]) => `<button data-v="${v}" class="${st.sort === v ? "on" : ""}">${l}</button>`).join("")}</div></div>
-          <p class="muted" style="margin:-4px 0 12px;font-size:13.5px">Parts you own beyond what your unfinished sets still need${d.source === "manual" ? " - counted from what you entered by hand; an inventory gives complete numbers" : ""}.</p>
-          ${rows.length ? `<div class="tiles" style="margin-bottom:12px">
-              <div class="tile"><b>${fmt(parts)}</b><span>spare parts</span></div>
-              <div class="tile"><b>${plat(platTotal)}</b><span>at the lowest sell price</span></div>
-              <div class="tile"><b>${duc(ducTotal) || "–"}</b><span>if all go to Baro</span></div></div>
-            <div class="table-wrap" style="max-height:calc(100vh - 330px)"><table class="table">
-              <thead><tr><th>Part</th><th class="r">Spare</th><th class="r">Each</th><th class="r">Ducats</th><th class="r" title="Ducats per platinum: a high value is worth more to Baro than to other players">Ducats/p</th><th class="r">Total</th></tr></thead>
-              <tbody id="spare">${spareRows(rows)}</tbody></table></div>`
-            : `<div class="empty"><b>No spare parts</b>This needs part counts: an inventory (Settings), or counts set by hand on an item's details.</div>`}
-        </div>
-        <div class="card"><div class="card-head"><h2>Price check</h2></div>
-          <input type="search" id="q" placeholder="Any tradable item, e.g. Saryn Prime Set" value="${esc(st.q)}" aria-label="Item name" style="width:100%;margin-bottom:12px">
-          <div class="table-wrap" style="max-height:calc(100vh - 290px)"><table class="table">
-            <thead><tr><th>Item</th><th class="r">Sell</th><th class="r">Buy</th><th class="r">Ducats</th></tr></thead>
-            <tbody id="check"><tr><td colspan="4" class="muted">Type two letters or more.</td></tr></tbody></table></div>
-        </div>
-      </div>
-      <div class="card" style="margin-top:16px"><div class="card-head"><h2>Last riven</h2></div>${rivenCard(riven)}</div></div>`;
-    for (const b of view.querySelectorAll("#sort button")) {
-      b.onclick = () => {
-        st.sort = b.dataset.v;
-        for (const x of view.querySelectorAll("#sort button")) x.classList.toggle("on", x === b);
-        if ($("#spare")) $("#spare").innerHTML = spareRows(rows);
-      };
-    }
-    const spare = $("#spare");
-    if (spare) spare.onclick = (e) => { const tr = e.target.closest("[data-uid]"); if (tr) drawer.open(tr.dataset.uid); };
-    // Prices arrive in the background; ask again until every row has one (or a few tries passed).
-    let token = 0;
-    const check = async (q, tries = 0) => {
-      const mine = ++token;
-      if (q.trim().length < 2) { $("#check").innerHTML = `<tr><td colspan="4" class="muted">Type two letters or more.</td></tr>`; return; }
-      const res = await api("search?q=" + encodeURIComponent(q)).catch((e) => ({ error: e.message }));
-      if (mine !== token || !$("#check")) return;
-      if (res.error) { $("#check").innerHTML = `<tr><td colspan="4" class="warn-text">${esc(res.error)}</td></tr>`; return; }
-      $("#check").innerHTML = checkRows(res);
-      if (res.some((r) => r.sell == null) && tries < 6) setTimeout(() => mine === token && check(q, tries + 1), 1500);
-    };
-    const later = debounce((q) => check(q), 250);
-    $("#q").oninput = (e) => { st.q = e.target.value; later(st.q); };
-    if (st.q) check(st.q);
-  },
+  id: "market", title: "Trade", icon: "market", aliases: ["Market", "Prices"],
+  onState(s) { if (!location.hash.includes("view=prices")) report.onState(s); },
+  render(view, params, app) { return params.get("view") === "prices" ? priceCheck(view) : report.render(view, params, app); }
 };
