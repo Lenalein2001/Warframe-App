@@ -74,6 +74,30 @@ var
   RuntimeStatus: TNewStaticText;
   DotNetButton, WebViewButton: TNewButton;
 
+function OpenProcess(Access: LongWord; Inherit: Integer; Pid: LongWord): THandle;
+  external 'OpenProcess@kernel32.dll stdcall';
+function WaitForSingleObject(Handle: THandle; Milliseconds: LongWord): LongWord;
+  external 'WaitForSingleObject@kernel32.dll stdcall';
+function CloseHandle(Handle: THandle): Integer;
+  external 'CloseHandle@kernel32.dll stdcall';
+
+function InitializeSetup: Boolean;
+var
+  Pid: Integer;
+  Parent: THandle;
+begin
+  Result := True;
+  Pid := StrToIntDef(ExpandConstant('{param:COMPANIONWAIT|0}'), 0);
+  if Pid <= 0 then exit;
+  Parent := OpenProcess($00100000, 0, Pid);
+  if Parent = 0 then exit;
+  try
+    Result := WaitForSingleObject(Parent, 30000) = 0;
+  finally
+    CloseHandle(Parent);
+  end;
+end;
+
 function DotNetRoot: String;
 begin
   Result := GetEnv('DOTNET_ROOT_X64');

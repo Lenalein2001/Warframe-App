@@ -13,6 +13,7 @@
     <PublishTrimmed>false</PublishTrimmed>
   </PropertyGroup>
   <ItemGroup>
+    <AssemblyMetadata Include="SingleFilePortable" Value="true" Condition="'$(SingleFilePortable)' == 'true'" />
     <EmbeddedResource Include="../../assets/icon.ico" LogicalName="icon.ico" />
     <EmbeddedResource Include="../../assets/icon.png" LogicalName="icon.png" />
     <ProjectReference Include="../Host/Host.csproj" />

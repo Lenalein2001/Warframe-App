@@ -109,7 +109,7 @@ internal static class PendingInventoryTests
             var gun = J.A(report, "items").Single(row => J.S(row, "uid") == "/Gun");
             Check(J.B(report["masteryKnown"]) && !J.B(report["inventoryKnown"]) && J.N(gun, "rank") == 20 &&
                 !J.B(gun["ownershipKnown"]), "A profile gave the wrong rank or invented equipment ownership");
-            f.Screen(f.At + 1);
+            f.Screen((long)Math.Ceiling(J.Now));
             Check(J.N(f.Get("history")["session"], "screens") == 1 &&
                 JsonNode.DeepEquals(f.Get("history")["session"], f.Get("state")["session"]), "Overview reward session diverged from history");
         });

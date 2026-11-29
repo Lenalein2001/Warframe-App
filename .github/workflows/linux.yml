@@ -34,6 +34,7 @@ jobs:
           tar -xzf artifacts/linux-release/WarframeCompanion-linux-x64-portable.tar.gz -C artifacts/linux-extracted
           test -x artifacts/linux-extracted/app/WarframeCompanion.Desktop
           test -x artifacts/linux-extracted/Portable.sh
+          dotnet run --project tests/WarframeCompanion.Tests -c Release -- --verify-linux-update artifacts/linux-release/WarframeCompanion-linux-x64-portable.tar.gz --filter 'Packaged Linux portable updates'
           dbus-run-session -- xvfb-run -a python3 tools/smoke-linux-desktop.py artifacts/linux-extracted/app/WarframeCompanion.Desktop
           sudo apt-get install -y ./artifacts/linux-release/WarframeCompanion-linux-x64.deb
           dbus-run-session -- xvfb-run -a python3 tools/smoke-linux-desktop.py /usr/bin/warframe-companion

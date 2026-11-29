@@ -10,6 +10,6 @@ Extract the archive into a folder before starting the companion.
 
 A fresh copy uses your installed profile. If the adjacent `data/` folder contains an existing companion database, the companion uses that portable profile. Pass `--portable` to create portable storage or `--data-dir PATH` to choose a profile directory.
 
-To update, close the companion and extract the new ZIP into a new folder. Copy your existing portable `data/` folder there before the first launch. An installed profile is picked up automatically.
+Writable release copies update automatically on exit. On Windows the updater replaces the executable; the included manifest describes the original ZIP. On Linux it replaces the packaged app directory after checking for local changes. The launcher, adjacent data and custom files stay in place. For a read-only location, extract the next release to a writable folder and bring over any adjacent `data/` folder.
 
 To transfer an installed profile, close the app, back it up, and copy its contents into the portable `data/` folder. Installed profiles live in `%LOCALAPPDATA%\WarframeCompanion` on Windows and `~/.local/share/WarframeCompanion` on Linux.

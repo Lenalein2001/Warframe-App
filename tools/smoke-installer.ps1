@@ -39,8 +39,12 @@ try {
     }
     if (!$ready -or $state.accounts.Count -ne 0) { throw 'Installed application did not start in isolated mode.' }
     Invoke-RestMethod "$baseUri/settings" -Headers $headers -Method Post -ContentType application/json -Body '{"notify":true}' | Out-Null
+    # Start the silent upgrade while the fixture still owns its program files.
+    $log = Join-Path $testRoot 'handoff.log'
+    $handoff = Start-Process -FilePath $setup -ArgumentList @('/VERYSILENT','/SUPPRESSMSGBOXES','/SP-','/NORESTART','/NOCLOSEAPPLICATIONS','/NORESTARTAPPLICATIONS','/NOICONS',"/COMPANIONWAIT=$($process.Id)", "/DIR=`"$destination`"", "/LOG=`"$log`"") -WindowStyle Hidden -PassThru
     Invoke-RestMethod "$baseUri/quit" -Headers $headers -Method Post -ContentType application/json -Body '{}' | Out-Null
     if (!$process.WaitForExit(15000)) { throw 'Installed application did not shut down.' }
+    if (!$handoff.WaitForExit(60000) -or $handoff.ExitCode -ne 0) { throw 'Unattended setup handoff failed.' }
 } finally {
     if (!$process.HasExited) { Stop-Process -Id $process.Id -Force }
 }

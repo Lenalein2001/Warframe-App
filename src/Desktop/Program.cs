@@ -9,6 +9,7 @@ internal static class Program
     [STAThread]
     private static int Main(string[] args)
     {
+        if (args.FirstOrDefault() == "--finish-portable-update") return DesktopUpdates.FinishPortable(args);
         var timing = new StartupTiming();
         string? dataDirectory = null;
         try
@@ -49,11 +50,8 @@ internal static class Program
                 if (options.ContainsKey("--browser")) System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(server.LaunchUrl) { UseShellExecute = true });
                 if (options.ContainsKey("--headless") || options.ContainsKey("--browser")) { server.WaitForShutdown().GetAwaiter().GetResult(); return 0; }
                 timing.Mark("window-configuration-start");
-                server.Runtime.Updates.InstalledEdition = DesktopPaths.IsInstalledEdition;
-                server.Runtime.Updates.OpenInstaller = path =>
-                {
-                    using var setup = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(path) { UseShellExecute = true });
-                };
+                server.Runtime.Updates.Package = DesktopUpdates.Package;
+                server.Runtime.Updates.Apply = DesktopUpdates.Apply;
                 var window = new PhotinoWindow { LogVerbosity = 0 }.SetIconFile(DesktopAssets.Icon(directory)).SetTitle("Warframe Companion").SetUseOsDefaultSize(false).SetSize(new Size(1280, 860)).Center()
                     .SetContextMenuEnabled(false).SetDevToolsEnabled(false).SetTemporaryFilesPath(Path.Combine(directory, "webview")).Load(server.LaunchUrl);
                 timing.Mark("window-configured");
@@ -93,6 +91,10 @@ internal static class Program
                 window.WaitForClose();
             }
             finally { server.DisposeAsync().AsTask().GetAwaiter().GetResult(); }
+            // Database writers and the local server are closed before any program files change.
+            try { server.Runtime.Updates.ApplyOnExit(); }
+            catch (Exception e) when (WarframeCompanion.Services.UpdateService.ExpectedFailure(e))
+            { System.Diagnostics.Trace.TraceWarning("Update deferred: {0}", e.GetType().Name); }
             return 0;
         }
         catch (Exception e)

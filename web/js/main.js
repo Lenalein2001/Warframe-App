@@ -136,67 +136,6 @@ function renderRail() {
     ${ms.state === "scanning" ? `<div><span class="dot gold"></span>Reading inventory ${Math.round((ms.progress || 0) * 100)}%</div>` : ""}`;
 }
 
-// ------------------------------------------------------------------ a newer version
-// The engine asks GitHub once when it starts; the popup shows once per window.
-
-let updateShown = false, updateOpener;
-
-/** A release's notes, which are the changelog's Markdown: headings, bullets (their wrapped lines
- *  joined back), bold and code. Everything else stays plain text. */
-function notesHtml(md) {
-  const blocks = [];
-  for (const line of String(md || "").split(/\r?\n/)) {
-    const last = blocks[blocks.length - 1];
-    if (!line.trim()) blocks.push(null);
-    else if (/^#{1,6}\s/.test(line)) blocks.push({ kind: "h", text: line.replace(/^#+\s*/, "") });
-    else if (/^\s*[-*]\s/.test(line)) blocks.push({ kind: "li", text: line.replace(/^\s*[-*]\s+/, "") });
-    else if (last) last.text += " " + line.trim();
-    else blocks.push({ kind: "p", text: line.trim() });
-  }
-  const inline = (t) => esc(t).replace(/\*\*(.+?)\*\*/g, "<b>$1</b>").replace(/`([^`]+)`/g, "<code>$1</code>");
-  let html = "", list = false;
-  for (const b of blocks.filter(Boolean)) {
-    if (b.kind !== "li" && list) { html += "</ul>"; list = false; }
-    if (b.kind === "li" && !list) { html += "<ul>"; list = true; }
-    html += b.kind === "h" ? `<h3>${inline(b.text)}</h3>` : b.kind === "li" ? `<li>${inline(b.text)}</li>` : `<p>${inline(b.text)}</p>`;
-  }
-  return list ? html + "</ul>" : html;
-}
-
-function closeUpdate() {
-  $("#update").hidden = true;
-  if (updateOpener?.isConnected) updateOpener.focus();
-}
-
-function showUpdate(u) {
-  updateShown = true;
-  updateOpener = document.activeElement;
-  const box = $("#update .modal-box");
-  const date = u.published ? new Date(u.published).toLocaleDateString([], { day: "numeric", month: "long", year: "numeric" }) : "";
-  const notes = notesHtml(u.notes);
-  box.innerHTML = `<div class="modal-head"><div class="grow"><h2 id="updateTitle">A new version is out</h2>
-      <p class="muted">Warframe Companion ${esc(u.version)}${date ? `, released ${esc(date)}` : ""}. You have ${esc(u.current)}.</p></div>
-      <button class="ghost icon" type="button" data-later title="Close" aria-label="Close">${icon("x")}</button></div>
-    ${u.name ? `<div class="modal-title">${esc(u.name)}</div>` : ""}
-    ${notes ? `<div class="modal-notes">${notes}</div>` : ""}
-    <div class="modal-foot"><button type="button" data-later>Later</button>
-      ${u.url ? `<a class="btn ${u.canInstall ? "ghost" : "primary"}" href="${esc(u.url)}" target="_blank" rel="noopener" data-get>${icon("link")} Release page</a>` : ""}
-      ${u.canInstall ? '<button type="button" class="primary" data-install>Download and open installer</button>' : ""}</div><p role="status" data-update-status hidden></p>`;
-  const install = box.querySelector("[data-install]");
-  if (install) install.onclick = async () => {
-    const status = box.querySelector("[data-update-status]");
-    install.disabled = true; status.hidden = false; status.textContent = "Downloading and verifying the installer...";
-    try { await api("update/install", { version: u.version }); status.textContent = "Continue in the Windows installer."; }
-    catch (error) { status.textContent = error.message; install.disabled = false; }
-  };
-  for (const b of box.querySelectorAll("[data-later], [data-get]")) b.addEventListener("click", closeUpdate);
-  $("#update").hidden = false;
-  box.querySelector("[data-get]")?.focus();
-}
-
-// A click beside the box closes it too.
-$("#update").addEventListener("click", (e) => { if (e.target.id === "update") closeUpdate(); });
-
 let polling, stateVersion = 0, navigation = 0, current, mount;
 let connection = "starting", retryPage = false;
 const timers = new Set();
@@ -246,9 +185,7 @@ async function pollOnce(version) {
     (previous.ready !== state.ready || (!state.ready && previous.dataError !== state.dataError));
   if (!previous || switched || retryPage || catalogChanged) void go();
   else if (current === route().page) current.onState?.(state);
-  if (state.update && !updateShown) {
-    try { showUpdate(state.update); } catch (e) { console.error("Update popup:", e); }
-  }
+
 }
 
 function pageMessage(view, title, message, retry) {
@@ -329,12 +266,12 @@ async function go(keepScroll = false) {
 window.addEventListener("hashchange", () => {
   closeAccountViews(true);
   void go();
-  if ($("#update").hidden) $("#view").focus({ preventScroll: true });
+  $("#view").focus({ preventScroll: true });
 });
 
 document.addEventListener("keydown", (e) => {
   const typing = /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement?.tagName);
-  const modal = !$("#update").hidden ? $("#update") : palette.isOpen() ? $("#palette") : null;
+  const modal = palette.isOpen() ? $("#palette") : null;
   if (modal && e.key === "Tab") {
     const controls = [...modal.querySelectorAll("button:not(:disabled), input:not(:disabled), a[href]")].filter(el => el.getClientRects().length);
     const edge = e.shiftKey ? controls[0] : controls.at(-1);
@@ -346,14 +283,13 @@ document.addEventListener("keydown", (e) => {
   }
   if ((e.ctrlKey && e.key.toLowerCase() === "k") || (e.key === "/" && !typing)) {
     e.preventDefault();
-    if ($("#update").hidden) palette.open();
+    palette.open();
   } else if (e.key === "Escape") {
     const menu = $("#acctMenu");
-    if (!$("#update").hidden) closeUpdate();
-    else if (menu && !menu.hidden) { setAccountMenu(false); $("#acctBtn").focus(); }
+    if (menu && !menu.hidden) { setAccountMenu(false); $("#acctBtn").focus(); }
     else if (palette.isOpen()) palette.close();
     else if (drawer.isOpen()) drawer.close();
-  } else if (!typing && !e.ctrlKey && !e.altKey && /^[0-9]$/.test(e.key) && !palette.isOpen() && !drawer.isOpen() && $("#update").hidden) {
+  } else if (!typing && !e.ctrlKey && !e.altKey && /^[0-9]$/.test(e.key) && !palette.isOpen() && !drawer.isOpen()) {
     const p = PAGES.find((page, i) => pageKey(page, i) === e.key);
     if (p) location.hash = "#" + p.id;
   }
@@ -394,7 +330,7 @@ palette.setPages(PAGES);
 // A change made in the drawer (a pin or farming goal) shows on the page behind it, and in
 // the sidebar's counts at once rather than at the next poll.
 window.addEventListener("wfp:appearance", () => poll(true));
-window.addEventListener("wfp:review-update", () => { if (app.state?.update) showUpdate(app.state.update); });
+
 window.addEventListener("wfp:changed", () => { app.refresh(); poll(); });
 // Another account is shown: everything on the page belongs to it.
 window.addEventListener("wfp:account", () => {

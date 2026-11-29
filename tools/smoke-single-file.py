@@ -1,5 +1,6 @@
 """Headless single-file checks with empty extraction caches and isolated settings."""
 import ctypes
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -58,6 +59,7 @@ with tempfile.TemporaryDirectory(prefix='wfc-single-file-') as temporary:
         started = time.monotonic()
         process = subprocess.Popen([str(exe), '--headless', '--offline', '--no-game', *(['--portable'] if run == 0 else []), '--port', str(port)],
             env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, creationflags=subprocess.CREATE_NO_WINDOW)
+        updater = None
         spawn_seconds = time.monotonic() - started
         try:
             while True:
@@ -132,9 +134,24 @@ with tempfile.TemporaryDirectory(prefix='wfc-single-file-') as temporary:
             server = ready - services_ready if ready is not None and services_ready is not None else None
             report.parent.mkdir(parents=True, exist_ok=True)
             report.write_text(json.dumps(results, indent=2))
+            if run == 0:
+                # Change only the copy's trailing data so replacement can be proven by digest.
+                # The running Windows image is locked, so the distinct bytes are on the staged helper.
+                staged = root / 'WarframeCompanion-win-x64.exe'
+                shutil.copy2(exe, staged)
+                with staged.open('ab') as payload:
+                    payload.write(b'portable-update-fixture')
+                original = hashlib.sha256(exe.read_bytes()).hexdigest().upper()
+                updater = subprocess.Popen([str(staged), '--finish-portable-update', str(process.pid), str(exe), original],
+                    env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, creationflags=subprocess.CREATE_NO_WINDOW)
             quit = subprocess.run([str(exe), 'quit', '--port', str(port)], env=env, capture_output=True, timeout=15, creationflags=subprocess.CREATE_NO_WINDOW)
             assert quit.returncode == 0, 'Command did not select adjacent portable data'
             assert process.wait(timeout=15) == 0
+            if updater is not None:
+                assert updater.wait(timeout=40) == 0 and exe.read_bytes() == staged.read_bytes(), 'Portable update handoff failed'
+                refused = subprocess.run([str(staged), '--finish-portable-update', str(process.pid), str(exe), original],
+                    env=env, capture_output=True, timeout=15, creationflags=subprocess.CREATE_NO_WINDOW)
+                assert refused.returncode != 0, 'Obsolete portable handoff accepted'
             print(f'Run {run}: {elapsed:.3f}s; empty extraction cache={run != 1}', flush=True)
             if managed is not None and ready is not None:
                 phase = f'  Startup phases: process creation {spawn_seconds * 1000:.0f} ms; process-to-managed {managed:.0f} ms; managed-to-server-ready {ready:.0f} ms'
@@ -145,4 +162,7 @@ with tempfile.TemporaryDirectory(prefix='wfc-single-file-') as temporary:
             if process.poll() is None:
                 process.kill()
                 process.wait()
+            if updater is not None and updater.poll() is None:
+                updater.kill()
+                updater.wait()
 print('Single-file package, dependencies, isolated settings and restart checks passed.')

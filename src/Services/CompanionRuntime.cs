@@ -28,7 +28,7 @@ public sealed partial class CompanionRuntime : IAsyncDisposable
     private RegistryState registry;
     private JsonObject settings;
     private readonly List<JsonNode> events = [];
-    private Task? background;
+    private Task? background, updateChecks;
     public Catalog Catalog { get; private set; } = new();
     public MarketService Market { get; private set; }
     // Settings permit four platforms. Keep one client per platform so in-flight views
@@ -81,6 +81,7 @@ public sealed partial class CompanionRuntime : IAsyncDisposable
     public void Start(bool watchGame = true)
     {
         background ??= Task.Run(Background);
+        if (Desktop && !Offline) updateChecks ??= Task.Run(() => Updates.Watch(Path.Combine(DataDirectory, "cache", "updates"), stop.Token));
         // Cached catalog parsing and historical log replay can run synchronously
         // before their first await. Keep both off the desktop startup thread.
         if (watchGame) gameLoop ??= Task.Run(GameLoop);
@@ -96,7 +97,7 @@ public sealed partial class CompanionRuntime : IAsyncDisposable
         }
         try
         {
-            await Task.WhenAll(Reload(stop.Token), Updates.Check(stop.Token), LoadMarket());
+            await Task.WhenAll(Reload(stop.Token), LoadMarket());
             while (!stop.IsCancellationRequested)
             {
                 await Task.WhenAll(World.Refresh(stop.Token), Rivens.Refresh(J.S(GetSettings(), "platform") ?? "pc", stop.Token));
@@ -173,7 +174,7 @@ public sealed partial class CompanionRuntime : IAsyncDisposable
                 memscan = new { enabled = J.B(settings["memory_scan_enabled"]), running = ScanRunning, error = ScanError, state = !J.B(settings["memory_scan_enabled"]) ? "off" : ScanRunning ? "scanning" : ScanError != null ? "error" : lastSuccessfulScan != null ? "ok" : "idle", detail = ScanError, last = lastSuccessfulScan, canRead = GameProcess != null && account?.Id != null && account.Key == playingKey },
                 tools = new Dictionary<string, object?> { ["tesseract"] = Ocr.Executable != null, ["ocr"] = Ocr.Status(), ["screenshot"] = ScreenCapture.ScreenshotTool(J.S(settings, "screenshot_tool") ?? "auto"), ["notify-send"] = OperatingSystem.IsWindows() || ScreenCapture.Which("notify-send") != null }, market = new { error = Market.Error, queued = Market.Pending }
             };
-            return J.Node(new { ready = Catalog.LoadedAt != null, dataError = DataError, version = UpdateService.Version, os = OperatingSystem.IsWindows() ? "windows" : "linux", desktop = Desktop, update = Updates.Available,
+            return J.Node(new { ready = Catalog.LoadedAt != null, dataError = DataError, version = UpdateService.Version, os = OperatingSystem.IsWindows() ? "windows" : "linux", desktop = Desktop, updateStatus = Updates.Status,
                 appearance = new { theme = J.S(settings, "ui_theme"), layout = J.S(settings, "ui_layout") },
                 account = new { key = account?.Key, id = account?.Id, name = account?.Name, source = account?.Source, playing = GameProcess != null && account != null && account.Key == playingKey, logName = GameProcess != null ? Log.Player : null, evidence = account?.Evidence ?? [], profileError = account?.ProfileError },
                 accounts = registry.Accounts.Select(a => {
@@ -282,12 +283,6 @@ public sealed partial class CompanionRuntime : IAsyncDisposable
         {
             case "farming/hud":
                 lock (sync) { RequireReviewedAccount(); return SetFarmingHudChoices(body); }
-            case "update/install":
-                if (Offline || !Desktop) throw new InventoryException("Open the installed companion to update it.");
-                try { await Updates.Install(J.S(body, "version") ?? "", Path.Combine(DataDirectory, "cache", "updates"), cancellation); }
-                catch (System.ComponentModel.Win32Exception) { throw new InventoryException("Windows did not open the installer."); }
-                catch (OperationCanceledException) when (!cancellation.IsCancellationRequested) { throw new InventoryException("The installer download timed out. Try again."); }
-                return J.Node(new { opened = true });
             case "settings":
                 MarketService? oldMarket = null;
                 lock (sync)
@@ -515,6 +510,7 @@ public sealed partial class CompanionRuntime : IAsyncDisposable
     {
         lock (sync) { farmingMission = null; farmingRevision++; }
         stop.Cancel(); if (background != null) { try { await background; } catch (OperationCanceledException) { } }
+        if (updateChecks != null) { try { await updateChecks; } catch (OperationCanceledException) { } }
         if (gameLoop != null) { try { await gameLoop; } catch (OperationCanceledException) { } }
         if (automaticProfile != null) { try { await automaticProfile; } catch (OperationCanceledException) { } }
         if (memoryScan != null) { try { await memoryScan; } catch (OperationCanceledException) { } }

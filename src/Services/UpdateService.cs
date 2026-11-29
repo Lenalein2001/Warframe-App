@@ -6,10 +6,11 @@ namespace WarframeCompanion.Services;
 public sealed class UpdateService(CachedJson cache)
 {
     public static readonly string Version = typeof(UpdateService).Assembly.GetName().Version!.ToString(3);
-    public JsonNode? Available { get; private set; }
-    public Func<bool>? InstalledEdition { private get; set; }
-    public Action<string>? OpenInstaller { private get; set; }
-    private int installing;
+    private volatile string? status;
+    public string? Status => status;
+    public Func<string?>? Package { private get; set; }
+    public Action<string, string>? Apply { private get; set; }
+    private ReleaseInstaller.Verified? pending;
     public static JsonNode? NewerRelease(JsonNode release, string current, string? platform = null)
     {
         static Version? Parse(string value) => System.Version.TryParse(value.TrimStart('v', 'V'), out var parsed) && parsed.Build >= 0 && parsed.Revision == -1 ? parsed : null;
@@ -33,30 +34,50 @@ public sealed class UpdateService(CachedJson cache)
         releases.Select(r => NewerRelease(r, current, platform)).Where(r => r != null)
             .OrderByDescending(r => System.Version.Parse(J.S(r!, "version")!.Split('-', '+')[0])).FirstOrDefault();
 
-    public async Task Check(CancellationToken cancellation)
+    internal async Task Watch(string directory, CancellationToken cancellation)
     {
-        try
+        while (!cancellation.IsCancellationRequested)
         {
-            var releases = await cache.Get("https://api.github.com/repos/Lenalein2001/Warframe-App/releases?per_page=20", TimeSpan.FromHours(1), cancellation: cancellation);
-            var latest = LatestRelease(J.A(releases.Data), Version);
-            if (latest != null)
+            try
             {
-                var version = J.S(latest, "version")!;
-                var release = J.A(releases.Data).FirstOrDefault(r => J.S(r, "tag_name") == "v" + version);
-                latest["canInstall"] = InstalledEdition?.Invoke() == true && ReleaseInstaller.Asset(release, version) != null;
+                var releases = await cache.Get("https://api.github.com/repos/Lenalein2001/Warframe-App/releases?per_page=20", TimeSpan.FromHours(1), cancellation: cancellation);
+                if (await Prepare(releases.Data, directory, ReleaseInstaller.Download, cancellation)) return;
             }
-            Available = latest;
+            catch (Exception e) when (ExpectedFailure(e))
+            {
+                if (cancellation.IsCancellationRequested) return;
+                status = "Update check unsuccessful. The companion will retry automatically.";
+            }
+            await Task.Delay(TimeSpan.FromHours(1), cancellation);
         }
-        catch (Exception e) when (!cancellation.IsCancellationRequested && e is IOException or HttpRequestException or System.Text.Json.JsonException or TaskCanceledException) { }
     }
-    public async Task Install(string version, string directory, CancellationToken cancellation)
+
+    internal async Task<bool> Prepare(JsonNode releases, string directory,
+        Func<string, string, string, CancellationToken, Task<ReleaseInstaller.Verified>> download, CancellationToken cancellation)
     {
-        var open = OpenInstaller;
-        if (open == null || InstalledEdition?.Invoke() != true || Available is not { } offer ||
-            !J.B(offer["canInstall"]) || J.S(offer, "version") != version)
-            throw new InventoryException("This installer update is unavailable. Check the release page.");
-        if (Interlocked.Exchange(ref installing, 1) != 0) throw new InventoryException("An installer download is already running.");
-        try { await ReleaseInstaller.Download(version, directory, open, cancellation); }
-        finally { Volatile.Write(ref installing, 0); }
+        var latest = LatestRelease(J.A(releases), Version);
+        var version = J.S(latest, "version");
+        var package = version == null ? null : Package?.Invoke();
+        if (version == null || package == null)
+        {
+            status = version == null ? null : $"Version {version} is available from the release page or your package manager.";
+            return false;
+        }
+        status = $"Downloading version {version}.";
+        var verified = await download(version, directory, package, cancellation);
+        cancellation.ThrowIfCancellationRequested();
+        Interlocked.Exchange(ref pending, verified);
+        status = $"Version {version} is ready and will apply automatically on exit.";
+        return true;
+    }
+
+    internal static bool ExpectedFailure(Exception e) => e is IOException or HttpRequestException or UnauthorizedAccessException or
+        System.Text.Json.JsonException or TaskCanceledException or InventoryException or System.ComponentModel.Win32Exception or InvalidDataException or InvalidOperationException;
+
+    public void ApplyOnExit()
+    {
+        var update = Interlocked.Exchange(ref pending, null);
+        if (update == null || Package?.Invoke() != update.Package || Apply is not { } apply) return;
+        update.Use(path => apply(update.Package, path));
     }
 }

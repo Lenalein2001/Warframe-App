@@ -209,16 +209,38 @@ if (args.Contains("--ocr"))
 }
 string? Option(string key) { var index = Array.IndexOf(args, key); return index >= 0 && index + 1 < args.Length ? args[index + 1] : null; }
 if (Option("--ocr-package") is { } ocrPackage) OcrInstallationTests.RegisterPackage(Test, ocrPackage);
+if (Option("--verify-linux-update") is { } linuxArchive)
+    Test("Packaged Linux portable updates atomically and preserves custom files", () =>
+    {
+        var app = Path.Combine(temp, "app");
+        Directory.CreateDirectory(app);
+        File.WriteAllText(Path.Combine(temp, "Portable.sh"), "fixture");
+        var profile = Path.Combine(temp, "data");
+        Directory.CreateDirectory(profile);
+        File.WriteAllText(Path.Combine(profile, "fixture"), "user profile");
+        WarframeCompanion.Services.LinuxPortableUpdate.Extract(linuxArchive, app);
+        var custom = Path.Combine(app, "user-file");
+        File.WriteAllText(custom, "keep");
+        Throws<IOException>(() => WarframeCompanion.Services.LinuxPortableUpdate.Apply(app, linuxArchive));
+        Equal("keep", File.ReadAllText(custom));
+        File.Delete(custom);
+        var manifest = Path.Combine(app, "build-manifest.json");
+        File.AppendAllText(manifest, "  ");
+        WarframeCompanion.Services.LinuxPortableUpdate.Apply(app, linuxArchive);
+        Equal(false, File.ReadAllText(manifest).EndsWith("  "));
+        Equal("user profile", File.ReadAllText(Path.Combine(profile, "fixture")));
+        Equal(false, Directory.EnumerateDirectories(temp, ".wfc-update-*").Any());
+    });
 if (Option("--verify-update-download") is { } updateVersion)
     Test("Published update downloads and verifies without executing", () =>
     {
         var opened = false;
-        WarframeCompanion.Services.ReleaseInstaller.Download(updateVersion, Path.Combine(temp, "update-check"), path =>
+        WarframeCompanion.Services.ReleaseInstaller.Download(updateVersion, Path.Combine(temp, "update-check"), WarframeCompanion.Services.ReleaseInstaller.Setup, CancellationToken.None).GetAwaiter().GetResult().Use(path =>
         {
             using var input = File.OpenRead(path);
             if (input.ReadByte() != 'M' || input.ReadByte() != 'Z') throw new InvalidDataException("Expected Windows setup executable");
             opened = true;
-        }, CancellationToken.None).GetAwaiter().GetResult();
+        });
         if (!opened) throw new Exception("Installer did not reach the verified handoff");
     });
 if (Option("--reward-image") is { } rewardImage) IntegrationTests.RegisterRewardImage(Test, rewardImage, Option("--cache") ?? throw new ArgumentException("--cache is required"), Option("--expected-rewards")?.Split('|'));

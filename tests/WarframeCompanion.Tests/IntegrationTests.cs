@@ -24,15 +24,57 @@ public static class IntegrationTests
             release["assets"]![0]!["browser_download_url"] = "https://example.org/" + name;
             Check(ReleaseInstaller.Asset(release, "1.2.3") == null, "Foreign installer accepted");
             int opens = 0;
-            void Stage(byte[] data) => ReleaseInstaller.Stage(new MemoryStream(data), asset, directory, path =>
-            { Check(File.ReadAllBytes(path).SequenceEqual(bytes), "Wrong installer opened"); opens++; }, CancellationToken.None).GetAwaiter().GetResult();
+            void Stage(byte[] data) => ReleaseInstaller.Stage(new MemoryStream(data), asset, directory, name, CancellationToken.None).GetAwaiter().GetResult().Use(path =>
+            { Check(File.ReadAllBytes(path).SequenceEqual(bytes), "Wrong installer opened"); opens++; });
             Stage(bytes);
+            var receipt = new ReleaseInstaller.Verified(name, Path.Combine(directory, name), asset);
+            File.WriteAllText(receipt.Path, "tampered while the companion was open");
+            try { receipt.Use(_ => opens++); throw new Exception("A changed staged installer was applied"); } catch (InventoryException) { }
+            File.WriteAllBytes(receipt.Path, bytes);
             foreach (var invalid in new[] { bytes[..^1], new byte[bytes.Length], new byte[bytes.Length + 1] })
             {
                 try { Stage(invalid); throw new Exception("Invalid installer accepted"); } catch (InventoryException) { }
             }
             Check(opens == 1 && File.ReadAllBytes(Path.Combine(directory, name)).SequenceEqual(bytes) &&
                 !Directory.EnumerateFiles(directory, "*.partial").Any(), "A failed download replaced the verified file or opened setup");
+        }));
+        test("Background updates stage the matching edition and apply once on clean exit", () => InDirectory(directory =>
+        {
+            using var cache = new CachedJson(directory, true);
+            var package = OperatingSystem.IsWindows() ? ReleaseInstaller.WindowsPortable : ReleaseInstaller.LinuxPortable;
+            var update = new UpdateService(cache);
+            var releases = new JsonArray(J.Node(new { tag_name = "v99.0.0", html_url = "https://github.com/Lenalein2001/Warframe-App/releases/tag/v99.0.0",
+                assets = new[] { new { name = package } } }));
+            var downloads = 0;
+            var applies = 0;
+            var writable = false;
+            var fail = false;
+            update.Package = () => writable ? package : null;
+            update.Apply = (name, file) => { Check(name == package && File.ReadAllText(file) == "update", "Wrong edition applied"); applies++; };
+            Task<ReleaseInstaller.Verified> Download(string version, string dir, string name, CancellationToken token)
+            {
+                downloads++;
+                Check(version == "99.0.0" && name == package, "Wrong release downloaded");
+                var bytes = "update"u8.ToArray();
+                var asset = new ReleaseInstaller.DownloadAsset(new Uri("https://github.com/"), bytes.Length, Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(bytes)));
+                return ReleaseInstaller.Stage(new MemoryStream(fail ? [] : bytes), asset, dir, name, token);
+            }
+            bool Prepare() => update.Prepare(releases, directory, Download, CancellationToken.None).GetAwaiter().GetResult();
+            Check(!Prepare() && downloads == 0, "A read-only edition downloaded a package");
+            writable = true;
+            fail = true;
+            try { Prepare(); throw new Exception("Accepted a truncated download"); } catch (InventoryException) { }
+            update.ApplyOnExit();
+            Check(applies == 0, "A failed download reached activation");
+            fail = false;
+            Check(Prepare() && applies == 0, "Update interrupted the running application");
+            writable = false;
+            update.ApplyOnExit();
+            Check(applies == 0, "Edition changed while an update was pending");
+            writable = true;
+            Check(Prepare(), "Retry did not stage");
+            update.ApplyOnExit(); update.ApplyOnExit();
+            Check(applies == 1, "Clean exit missed or applied the same update twice");
         }));
         test("Explicit PATH selects OCR ahead of the system-installation fallback", () => InDirectory(directory =>
         {
