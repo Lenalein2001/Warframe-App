@@ -726,6 +726,13 @@ button.item-link:hover { color: var(--gold); text-decoration: underline; }
 .report-resets { gap: 8px 20px; color: var(--muted); font-size: 13px; }
 .world-section-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr)); align-items: start; gap: 16px; margin-top: 16px; }
 .settings [data-settings-group][hidden] { display: none; }
+.changelog { max-width: 76ch; }
+.changelog h2 { margin: 0; }
+.changelog summary { cursor: pointer; font-weight: 600; }
+.changelog summary span { margin-left: .6em; font-size: .85em; }
+.release-body { line-height: 1.55; overflow-wrap: anywhere; }
+.release-body li + li { margin-top: .4em; }
+.release-body > :last-child { margin-bottom: 0; }
 
 .palette-scopes, .palette-footer { padding: 8px 14px; display:flex; flex-wrap:wrap; gap:6px; }
 .palette-scopes button[aria-pressed=true] { color: var(--gold); border-color: var(--gold); }

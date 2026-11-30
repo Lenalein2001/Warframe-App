@@ -23,6 +23,26 @@ public static class IntegrationTests
     }
     public static void Register(Action<string, Action> test)
     {
+        test("Changelog includes offline history and read-only previews for eligible releases", () => InDirectory(directory =>
+        {
+            using var cache = new CachedJson(directory, true);
+            var updates = new UpdateService(cache);
+            var log = updates.Changelog();
+            var versions = J.A(log, "history").Select(row => Version.Parse(J.S(row, "version")!)).ToArray();
+            Check(versions.Contains(new Version("0.2.3")) && versions.SequenceEqual(versions.OrderDescending()) &&
+                versions.All(v => v <= Version.Parse(UpdateService.Version)), "Bundled release order or coverage");
+            Check(J.S(log, "installed") == UpdateService.Version && log["available"] == null, "Offline version");
+            var release = UpdateRelease(OperatingSystem.IsWindows() ? ReleaseInstaller.WindowsPortable : ReleaseInstaller.LinuxPortable);
+            release[0]!["body"] = "New features";
+            void Discover() => updates.Prepare(release, directory, (_, _, _, _) => throw new Exception("Unexpected download"),
+                CancellationToken.None).GetAwaiter().GetResult();
+            Discover();
+            Check(J.S(updates.Changelog()["available"], "notes") == "New features" && updates.AvailableVersion == UpdateVersion &&
+                updates.ReadyVersion == null, "Preview should be readable without an installable update");
+            release[0]!["draft"] = true;
+            Discover();
+            Check(updates.Changelog()["available"] == null, "Withdrawn release retained in changelog");
+        }));
         test("Installer updates bind the release, byte count and checksum before opening a file", () => InDirectory(directory =>
         {
             var bytes = "synthetic installer"u8.ToArray();

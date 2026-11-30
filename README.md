@@ -80,6 +80,8 @@ Settings and account data are stored outside the installation directory by defau
 
 The desktop app checks GitHub for stable releases in the background. The Windows installer edition and writable Windows and Linux portable copies download the matching package and verify its size and SHA-256. When an update is ready, select **Update and restart** in the navigation bar. The companion saves its state, applies the update silently, and reopens with the same profile. Closing the app normally defers the update. Debian and Nix installations follow their package manager.
 
+Open **Settings > Changelog** for release notes. Installed and earlier release notes are available offline. When the updater finds a newer release, its notes appear there too.
+
 Updates and uninstallers preserve user data. Back up the data folder before moving profiles between machines. Existing legacy data is copied on first normal startup without changing the original files.
 
 The app combines several sources; none should be mistaken for a complete official inventory API:

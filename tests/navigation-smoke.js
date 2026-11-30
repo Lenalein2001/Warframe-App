@@ -337,6 +337,24 @@ async function run() {
     await until(() => ready("settings") && $("#view [data-settings-group=" + section + "]:not([hidden])"), section);
   }
   await settingsSection("accounts");
+  const updatesBeforeChangelog = restartRequests.length;
+  $("#view a[href='#settings?section=changelog']").click();
+  await until(() => $(".changelog details[open]"), "Bundled changelog missing");
+  check($(".changelog summary").textContent.includes(fixtures.changelog.installed) &&
+    $(".changelog summary").textContent.includes("Installed"), "Installed release label");
+  const older = [...document.querySelectorAll(".changelog details")].find(el => el.querySelector("summary").textContent.includes("0.2.1"));
+  older.querySelector("summary").click();
+  check(older.open && older.querySelector("li").textContent.includes("inventories"), "Older bundled notes did not expand");
+  fixtures.changelog.available = { version: "99.0.0", notes: "### Preview\n\n- **Safe**\n- <img src=x onerror=alert(1)>" };
+  fixtures.state.availableVersion = "99.0.0";
+  document.dispatchEvent(new Event("visibilitychange"));
+  await until(() => $(".changelog summary")?.textContent.includes("Available update"), "Available release not refreshed");
+  check($(".changelog details[open] strong")?.textContent === "Safe" && !$(".changelog img") &&
+    $(".changelog").textContent.includes("<img src=x"), "Release preview treated text as executable markup");
+  check(restartRequests.length === updatesBeforeChangelog && !$("#view [data-k]"), "Changelog started an update or displayed unrelated controls");
+  delete fixtures.state.availableVersion;
+  fixtures.changelog.available = null;
+  await settingsSection("accounts");
   const reviewed = owner, otherProfile = owner === "Alpha" ? "Beta" : "Alpha";
   const forget = () => $("#accounts [data-forget=" + otherProfile + "]");
   forget().click();

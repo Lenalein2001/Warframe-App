@@ -5,13 +5,14 @@ import { gimg, ICON, mrBadge } from "../game.js";
 
 import { sectionNav } from "../account-report.js";
 
-const groups = [["accounts", "Accounts and inventory"], ["appearance", "Appearance"], ["overlays", "Overlays and hotkeys"], ["notifications", "Notifications"], ["advanced", "Files and advanced"]];
+const groups = [["accounts", "Accounts and inventory"], ["appearance", "Appearance"], ["overlays", "Overlays and hotkeys"], ["notifications", "Notifications"], ["advanced", "Files and advanced"], ["changelog", "Changelog"]];
 const farmingAnchors = [
   ["top-left", "Top left"], ["top-center", "Top center"], ["top-right", "Top right"],
   ["bottom-left", "Bottom left"], ["bottom-center", "Bottom center"], ["bottom-right", "Bottom right"]
 ];
 let s = {}, version = 0, pendingClear = null;
 let readingMemory = false;
+let refreshChangelog, shownUpdate;
 
 function replaceChanged(container, html) {
   if (container.dataset.lastMarkup === html) return false;
@@ -140,6 +141,17 @@ export default {
     const render = ++version, route = location.hash;
     const owner = app.state.account?.key ?? null;
     const selected = groups.some(([v]) => v === params.get("section")) ? params.get("section") : "accounts";
+    refreshChangelog = null;
+    const header = `<div class="page settings-page"><div class="page-head"><h1>Settings</h1></div>
+      ${sectionNav("settings", "section", groups, selected, "Settings sections")}`;
+    if (selected === "changelog") {
+      const [{ changelog }, notes] = await Promise.all([import("../changelog.js"), api("changelog")]);
+      if (app.active === false || render !== version || location.hash !== route) return;
+      view.innerHTML = header + changelog(notes) + "</div>";
+      shownUpdate = notes.available?.version;
+      refreshChangelog = app.refresh;
+      return;
+    }
     const overlays = selected === "overlays";
     const [result, overlay, farmingSettings] = await Promise.all([
       api("settings"),
@@ -154,8 +166,7 @@ export default {
     const tools = S.sources.tools || {};
     // Windows copies the screen itself and has one kind of overlay, so those choices are Linux's.
     const linux = S.os !== "windows";
-    view.innerHTML = `<div class="page settings-page"><div class="page-head"><h1>Settings</h1></div>
-    ${sectionNav("settings", "section", groups, selected, "Settings sections")}
+    view.innerHTML = `${header}
     <div class="settings">
       ${section("appearance", "Companion appearance", appearanceChoices("ui_theme", "Colour theme", [
         ["orbiter", "Orbiter", "Charcoal and bronze"], ["lotus", "Lotus", "Deep plum and mauve"],
@@ -297,6 +308,7 @@ export default {
   },
 
   onState(S) {
+    if (refreshChangelog && (S.availableVersion ?? undefined) !== shownUpdate) refreshChangelog();
     const updateStatus = $("[data-update-status]");
     if (updateStatus) updateStatus.textContent = S.updateStatus || "";
     if (!$("#memscan")) return;

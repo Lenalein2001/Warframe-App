@@ -7,6 +7,9 @@ public sealed class UpdateService(CachedJson cache)
 {
     public static readonly string Version = typeof(UpdateService).Assembly.GetName().Version!.ToString(3);
     private volatile string? status;
+    private volatile ReleaseNotes? availableNotes;
+    internal string? AvailableVersion => availableNotes?.Version;
+    internal JsonNode Changelog() => J.Node(new { installed = Version, available = availableNotes, history = ReleaseNotes.Bundled.Value });
     public string? Status => status;
     public Func<string?>? Package { private get; set; }
     public Action<string, string>? Apply { private get; set; }
@@ -66,6 +69,7 @@ public sealed class UpdateService(CachedJson cache)
     {
         var latest = LatestRelease(J.A(releases), Version);
         var version = J.S(latest, "version");
+        availableNotes = version == null ? null : new(version, J.S(latest, "notes") ?? "");
         var package = version == null ? null : Package?.Invoke();
         if (version == null || package == null)
         {

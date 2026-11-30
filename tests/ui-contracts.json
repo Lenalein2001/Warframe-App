@@ -4,6 +4,7 @@
   "routes": {
     "GET": [
       "art",
+      "changelog",
       "farming/hud",
       "find",
       "find-task",
@@ -73,7 +74,7 @@
     ]
   },
   "web": {
-    "web/css/app.css": "d39a8ecbc77c1c17b2c740d812fbd7e4dda47a51bbfe3fcbca32ca5690a83d38",
+    "web/css/app.css": "24f66dccf7e6025df68e353df7663a7eb68cf366ac88cae32df201accc6c05e0",
     "web/css/appearance.css": "6a16a63ac4298e498f0f9d8f5a936ea49c40c2a41ef58e4511925a3949b829c1",
     "web/css/farming-overlay.css": "5922b113a9938c9ae0d97859139e8e861ef4370a4747805dbeeecfdc9ff8d5fc",
     "web/css/overlay-preview.css": "b3e12bb7d0293459b187ccb41e33f638ff0f6744088b49c658fd44357b924896",
@@ -90,6 +91,7 @@
     "web/icons/platinum.png": "30dc141ea9e75dae6a0ff01ef75ed19fa58c30755daaa0f083a891e5fed9800c",
     "web/index.html": "d07c3e1e3576066e237b05bfd8742d40ae11726779d10205d13bbb4472dfd165",
     "web/js/account-report.js": "934c7376e6b56424dcf76afdfc982f238656cf203626a2f9378090d830e13461",
+    "web/js/changelog.js": "a0bf44d5abb9f1124a74763cad1255602462e34be3a47559eab1f44d5402d3a1",
     "web/js/clipboard.js": "d02f9d5d55c769a061536b8cd1888e0828d6b40e7ecd920b2b5cbd9e386f77b8",
     "web/js/drawer.js": "2bbc8ee7e794a1c11cc200215806353e731bb43b50d82dd653b470d76c834760",
     "web/js/farming-hud-settings.js": "3aa041b266af4985493a0432282abdd3ca0c51e8d9af734b1bb25f9fefcab39d",
@@ -110,7 +112,7 @@
     "web/js/pages/primes.js": "10ec93f5ed92d680e99bcceb224be4534da74d359dbe75c3d89b335e729838fc",
     "web/js/pages/relics.js": "670ef355b9210d2fa8a7e4790c1b6ba0e367a6474cb7eaa07022c67e2bce25b9",
     "web/js/pages/rivens.js": "dfddf0e94b6c252b7baad7f5b637085929c62425aff8931a059d35c9e63cd46b",
-    "web/js/pages/settings.js": "6e4f4be8003f26fa56cf63421ce9ef1495caeb874e7ed182ad2c2d99c6cb1c12",
+    "web/js/pages/settings.js": "450b69ea6bbf418a4856989dad16a4b01c0afbdf490c14106a11d6eda5776a2d",
     "web/js/pages/standing.js": "9753b4af081f03ef82f37127d089011867bd3afb346e4208beb2d46c837f07a2",
     "web/js/pages/world.js": "e936b302f447bf7fc475a6881b0cf7d51162c253782a98c233abb89a6d1385eb",
     "web/js/palette.js": "8a696245df58212777524ea7e61fd0981d4b8f0d898af0ff1dc1203b58dfcd24",

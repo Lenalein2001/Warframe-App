@@ -13,7 +13,7 @@ import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 ROOT = Path(__file__).resolve().parents[1]
-ROUTES = ("state settings hotkeys history overview/details mastery/overview primes/overview relics/guide "
+ROUTES = ("state settings changelog hotkeys history overview/details mastery/overview primes/overview relics/guide "
           "fissures world standing foundry trade/review rivens riven/result tasks farming/hud inventory inventory/changes inventory/copies").split()
 
 
