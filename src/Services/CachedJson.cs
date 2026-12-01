@@ -7,7 +7,10 @@ using System.Text.Json.Nodes;
 
 namespace WarframeCompanion.Services;
 
-public sealed record CachedDocument(JsonNode Data, bool Stale, string? Warning);
+public sealed record CachedDocument(JsonNode Data, bool Stale, string? Warning)
+{
+    internal DateTime CachedAtUtc { get; init; }
+}
 
 public sealed class CachedJson : IDisposable
 {
@@ -45,7 +48,7 @@ public sealed class CachedJson : IDisposable
         }
         finally { gate.Release(); }
     }
-    public async Task<CachedDocument> Get(string url, TimeSpan maxAge, bool force = false, CancellationToken cancellation = default)
+    public async Task<CachedDocument> Get(string url, TimeSpan maxAge, bool force = false, CancellationToken cancellation = default, Func<JsonNode, bool>? validate = null)
     {
         var key = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(url)));
         var gate = keys.GetOrAdd(key, _ => new(1));
@@ -56,12 +59,16 @@ public sealed class CachedJson : IDisposable
             var path = Path.Combine(directory, key + ".json"); JsonNode? cached = null;
             if (File.Exists(path))
             {
-                try { cached = JsonNode.Parse(await File.ReadAllTextAsync(path, cancellation)); }
+                try
+                {
+                    cached = JsonNode.Parse(await File.ReadAllTextAsync(path, cancellation));
+                    if (cached != null && validate?.Invoke(cached) == false) cached = null;
+                }
                 catch (JsonException) { /* A corrupt cache must be fetched without a validator. */ }
             }
             if (cached != null && !force && DateTime.UtcNow - File.GetLastWriteTimeUtc(path) < maxAge) return new(cached, false, null);
             if (offline)
-                return cached != null ? new(cached, true, "Offline: using cached data.") : throw new IOException("No offline cache is available for this data source.");
+                return cached != null ? new(cached, true, "Offline: using cached data.") { CachedAtUtc = File.GetLastWriteTimeUtc(path) } : throw new IOException("No offline cache is available for this data source.");
             await slots.WaitAsync(cancellation);
             try
             {
@@ -87,14 +94,14 @@ public sealed class CachedJson : IDisposable
                 }
                 var bytes = data.ToArray();
                 var parsed = JsonNode.Parse(bytes) ?? throw new JsonException("Empty response");
-                if (parsed is not (JsonArray or JsonObject)) throw new JsonException("Expected a document");
+                if (parsed is not (JsonArray or JsonObject) || validate?.Invoke(parsed) == false) throw new JsonException("Unexpected document format.");
                 AtomicWrite(path, bytes);
                 if (response.Headers.ETag is { } etag) AtomicWrite(path + ".etag", Encoding.UTF8.GetBytes(etag.ToString()));
                 else if (File.Exists(path + ".etag")) File.Delete(path + ".etag");
                 return new(parsed, false, null);
             }
             catch (Exception e) when (cached != null && !cancellation.IsCancellationRequested && e is HttpRequestException or IOException or JsonException or OperationCanceledException)
-            { return new(cached, true, "Refresh failed: using the last valid cached data."); }
+            { return new(cached, true, "Refresh failed: using the last valid cached data.") { CachedAtUtc = File.GetLastWriteTimeUtc(path) }; }
             finally { slots.Release(); }
         }
         finally { gate.Release(); }

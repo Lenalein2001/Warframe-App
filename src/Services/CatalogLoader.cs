@@ -10,9 +10,38 @@ public sealed class CatalogLoader(CachedJson cache)
     public static readonly string[] InventoryExports = ["ExportResources", "ExportUpgrades", "ExportArcanes", "ExportFlavour", "ExportGear", "ExportKeys", "ExportWeapons", "ExportWarframes", "ExportSentinels", "ExportDrones", "ExportAvionics", "ExportRailjackWeapons"];
     public static readonly string[] DropTables = ["relics", "missionRewards", "transientRewards", "cetusBountyRewards", "solarisBountyRewards", "deimosRewards", "zarimanRewards", "entratiLabRewards", "hexRewards", "sortieRewards", "blueprintLocations", "modLocations"];
     public List<string> Warnings { get; private set; } = [];
+    internal async Task<CachedDocument> DropTable(string table, bool force, CancellationToken cancellation)
+    {
+        CachedDocument? saved = null;
+        foreach (var source in new[] { "https://drops.warframestat.us/data/", "https://raw.githubusercontent.com/WFCD/warframe-drop-data/gh-pages/data/" })
+        {
+            try
+            {
+                var result = await cache.Get(source + table + ".json", TimeSpan.FromDays(1), force, cancellation,
+                    node => J.Get(node, table) is JsonObject or JsonArray);
+                if (!result.Stale) return result;
+                if (saved == null || result.CachedAtUtc >= saved.CachedAtUtc) saved = result;
+            }
+            catch (Exception e) when (!cancellation.IsCancellationRequested && e is HttpRequestException or IOException or System.Text.Json.JsonException or OperationCanceledException)
+            { /* Try the other publisher endpoint before falling back to cached data. */ }
+        }
+        return saved ?? throw new IOException("No copy of the drop table is available.");
+    }
     public async Task<Catalog> Load(bool force = false, CancellationToken cancellation = default)
     {
         var raw = new ConcurrentDictionary<string, JsonNode>(); var warnings = new ConcurrentBag<string>();
+        async Task FetchDrop(string table)
+        {
+            var label = table == "transientRewards" ? "event and rotation rewards" : Regex.Replace(table, "([a-z])([A-Z])", "$1 $2").ToLowerInvariant();
+            try
+            {
+                var result = await DropTable(table, force, cancellation);
+                raw["drops_" + table] = result.Data;
+                if (result.Stale) warnings.Add($"Using saved drop data for {label}. Drop locations may be out of date.");
+            }
+            catch (IOException) when (!cancellation.IsCancellationRequested)
+            { warnings.Add($"Drop locations for {label} are unavailable."); }
+        }
         async Task Fetch(string name, string url, bool required)
         {
             try
@@ -27,7 +56,7 @@ public sealed class CatalogLoader(CachedJson cache)
         var files = Catalog.MasteryFiles.Concat(["Relics", "Resources", "Gear", "Mods"]).ToArray();
         await Task.WhenAll(files.Select(n => Fetch(n, "https://raw.githubusercontent.com/WFCD/warframe-items/master/data/json/" + n + ".json", n != "Mods"))
             .Concat(InventoryExports.Concat(["ExportRecipes", "ExportRegions", "ExportSyndicates", "dict.en", "ExportRelics", "ExportRewards"]).Select(n => Fetch(n, ExportUrl + n + ".json", false)))
-            .Concat(DropTables.Select(n => Fetch("drops_" + n, "https://drops.warframestat.us/data/" + n + ".json", false))));
+            .Concat(DropTables.Select(FetchDrop)));
         var ordered = files.Where(raw.ContainsKey).ToDictionary(n => n, n => raw[n]);
         try
         {

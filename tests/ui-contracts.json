@@ -74,7 +74,7 @@
     ]
   },
   "web": {
-    "web/css/app.css": "24f66dccf7e6025df68e353df7663a7eb68cf366ac88cae32df201accc6c05e0",
+    "web/css/app.css": "4a651a5d8cef685e7f0c628e3ff62748db5b717680b83564f38b3ed075e7c379",
     "web/css/appearance.css": "6a16a63ac4298e498f0f9d8f5a936ea49c40c2a41ef58e4511925a3949b829c1",
     "web/css/farming-overlay.css": "5922b113a9938c9ae0d97859139e8e861ef4370a4747805dbeeecfdc9ff8d5fc",
     "web/css/overlay-preview.css": "b3e12bb7d0293459b187ccb41e33f638ff0f6744088b49c658fd44357b924896",
@@ -89,7 +89,7 @@
     "web/icons/ducats.png": "1d581406e806989d383275697d9ec1a51c576d9bd7eda87f0646ca7aff546cef",
     "web/icons/endo.png": "5eefae4d4a1feb6d08245ff840b6b946f476c8e93e57bd575efd42d0ec94d974",
     "web/icons/platinum.png": "30dc141ea9e75dae6a0ff01ef75ed19fa58c30755daaa0f083a891e5fed9800c",
-    "web/index.html": "d07c3e1e3576066e237b05bfd8742d40ae11726779d10205d13bbb4472dfd165",
+    "web/index.html": "5a64a12b0230d22f88d50200652e8f91e63238478271c2a925080ce613c11c4e",
     "web/js/account-report.js": "934c7376e6b56424dcf76afdfc982f238656cf203626a2f9378090d830e13461",
     "web/js/changelog.js": "a0bf44d5abb9f1124a74763cad1255602462e34be3a47559eab1f44d5402d3a1",
     "web/js/clipboard.js": "d02f9d5d55c769a061536b8cd1888e0828d6b40e7ecd920b2b5cbd9e386f77b8",
@@ -100,7 +100,7 @@
     "web/js/game.js": "e4b6bd63cada53b5052995f64c89589847373c09b03b533084655e8dfcd17824",
     "web/js/inventory-changes.js": "f943a702e68179142c956ad04f0373428dc577cf55c1f1011fcc43075855ab25",
     "web/js/lib.js": "5cf6371e1ead547fb4e2756387e475a4310e3affafa7395e6171a9d2a9dcfb56",
-    "web/js/main.js": "050a74ae99c46cb94c6acc8844692558c02e21bca6970f7c2691aba6231780d0",
+    "web/js/main.js": "f33e247c8e0566ccac968b942d2cb052f308e4eba5de9a338e040fdb6caa1fef",
     "web/js/overlay-render.mjs": "8f2c68725512f2693452ef3b15f501e2730b339b75b6f4412e0d302707558427",
     "web/js/pages/farming.js": "ae804bf5a2c1a3d9c81ccf51d185fc7b2893650872fc671bfc7f73dabce2c038",
     "web/js/pages/fissures.js": "75dc5060757358029b83ee6694d644caa22e7cfcbe1379ffea9fa428c0635af5",

@@ -131,6 +131,7 @@ updateButton.onclick = async () => {
 };
 
 function renderUpdate(version) {
+  updateButton.parentElement.hidden = !(version || app.state?.availableVersion);
   updateButton.hidden = !version;
   updateButton.disabled = restartRequested;
   updateButton.textContent = restartRequested ? "Restarting..." : "Update and restart";

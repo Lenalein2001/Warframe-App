@@ -258,6 +258,27 @@ public static class IntegrationTests
                 Check(SpinWait.SpinUntil(() => store.Read<RegistryState>("registry")!.Accounts.Any(a => a.Name == "Second" && a.Badge == 5), TimeSpan.FromSeconds(8)), "New login did not reconnect monitoring");
             } finally { runtime.DisposeAsync().AsTask().GetAwaiter().GetResult(); }
         }));
+        test("Drop tables recover from invalid refreshes and keep valid offline data", () => InDirectory(directory =>
+        {
+            const string table = "transientRewards";
+            var handler = new DropTableHandler();
+            using var cache = new CachedJson(directory, false, handler, TimeSpan.FromSeconds(2));
+            var loader = new CatalogLoader(cache);
+            CachedDocument Fetch() => loader.DropTable(table, true, CancellationToken.None).GetAwaiter().GetResult();
+            Check(J.S(Fetch().Data[table]![0]) == "primary" && handler.MirrorCalls == 0, "Healthy primary contacted mirror");
+            handler.InvalidPrimary = true;
+            var recovered = Fetch();
+            Check(!recovered.Stale && J.S(recovered.Data[table]![0]) == "mirror" && handler.MirrorCalls == 1, "Stale cache displaced fresh mirror");
+            handler.MirrorDown = true;
+            var saved = Fetch();
+            Check(saved.Stale && J.S(saved.Data[table]![0]) == "mirror", "Invalid refresh displaced the latest saved drop data");
+            using var offline = new CachedJson(directory, true);
+            Check(J.A(new CatalogLoader(offline).DropTable(table, true, CancellationToken.None).GetAwaiter().GetResult().Data, table).Any(), "Offline data lost");
+            try { loader.DropTable("relics", true, CancellationToken.None).GetAwaiter().GetResult(); throw new Exception("Unavailable table accepted"); }
+            catch (IOException) { }
+            try { loader.DropTable(table, true, new CancellationToken(true)).GetAwaiter().GetResult(); throw new Exception("Cancellation ignored"); }
+            catch (OperationCanceledException) { }
+        }));
         test("Malformed cached validators are not forwarded as HTTP headers", () => InDirectory(directory =>
         {
             const string url = "https://fixture.invalid/catalog";
@@ -1174,6 +1195,18 @@ public static class IntegrationTests
 
         }));
         test("Loopback HTTP serves preserved UI and enforces validation and persistence", () => InDirectory(directory => HttpTest(directory).GetAwaiter().GetResult()));
+    }
+    private sealed class DropTableHandler : HttpMessageHandler
+    {
+        public bool InvalidPrimary, MirrorDown;
+        public int MirrorCalls;
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            var mirror = request.RequestUri!.Host == "raw.githubusercontent.com";
+            if (mirror) MirrorCalls++;
+            var json = mirror ? """{"transientRewards":["mirror"]}""" : InvalidPrimary ? """{"error":"unavailable"}""" : """{"transientRewards":["primary"]}""";
+            return Task.FromResult(new HttpResponseMessage(mirror && MirrorDown ? HttpStatusCode.ServiceUnavailable : HttpStatusCode.OK) { Content = new StringContent(json) });
+        }
     }
     private sealed class ValidatorHandler : HttpMessageHandler
     {

@@ -98,6 +98,12 @@ with tempfile.TemporaryDirectory(prefix='companion-restart-') as tmp:
             script = "const b=document.querySelector('#updateRestart');return b && b.getClientRects().length && !b.disabled ? b : null"
             element = until(lambda: json_request(session + '/execute/sync', {'script': script, 'args': []})['value'],
                             'visible Update and restart button')
+            shortcut = json_request(session + '/execute/sync', {'script':
+                "return document.querySelector('#updateRestart + a[href=\"#settings?section=changelog\"]')", 'args': []})['value']
+            json_request(session + '/element/' + shortcut['element-6066-11e4-a52e-4f735466cecf'] + '/click', {})
+            until(lambda: json_request(session + '/execute/sync', {'script':
+                "return document.querySelector('.changelog details[open]')?.textContent.includes('Fixture release notes before restart.') || false",
+                'args': []})['value'], 'available changelog before restart')
             assert proc.poll() is None and api('state')['version'] == older
             json_request(session + '/element/' + element['element-6066-11e4-a52e-4f735466cecf'] + '/click', {})
             assert proc.wait(timeout=45) == 0

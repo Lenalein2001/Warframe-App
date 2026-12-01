@@ -224,11 +224,18 @@ async function run() {
   const updateButton = () => $("#updateRestart");
   const updateVisible = () => updateButton()?.getClientRects().length > 0;
   const canRestart = () => updateVisible() && !updateButton().disabled;
+  const notesLink = $("#updateChangelog");
+  check(!notesLink.getClientRects().length, "Changelog shortcut visible without an update");
   check(!updateVisible(), "Update action visible without a verified release");
   fixtures.state.updateStatus = "Downloading version 9.9.9.";
+  fixtures.state.availableVersion = "9.9.9";
+  fixtures.changelog.available = { version: "9.9.9", notes: "Release preview before restart." };
   document.dispatchEvent(new Event("visibilitychange"));
   await pause(20);
   check(!updateVisible(), "Update action appeared before verification");
+  notesLink.click();
+  await until(() => $(".changelog details[open]")?.textContent.includes("Release preview before restart."), "Update shortcut did not open the offered notes");
+  await visit("home");
   fixtures.state.updateVersion = "9.9.9";
   document.dispatchEvent(new Event("visibilitychange"));
   await until(canRestart, "Verified release did not offer to update and restart");
@@ -239,6 +246,9 @@ async function run() {
     document.dispatchEvent(new Event("visibilitychange"));
     await until(() => document.documentElement.dataset.layout === layout, "Update layout did not load");
     const button = updateButton().getBoundingClientRect();
+    const link = notesLink.getBoundingClientRect();
+    check(link.width > 0 && link.left >= 0 && link.right <= innerWidth && link.top >= 0 && link.bottom <= innerHeight &&
+      notesLink.parentElement === updateButton().parentElement, "Changelog shortcut inaccessible in " + layout);
     check(canRestart() && button.left >= 0 && button.right <= innerWidth && button.top >= 0 && button.bottom <= innerHeight,
       "Update action is inaccessible in " + layout);
   }
@@ -259,6 +269,8 @@ async function run() {
   await until(() => restartRequests.length === 2 && !canRestart(), "A successful request did not leave the button disabled during restart");
   check(restartRequests.every(request => request.version === "9.9.9"), "Update request did not bind the displayed release");
   delete fixtures.state.updateVersion;
+  delete fixtures.state.availableVersion;
+  fixtures.changelog.available = null;
   delete fixtures.state.updateStatus;
   fixtures.state.desktop = desktop;
   const firstLink = $("#nav a");

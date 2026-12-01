@@ -16,7 +16,7 @@ internal static class LinuxUpdateFixture
         var checksum = Environment.GetEnvironmentVariable("WFC_FIXTURE_SHA256")!;
         const string package = ReleaseInstaller.LinuxPortable;
         const string releases = "https://github.com/Lenalein2001/Warframe-App/releases/";
-        var release = J.Node(new { tag_name = "v" + version, html_url = releases + "tag/v" + version,
+        var release = J.Node(new { tag_name = "v" + version, html_url = releases + "tag/v" + version, body = "Fixture release notes before restart.",
             assets = new[] { new { name = package, digest = "sha256:" + checksum, size = new FileInfo(path).Length,
                 browser_download_url = releases + "download/v" + version + "/" + package } } });
         var ready = await runtime.Updates.Prepare(new JsonArray(release), Path.Combine(runtime.DataDirectory, "cache", "updates"),
