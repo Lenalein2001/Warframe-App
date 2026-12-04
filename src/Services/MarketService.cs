@@ -10,7 +10,7 @@ public sealed record MarketPrice(long? Sell, double? SellAvg, long? Buy, double 
 
 public sealed class MarketService : IAsyncDisposable
 {
-    private readonly HttpClient client = new() { Timeout = TimeSpan.FromSeconds(20) };
+    private readonly HttpClient client;
     private readonly Channel<string> queue = Channel.CreateBounded<string>(new BoundedChannelOptions(128) { FullMode = BoundedChannelFullMode.Wait, SingleReader = true });
     private readonly ConcurrentDictionary<string, byte> queued = new();
     private readonly ConcurrentDictionary<string, MarketPrice> prices = new();
@@ -26,10 +26,14 @@ public sealed class MarketService : IAsyncDisposable
     public string? Error { get; private set; }
     public int Pending => queued.Count;
     public MarketService(string directory, string platform, bool offline)
+        : this(directory, platform, offline, null) { }
+    internal MarketService(string directory, string platform, bool offline, HttpMessageHandler? handler)
     {
         if (!new[] { "pc", "ps4", "xb1", "swi" }.Contains(platform)) throw new ArgumentException("Unknown market platform.");
         this.directory = Path.Combine(directory, "market-" + platform); this.offline = offline;
         Directory.CreateDirectory(this.directory);
+        client = handler == null ? new() : new(handler);
+        client.Timeout = TimeSpan.FromSeconds(20);
         client.DefaultRequestHeaders.Add("Language", "en"); client.DefaultRequestHeaders.Add("Platform", platform); client.DefaultRequestHeaders.Add("Crossplay", "true");
         client.DefaultRequestHeaders.UserAgent.ParseAdd("WarframeCompanion/0.1");
         var file = Path.Combine(this.directory, "prices.json");

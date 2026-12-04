@@ -50,7 +50,7 @@ public sealed partial class CompanionRuntime : IAsyncDisposable
     public event Action? QuitRequested;
     public CompanionRuntime(string directory, bool offline, bool migrateLegacy = false)
         : this(directory, offline, migrateLegacy, null) { }
-    internal CompanionRuntime(string directory, bool offline, bool migrateLegacy, HttpMessageHandler? profileHandler)
+    internal CompanionRuntime(string directory, bool offline, bool migrateLegacy, HttpMessageHandler? profileHandler, HttpMessageHandler? marketHandler = null)
     {
         profileClient = profileHandler == null ? new(new HttpClientHandler { AllowAutoRedirect = false }) : new(profileHandler);
         profileClient.Timeout = TimeSpan.FromSeconds(20);
@@ -73,7 +73,7 @@ public sealed partial class CompanionRuntime : IAsyncDisposable
         Ocr = new(DataDirectory);
         Art = new(Path.Combine(DataDirectory, "cache", "art"), offline);
         Arbitrations = new(cache);
-        Market = new(Path.Combine(DataDirectory, "cache"), J.S(settings, "platform") ?? "pc", offline); World = new(cache, J.S(settings, "platform") ?? "pc"); Rivens = new(cache);
+        Market = new(Path.Combine(DataDirectory, "cache"), J.S(settings, "platform") ?? "pc", offline, marketHandler); World = new(cache, J.S(settings, "platform") ?? "pc"); Rivens = new(cache);
         platformMarkets[J.S(settings, "platform") ?? "pc"] = Market;
         Rivens.SetPlatform(J.S(settings, "platform") ?? "pc");
     }

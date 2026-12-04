@@ -105,7 +105,9 @@ public sealed partial class CompanionRuntime
             if (!TryReserveRewardScan(now, ocrGate)) return;
             screenId = rewardScreenId;
         }
-        automaticOcr = ReadRewards(true, stop.Token, null, null, screenId);
+        var scan = ReadRewards(true, stop.Token, null, null, screenId);
+        // A previous scan may still be waiting for quotes after releasing the scanner.
+        automaticOcr = automaticOcr is { IsCompletedSuccessfully: false } previous ? Task.WhenAll(previous, scan) : scan;
     }
     private GameView PlayingView()
     {
@@ -127,7 +129,11 @@ public sealed partial class CompanionRuntime
             layoutDeadline = Math.Max(Environment.TickCount64, automatic ? rewardFallbackAt : 0) + 12000;
         }
         bool Current() => generation == rewardGeneration && session == gameSession && accountKey == (playingKey ?? registry.Active);
-        var started = J.Now; CapturedScreen? screen = null;
+        const int quoteMaxAgeMinutes = 15;
+        var started = J.Now;
+        var quoteRefreshAfter = started - quoteMaxAgeMinutes * 60;
+        var scannerHeld = true;
+        CapturedScreen? screen = null;
         try
         {
             if (reservedScreen != null && reservedScreen != screenId) return new JsonObject();
@@ -143,7 +149,8 @@ public sealed partial class CompanionRuntime
                 await Task.Delay(earlyFrame ? 500 : 250, cancellation);
             } while (true);
             if (generation != Interlocked.Read(ref rewardGeneration)) return new JsonObject();
-            var view = PlayingView(); var names = Catalog.Relics.Values.SelectMany(r => r.Rewards.Values).GroupBy(r => r.Name).Select(g => g.First()).ToDictionary(r => r.Name);
+            var view = PlayingView(); var names = view.Catalog.Relics.Values.SelectMany(r => r.Rewards.Values).GroupBy(r => r.Name).Select(g => g.First()).ToDictionary(r => r.Name);
+            var market = view.Market;
             var items = new List<JsonNode>(); var text = new List<string>(); var cards = layout?.Cards ?? 4; var unit = layout?.Unit ?? Math.Min(screen.Bitmap.Width / 1920.0, screen.Bitmap.Height / 1080.0) * (imageScale ?? Log.Scale ?? 1);
             if (layout == null && automatic) throw new InventoryException("Reward cards did not become visible before the read timed out.");
             for (var slot = 0; slot < cards; slot++)
@@ -162,9 +169,9 @@ public sealed partial class CompanionRuntime
                     if (best.Score >= .98) break;
                 }
                 if (best.Name == null || best.Score < .9 && items.Any(i => J.S(i, "name") == best.Name)) continue;
-                var reward = names[best.Name]; var uid = Catalog.Aliases.GetValueOrDefault(reward.Uid) ?? reward.Uid; var part = Catalog.Parts.GetValueOrDefault(uid); var slug = Market.Slug(uid, reward.Slug, reward.Name);
+                var reward = names[best.Name]; var uid = view.Catalog.Aliases.GetValueOrDefault(reward.Uid) ?? reward.Uid; var part = view.Catalog.Parts.GetValueOrDefault(uid); var slug = market.Slug(uid, reward.Slug, reward.Name);
                 var (have, needed) = view.RewardCardBalance(reward.Uid, uid, part);
-                items.Add(J.Node(new { name = reward.Name, uid, inventoryUid = reward.Uid, score = best.Score, slug, have, needed, vaulted = part?.Vaulted, ducats = Market.Item(slug)?.Ducats, price = Market.Price(slug)?.Sell, slot = layout == null ? (int?)null : slot }));
+                items.Add(J.Node(new { name = reward.Name, uid, inventoryUid = reward.Uid, score = best.Score, slug, have, needed, vaulted = part?.Vaulted, ducats = market.Item(slug)?.Ducats, price = market.Price(slug, maxMinutes: quoteMaxAgeMinutes)?.Sell, slot = layout == null ? (int?)null : slot }));
             }
             string? Best() => items.Where(i => J.N(i, "price") > 0).OrderByDescending(i => J.N(i, "price")).Select(i => J.S(i, "name")).FirstOrDefault();
             var result = J.Node(new { accountKey, t = started, screenId, items, best = Best(), ocr = string.Join('\n', text), error = items.Count == 0 ? "No reward names could be read." : layout == null ? "Unconfirmed screen: these names are not recorded in history." : null, cards = layout?.Cards, scale = layout?.Scale });
@@ -187,19 +194,40 @@ public sealed partial class CompanionRuntime
             }
             if (record && generation == Interlocked.Read(ref rewardGeneration))
             {
-                if (J.B(config["notify"])) Notify("reward:" + J.D(result["t"]), "Relic rewards", string.Join(" · ", items.Select(i => J.S(i, "name") + (J.Get(i, "price") != null ? " " + J.N(i, "price") + "p" : ""))));
                 if (J.B(config["overlay_enabled"])) OverlayRequested?.Invoke(new("rewards", result.DeepClone(), screen.X, screen.Y, screen.Bitmap.Width, screen.Bitmap.Height, unit, (int)J.N(config, "overlay_seconds", 15), J.S(config, "overlay_position") == "above", J.S(config, "overlay_backend") ?? "auto", screen.CoordinateScale, J.S(config, "reward_overlay_style") ?? "detailed"));
-                for (var attempt = 0; attempt < 8 && !Offline && generation == Interlocked.Read(ref rewardGeneration); attempt++)
+                screen.Dispose();
+                screen = null;
+                scannerHeld = false;
+                ocrGate.Release();
+                if (J.B(config["notify"]) && generation == Interlocked.Read(ref rewardGeneration))
+                    Notify("reward:" + started, "Relic rewards", string.Join(" · ", items.Select(i => J.S(i, "name") + (J.Get(i, "price") != null ? " " + J.N(i, "price") + "p" : ""))));
+
+                var pending = items.Where(item => market.Item(J.S(item, "slug")) != null &&
+                    (market.Price(J.S(item, "slug"), false) is not { } quote || quote.T < quoteRefreshAfter ||
+                        quote.Sell != J.Get(item, "price")?.GetValue<long>())).ToList();
+                bool SameScan() => Current() && J.D(rewards["t"]) == started;
+                for (var attempt = 0; attempt < 8 && !Offline && pending.Count > 0; attempt++)
                 {
-                    if (items.All(i => J.Get(i, "price") != null || J.S(i, "slug") == null)) break;
+                    lock (sync) if (!SameScan()) break;
                     await Task.Delay(400, cancellation);
-                    foreach (var item in items) if (Market.Price(J.S(item, "slug"), false)?.Sell is { } price) item["price"] = price;
+                    var changed = false;
+                    pending.RemoveAll(item =>
+                    {
+                        if (market.Price(J.S(item, "slug"), false) is not { } quote || quote.T < quoteRefreshAfter) return false;
+                        if (J.Get(item, "price")?.GetValue<long>() != quote.Sell)
+                        {
+                            item["price"] = quote.Sell;
+                            changed = true;
+                        }
+                        return true;
+                    });
+                    if (!changed) continue;
                     result["items"] = J.Array(items); result["best"] = Best();
                     lock (sync)
                     {
-                        if (!Current()) break;
-                        rewards = result.DeepClone();
+                        if (!SameScan()) break;
                         History.Record(result, accountKey);
+                        rewards = result.DeepClone();
                     }
                     OverlayUpdated?.Invoke("rewards", result.DeepClone());
                 }
@@ -213,17 +241,24 @@ public sealed partial class CompanionRuntime
             lock (sync)
             {
                 if (!Current()) return new JsonObject();
+                if (!scannerHeld)
+                {
+                    if (J.D(rewards["t"]) != started) return new JsonObject();
+                    Event("Reward prices could not be updated.", "error");
+                    return rewards.DeepClone();
+                }
                 rewards = error;
                 if (automatic) Event("Automatic reward scan: " + message, "error");
             }
             return error.DeepClone();
         }
-        finally { screen?.Dispose(); ocrGate.Release(); }
+        finally { screen?.Dispose(); if (scannerHeld) ocrGate.Release(); }
     }
     public async Task<JsonNode> ScanRiven(CancellationToken cancellation, string? savedImage = null, double? imageScale = null)
     {
         var capture = BeginRivenRead(savedImage == null);
         await ocrGate.WaitAsync(cancellation);
+        var scannerHeld = true;
         try
         {
             var ocrExecutable = Ocr.Executable ?? throw new InventoryException("Install the optional OCR files in Settings to use screen scanning and overlays.");
@@ -243,6 +278,8 @@ public sealed partial class CompanionRuntime
                 overall = graded.Length > 0 && graded.All(g => !g.OutOfRange && !g.SignConflict) ? RivenService.Grade(graded.Average(g => g.Deviation)) : null, traded = Rivens.Traded(weapon.Name), market = (object?)null, marketError = Offline ? "Listings unavailable offline." : null, ocr = raw, error = (string?)null });
             if (!StoreRiven(capture, result)) return new JsonObject();
             if (savedImage == null && J.B(config["riven_overlay_enabled"])) OverlayRequested?.Invoke(new("riven", result.DeepClone(), frame.X, frame.Y, frame.Bitmap.Width, frame.Bitmap.Height, unit, (int)J.N(config, "riven_overlay_seconds", 20), false, J.S(config, "overlay_backend") ?? "auto", frame.CoordinateScale));
+            scannerHeld = false;
+            ocrGate.Release();
             if (!Offline)
             {
                 try { result["market"] = await Market.RivenListings(weapon, graded.Where(g => !g.Negative).Select(g => g.Stat), cancellation); }
@@ -254,7 +291,7 @@ public sealed partial class CompanionRuntime
         }
         catch (Exception e) when (!cancellation.IsCancellationRequested && e is IOException or InventoryException or TaskCanceledException)
         { var error = J.Node(new { t = J.Now, stats = Array.Empty<object>(), error = e is InventoryException ? e.Message : "Screen capture/OCR failed or timed out." }); return StoreRiven(capture, error) ? error : new JsonObject(); }
-        finally { ocrGate.Release(); }
+        finally { if (scannerHeld) ocrGate.Release(); }
     }
     private async Task TestOverlay(CancellationToken cancellation)
     {

@@ -1262,6 +1262,74 @@ public static class IntegrationTests
     }
     public static void RegisterOcr(Action<string, Action> test)
     {
+        test("Slow notifications and quotes do not block the next reward overlay", () => InDirectory(directory =>
+        {
+            const string name = "Braton Prime Barrel";
+            const string marketItemsUrl = "https://api.warframe.market/v2/items";
+            var marketDirectory = Path.Combine(directory, "cache", "market-pc");
+            var marketItemsKey = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(Encoding.UTF8.GetBytes(marketItemsUrl)));
+            CachedJson.AtomicWrite(Path.Combine(marketDirectory, marketItemsKey + ".json"),
+                """{"data":[{"slug":"braton_prime_barrel","gameRef":"/Barrel","ducats":15}]}"""u8.ToArray());
+            CachedJson.AtomicWrite(Path.Combine(marketDirectory, "prices.json"), System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(new Dictionary<string, MarketPrice>
+            {
+                ["braton_prime_barrel"] = new(12, 12, null, J.Now - 3600)
+            }, J.Options));
+            var log = Path.Combine(directory, "EE.log");
+            File.WriteAllText(log, "");
+            var settings = Settings.Defaults();
+            settings["ee_log_path"] = log;
+            settings["notify"] = true;
+            new StateStore(Path.Combine(directory, "state.sqlite")).Write("settings", settings);
+            var handler = new RewardQuoteHandler();
+            var runtime = new CompanionRuntime(directory, false, false, null, handler) { FindGameProcess = () => 123 };
+            using var finishNotification = new ManualResetEventSlim();
+            var firstShown = new TaskCompletionSource<OverlayRequest>(TaskCreationOptions.RunContinuationsAsynchronously);
+            var secondShown = new TaskCompletionSource<OverlayRequest>(TaskCreationOptions.RunContinuationsAsynchronously);
+            var notifying = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var repriced = new TaskCompletionSource<JsonNode>(TaskCreationOptions.RunContinuationsAsynchronously);
+            int notifications = 0, updates = 0;
+            try
+            {
+                runtime.Market.Load().GetAwaiter().GetResult();
+                var relic = new GameRelic("Lith T1");
+                relic.Rewards["/Barrel"] = new("/Barrel", name, null, null);
+                runtime.Catalog.Relics.Add(relic.Name, relic);
+                runtime.CaptureRewardFrame = (_, _) => Task.FromResult(RewardFrame(name));
+                runtime.OverlayRequested += request =>
+                {
+                    if (!firstShown.TrySetResult(request)) secondShown.TrySetResult(request);
+                };
+                runtime.NotificationRequested += (_, _) =>
+                {
+                    if (Interlocked.Increment(ref notifications) != 1) return;
+                    notifying.TrySetResult();
+                    finishNotification.Wait(TimeSpan.FromSeconds(15));
+                };
+                runtime.OverlayUpdated += (_, result) => { Interlocked.Increment(ref updates); repriced.TrySetResult(result); };
+                runtime.StartGameWatcher();
+                const string ready = "ProjectionRewardChoice.lua: Got rewards\n";
+                File.AppendAllText(log, ready);
+                notifying.Task.WaitAsync(TimeSpan.FromSeconds(10)).GetAwaiter().GetResult();
+                Check(firstShown.Task.IsCompletedSuccessfully, "The notification delayed the first overlay");
+                handler.Requested.Task.WaitAsync(TimeSpan.FromSeconds(5)).GetAwaiter().GetResult();
+                File.AppendAllText(log, "Relic reward screen shut down\n" + ready);
+                var second = secondShown.Task.WaitAsync(TimeSpan.FromSeconds(6)).GetAwaiter().GetResult();
+                Check(J.N(J.A(second.Result, "items").Single(), "price") == 12 && updates == 0, "A waiting quote prevented immediate use of a saved price");
+                handler.Finish.TrySetResult();
+                var updated = repriced.Task.WaitAsync(TimeSpan.FromSeconds(4)).GetAwaiter().GetResult();
+                Check(J.S(updated, "screenId") == J.S(second.Result, "screenId") &&
+                    J.N(J.A(updated, "items").Single(), "price") == 25, "The new quote did not reach the current overlay");
+                finishNotification.Set();
+            }
+            finally
+            {
+                finishNotification.Set();
+                handler.Finish.TrySetResult();
+                runtime.DisposeAsync().AsTask().GetAwaiter().GetResult();
+            }
+            Check(updates == 1 && notifications == 2 && runtime.History.Entries.Select(row => J.N(J.A(row, "drops").Single(), "price")).SequenceEqual(new long[] { 12, 25 }),
+                "A slow lookup rewrote an older screen or recorded a duplicate");
+        }));
         test("An early reward frame with missing labels retries after readiness without recording twice", () => InDirectory(directory =>
         {
             var log = Path.Combine(directory, "EE.log");
@@ -1277,20 +1345,11 @@ public static class IntegrationTests
             int frames = 0, requests = 0;
             try
             {
-                using var fontStream = typeof(IntegrationTests).Assembly.GetManifestResourceStream("OcrTestFont.ttf")!;
-                using var typeface = SkiaSharp.SKTypeface.FromStream(fontStream);
-                using var font = new SkiaSharp.SKFont(typeface, 21);
-                using var paint = new SkiaSharp.SKPaint { Color = SkiaSharp.SKColors.White };
                 runtime.CaptureRewardFrame = (_, _) =>
                 {
                     var number = Interlocked.Increment(ref frames);
-                    var bitmap = new SkiaSharp.SKBitmap(1920, 1080, SkiaSharp.SKColorType.Bgra8888, SkiaSharp.SKAlphaType.Opaque);
-                    using var canvas = new SkiaSharp.SKCanvas(bitmap);
-                    canvas.Clear(SkiaSharp.SKColors.Black);
-                    if (number >= 2) canvas.DrawRect(844, 476, 232, 4, paint);
                     if (number == 2) File.AppendAllText(log, "ProjectionRewardChoice.lua: Got rewards\n");
-                    if (number >= 3) canvas.DrawText(name, 855, 447, SkiaSharp.SKTextAlign.Left, font, paint);
-                    return Task.FromResult(new CapturedScreen(bitmap, 0, 0));
+                    return Task.FromResult(RewardFrame(number >= 3 ? name : null, number >= 2));
                 };
                 var shown = new TaskCompletionSource<OverlayRequest>(TaskCreationOptions.RunContinuationsAsynchronously);
                 runtime.OverlayRequested += request => { Interlocked.Increment(ref requests); shown.TrySetResult(request); };
@@ -1322,6 +1381,36 @@ public static class IntegrationTests
             var riven = OcrReader.ParseRiven(text, ["Boltor", "Braton"]); Check(riven.Weapon == "Boltor" && riven.Stats.Length == 3, "Riven image was not recognized");
         });
     }
+    private static CapturedScreen RewardFrame(string? name, bool showCards = true)
+    {
+        var bitmap = new SkiaSharp.SKBitmap(1920, 1080, SkiaSharp.SKColorType.Bgra8888, SkiaSharp.SKAlphaType.Opaque);
+        using var canvas = new SkiaSharp.SKCanvas(bitmap);
+        using var paint = new SkiaSharp.SKPaint { Color = SkiaSharp.SKColors.White };
+        canvas.Clear(SkiaSharp.SKColors.Black);
+        if (showCards) canvas.DrawRect(844, 476, 232, 4, paint);
+        if (name != null)
+        {
+            using var stream = typeof(IntegrationTests).Assembly.GetManifestResourceStream("OcrTestFont.ttf")!;
+            using var typeface = SkiaSharp.SKTypeface.FromStream(stream);
+            using var font = new SkiaSharp.SKFont(typeface, 21);
+            canvas.DrawText(name, 855, 447, SkiaSharp.SKTextAlign.Left, font, paint);
+        }
+        return new(bitmap, 0, 0);
+    }
+
+    private sealed class RewardQuoteHandler : HttpMessageHandler
+    {
+        public TaskCompletionSource Requested { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public TaskCompletionSource Finish { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            Check(request.RequestUri?.AbsolutePath == "/v2/orders/item/braton_prime_barrel/top", "Wrong price request");
+            Requested.TrySetResult();
+            await Finish.Task.WaitAsync(cancellationToken);
+            return new(HttpStatusCode.OK) { Content = new StringContent("""{"data":{"sell":[{"platinum":25}],"buy":[]}}""") };
+        }
+    }
+
     public static void RegisterRewardImage(Action<string, Action> test, string path, string cachePath, string[]? expected, bool openOnly)
     {
         test("External reward screenshot through automatic log trigger, OCR, history and overlay", () => InDirectory(directory =>
