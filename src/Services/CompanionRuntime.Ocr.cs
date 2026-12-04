@@ -24,6 +24,8 @@ public sealed partial class CompanionRuntime
         var next = (gameSession, playingKey ?? registry.Active);
         if (overlayContext == next) return;
         overlayContext = next;
+        rewardScreenId = null;
+        rewardScanDue = null;
         Interlocked.Increment(ref rewardGeneration);
         rivenGeneration++;
         ScanContextChanged?.Invoke();
@@ -66,6 +68,7 @@ public sealed partial class CompanionRuntime
     private string? rewardScreenId;
     private double rewardOpenedAt;
     private long? rewardScanDue;
+    private long rewardFallbackAt;
     private Task? automaticOcr;
     internal Func<string, CancellationToken, Task<CapturedScreen>> CaptureRewardFrame { get; set; } = ScreenCapture.Capture;
     public event Action<OverlayRequest>? OverlayRequested;
@@ -74,6 +77,16 @@ public sealed partial class CompanionRuntime
     public Func<JsonNode>? RegisterHotkeys { get; set; }
     public Func<JsonNode>? HotkeyStatus { get; set; }
     private bool RewardScanPending(long now) => rewardScreenId != null && rewardScanDue <= now;
+
+    private TimeSpan NextGamePollDelay()
+    {
+        lock (sync)
+        {
+            if (rewardScreenId == null || rewardScanDue is not { } due) return GamePollInterval;
+            // A busy scanner may become free between log writes.
+            return TimeSpan.FromMilliseconds(Math.Min(GamePollInterval.TotalMilliseconds, Math.Max(200, due - Environment.TickCount64)));
+        }
+    }
 
     internal bool TryReserveRewardScan(long now, SemaphoreSlim scanner)
     {
@@ -84,13 +97,15 @@ public sealed partial class CompanionRuntime
 
     private void StartPendingRewardScan(long now, bool enabled)
     {
+        string? screenId;
         lock (sync)
         {
             if (!RewardScanPending(now)) return;
             if (!enabled || Ocr.Executable == null) { rewardScanDue = null; return; }
             if (!TryReserveRewardScan(now, ocrGate)) return;
+            screenId = rewardScreenId;
         }
-        automaticOcr = ReadRewards(true, stop.Token, null, null);
+        automaticOcr = ReadRewards(true, stop.Token, null, null, screenId);
     }
     private GameView PlayingView()
     {
@@ -101,23 +116,31 @@ public sealed partial class CompanionRuntime
         if (!await ocrGate.WaitAsync(0, cancellation)) return J.Node(new { busy = true, items = Array.Empty<object>(), error = "A scan is already running." });
         return await ReadRewards(automatic, cancellation, savedImage, imageScale);
     }
-    private async Task<JsonNode> ReadRewards(bool automatic, CancellationToken cancellation, string? savedImage, double? imageScale)
+    private async Task<JsonNode> ReadRewards(bool automatic, CancellationToken cancellation, string? savedImage, double? imageScale, string? reservedScreen = null)
     {
         string? accountKey;
         string? screenId;
-        long generation, session;
-        lock (sync) { accountKey = playingKey ?? registry.Active; screenId = rewardScreenId; generation = rewardGeneration; session = gameSession; }
+        long generation, session, layoutDeadline;
+        lock (sync)
+        {
+            accountKey = playingKey ?? registry.Active; screenId = rewardScreenId; generation = rewardGeneration; session = gameSession;
+            layoutDeadline = Math.Max(Environment.TickCount64, automatic ? rewardFallbackAt : 0) + 12000;
+        }
         bool Current() => generation == rewardGeneration && session == gameSession && accountKey == (playingKey ?? registry.Active);
         var started = J.Now; CapturedScreen? screen = null;
         try
         {
+            if (reservedScreen != null && reservedScreen != screenId) return new JsonObject();
             var ocrExecutable = Ocr.Executable ?? throw new InventoryException("Install the optional OCR files in Settings to use screen scanning and overlays.");
             OverlayHidden?.Invoke(); var config = GetSettings(); RewardLayout? layout;
+            bool earlyFrame;
             do
             {
+                if (generation != Interlocked.Read(ref rewardGeneration)) return new JsonObject();
+                lock (sync) earlyFrame = automatic && Environment.TickCount64 < rewardFallbackAt;
                 screen?.Dispose(); screen = savedImage == null ? await CaptureRewardFrame(J.S(config, "screenshot_tool") ?? "auto", cancellation) : ScreenCapture.ReadSaved(savedImage); layout = NativeEngine.Layout(screen.Bitmap, imageScale ?? Log.Scale);
-                if (layout != null || savedImage != null || !automatic || J.Now - started > 12 || generation != Interlocked.Read(ref rewardGeneration)) break;
-                await Task.Delay(250, cancellation);
+                if (layout != null || savedImage != null || !automatic || Environment.TickCount64 >= layoutDeadline) break;
+                await Task.Delay(earlyFrame ? 500 : 250, cancellation);
             } while (true);
             if (generation != Interlocked.Read(ref rewardGeneration)) return new JsonObject();
             var view = PlayingView(); var names = Catalog.Relics.Values.SelectMany(r => r.Rewards.Values).GroupBy(r => r.Name).Select(g => g.First()).ToDictionary(r => r.Name);
@@ -129,7 +152,15 @@ public sealed partial class CompanionRuntime
                 var left = screen.Bitmap.Width / 2.0 - cards * width / 2 + slot * width;
                 var rectangle = new SKRectI((int)left, (int)(layout == null ? screen.Bitmap.Height * .27 : screen.Bitmap.Height / 2.0 - 150 * unit), (int)(left + width), (int)(layout == null ? screen.Bitmap.Height * .56 : screen.Bitmap.Height / 2.0 - 78 * unit));
                 (string? Name, double Score) best = (null, 0);
-                foreach (var variant in new[] { 2, 3, 4, 0 }) { var read = await ScreenCapture.Text(screen.Bitmap, rectangle, 6, variant, cancellation, ocrExecutable); text.Add(read); var match = OcrReader.Match(read, names.Keys); if (match.Score > best.Score) best = match; if (best.Score >= .98) break; }
+                foreach (var variant in new[] { 2, 3, 4, 0 })
+                {
+                    if (generation != Interlocked.Read(ref rewardGeneration)) return new JsonObject();
+                    var read = await ScreenCapture.Text(screen.Bitmap, rectangle, 6, variant, cancellation, ocrExecutable);
+                    text.Add(read);
+                    var match = OcrReader.Match(read, names.Keys);
+                    if (match.Score > best.Score) best = match;
+                    if (best.Score >= .98) break;
+                }
                 if (best.Name == null || best.Score < .9 && items.Any(i => J.S(i, "name") == best.Name)) continue;
                 var reward = names[best.Name]; var uid = Catalog.Aliases.GetValueOrDefault(reward.Uid) ?? reward.Uid; var part = Catalog.Parts.GetValueOrDefault(uid); var slug = Market.Slug(uid, reward.Slug, reward.Name);
                 var (have, needed) = view.RewardCardBalance(reward.Uid, uid, part);
@@ -141,6 +172,13 @@ public sealed partial class CompanionRuntime
             lock (sync)
             {
                 if (!Current()) return new JsonObject();
+                // Card borders can appear before their labels. Retry a partial early frame
+                // once the game signals readiness or the regular fallback becomes due.
+                if (earlyFrame && (items.Count < cards || items.Any(item => J.D(item["score"]) < .9)))
+                {
+                    rewardScanDue = rewardFallbackAt;
+                    return new JsonObject();
+                }
                 result["scanSession"] = session;
                 result["scanGeneration"] = generation;
                 rewards = result.DeepClone();

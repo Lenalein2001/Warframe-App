@@ -171,11 +171,16 @@ public sealed partial class CompanionRuntime
                     rewardOpenedAt = at;
                     rewardScreenId = Guid.NewGuid().ToString("N");
                     RefreshFarmingHud();
-                    // Some game versions emit only the opening or countdown marker.
-                    rewardScanDue = Environment.TickCount64 + 6000;
+                    // The cards can already be visible even when the ready marker never arrives.
+                    rewardScanDue = 0;
+                    rewardFallbackAt = Environment.TickCount64 + 6000;
                     opened = true;
                 }
-                if (signal.Value == "ready" && rewardScanDue.HasValue) rewardScanDue = 0;
+                if (signal.Value == "ready")
+                {
+                    rewardFallbackAt = 0;
+                    if (rewardScanDue.HasValue) rewardScanDue = 0;
+                }
             }
             else if (signal.Kind == "rewards-closed")
             {
@@ -298,7 +303,7 @@ public sealed partial class CompanionRuntime
             catch (OperationCanceledException) when (stop.IsCancellationRequested) { break; }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException or InventoryException or JsonException or HttpRequestException)
             { Event("Game integration: " + (e is InventoryException ? e.Message : e.GetType().Name), "error"); }
-            try { await changes.Wait(GamePollInterval, stop.Token); } catch (OperationCanceledException) { break; }
+            try { await changes.Wait(NextGamePollDelay(), stop.Token); } catch (OperationCanceledException) { break; }
         }
         Log.Signal -= LogSignal; Log.Reset -= ResetLogSession;
     }
