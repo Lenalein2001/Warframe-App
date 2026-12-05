@@ -17,7 +17,7 @@ import market from "./pages/market.js";
 import farming from "./pages/farming.js";
 import inventory from "./pages/inventory.js";
 import kim from "./pages/kim.js";
-import { visibleKimAdvice } from "./kim-guide.mjs";
+import { bestVisibleReplies, matchVisibleOpeners, visibleKimMenu } from "./kim-guide.mjs";
 import settings from "./pages/settings.js";
 
 export const PAGES = [home, mastery, primes, relics, fissures, world, standing, foundry, market, rivens, farming, inventory, kim, settings];
@@ -376,14 +376,22 @@ setInterval(() => { if (!document.hidden) poll(); }, 5000);
 document.addEventListener("visibilitychange", () => { if (!document.hidden) poll(); });
 
 // Fixed diagnostic marker; no profile data crosses the native bridge.
+let kimReadVersion = 0;
 window.external?.receiveMessage?.(async message => {
   try {
     const { kind, id } = JSON.parse(message);
     if (kind !== "kim-menu" || !id) return;
+    const version = ++kimReadVersion;
     const lines = await api("kim/menu", { id });
     if (!Array.isArray(lines) || !lines.length) return;
-    const advice = await visibleKimAdvice(lines);
-    if (advice) await api("kim/hint", { id, ...advice });
+    const menu = await visibleKimMenu(lines);
+    if (!menu || version !== kimReadVersion) return;
+    const { contact, graph, match } = menu;
+    const replies = bestVisibleReplies(graph, match);
+    const openings = await matchVisibleOpeners(graph, [match.start], lines);
+    if (version !== kimReadVersion) return;
+    kim.acceptLiveMenu(menu, openings, replies);
+    if (replies.length) await api("kim/hint", { id, contact: contact.name, replies });
   } catch {
     // The overlay stays hidden if the menu or guide cannot be read.
   }

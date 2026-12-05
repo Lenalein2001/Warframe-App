@@ -394,6 +394,7 @@ public sealed partial class CompanionRuntime : IAsyncDisposable
             case "foundry/built":
                 lock (sync) { var action = RecordInventoryAction(path, body); RefreshFarmingHud(); return action; }
             case "riven/scan": return await ScanRiven(cancellation);
+            case "kim/transcript": return await KimTranscript(body, cancellation);
             case "kim/menu": return KimMenu(J.S(body, "id"));
             case "kim/hint": PresentKimHint(body); return new JsonObject();
             case "kim/scan":

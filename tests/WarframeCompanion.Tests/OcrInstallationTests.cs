@@ -27,8 +27,10 @@ internal static class OcrInstallationTests
             using var chat = new SkiaSharp.SKCanvas(menu);
             chat.Clear(SkiaSharp.SKColors.White);
             paint.Color = SkiaSharp.SKColors.Black;
+            chat.DrawText("Good morning, friend.", 20, 70, SkiaSharp.SKTextAlign.Left, font, paint);
             chat.DrawText("* Ask about tomorrow", 20, 185, SkiaSharp.SKTextAlign.Left, font, paint);
-            var replies = await KimMenuFrame.ReadReplies(menu, new(0, 0, 1000, 250), executable, default);
+            var replies = await KimMenuFrame.ReadChat(menu, new(0, 0, 1000, 250), executable, default);
+            Check(replies.Any(row => row is { Text: "Good morning, friend.", Bullet: null }), "Packaged OCR missed the opening message");
             Check(replies.Any(row => row is { Text: "Ask about tomorrow", Bullet: not null }), "Packaged OCR missed the automatic reply");
             foreach (var format in new[] { SkiaSharp.SKEncodedImageFormat.Png, SkiaSharp.SKEncodedImageFormat.Jpeg })
             {

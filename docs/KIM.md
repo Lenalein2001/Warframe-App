@@ -1,14 +1,20 @@
 # KIM guide
 
-Open **KIM**, choose a contact, and select a conversation. **Recommended paths** shows the first reply and its follow-ups in order. Tied replies stay visible, and paths that are best under different conditions stay available. If you're already in the middle of a chat, one English line can take you to the matching choice. **Unlocks** lists chats that set, clear, or increment a condition. **Gifts** sorts the six original Hex members' liked gifts by Chemistry or by Hollars per point.
+## Plan before opening a chat
 
-The guide works from the bundled snapshot and the conditions you enter. Reply numbers identify branches in the guide. Use the paraphrases or the topic, length and format clues to identify replies when the game's order differs. Long comparisons show the route count and let you browse the remaining paths. Unknown game checks stay conditional, and loops or capped searches show an incomplete result.
+Choose a contact in **KIM**. For contacts you can date, the planner defaults to **Pursue romance**. It favors paths that open or advance a relationship, then ranks comparable outcomes by Chemistry. Switch to **Most Chemistry** to rank by points alone. Your choice carries over to other contacts for the session. **Chats that open romance** lists conversations that can change your chances.
 
-To match the exact choices on screen, select the contact and choose **Read a screenshot**. Include all visible replies in an English PNG or JPEG. The optional OCR tool reads the file locally, and the guide uses the order shown in the image. This works for player-initiated chats as well. Choose a new screenshot at the next reply menu if you want to confirm its exact wording and order.
+Type part of an opening line in **Search opening lines** to find the conversation. Opening a chat shows the recommended reply and its full exchange through the ending. When replies tie, switch between them or choose the requirements that match your history. Your follow-up replies are highlighted in the transcript.
 
-On Windows, **Settings > Overlays and hotkeys > Show KIM reply hints automatically** uses the same optional OCR tool to watch for a KIM menu while Warframe is in the foreground. Use borderless or windowed mode and English dialogue. It reads a changed menu once it settles, and hides the old hint when the menu changes or Warframe loses focus. If a conversation or its best reply depends on information the guide cannot confirm, use the KIM tab to compare its conditions.
+**Browse all replies** includes lower-scoring follow-ups. When routes depend on earlier choices, use the linked **Unlocks** pages to find where those flags change. **Your conditions** lets you narrow the advice to your progress. **Gifts** sorts a contact's liked gifts by Chemistry or cost per point.
 
-The overlay reads visible pixels locally and you make every choice. It does not read process memory, intercept network traffic, submit inputs or retain screen captures. Digital Extremes treats third-party software as use-at-your-own-risk. This feature is off by default. [Digital Extremes' third-party software policy](https://support.warframe.com/hc/en-us/articles/360030014351-Third-Party-Software-and-You)
+Selecting a contact loads their conversations automatically and opens the first one. Each conversation is listed by its opening line, including chats you start. Choose a reply to read the next exchange, or select **Read through the ending** on a path to see the entire conversation for those choices and conditions. The first visit downloads the English dictionary and the contact's dialogue from the same revision as the bundled guide. Later visits can use the local cache offline. If the download fails, the guide still shows reply clues and offers a retry. **Read wiki transcript** opens the wiki's own notes.
+
+## Follow a chat as you play
+
+On Windows, turn on **Settings > Overlays and hotkeys > Show KIM reply hints automatically** and use English dialogue in borderless or windowed mode. When a menu settles, KIM shows the opening if it is visible and the replies it can match. **Follow in guide** keeps the walkthrough on the menus read in Warframe. The overlay clears when the menu changes or Warframe loses focus. If the best reply depends on an unknown condition, open the guide to compare paths. You can also paste a line to find its conversation.
+
+The overlay reads visible pixels locally and you make every choice. It does not read process memory, intercept network traffic, submit inputs or retain screen captures. Matched wording stays in memory for the app session. Digital Extremes treats third-party software as use-at-your-own-risk. This feature is off by default. [Digital Extremes' third-party software policy](https://support.warframe.com/hc/en-us/articles/360030014351-Third-Party-Software-and-You)
 
 ## Sources
 

@@ -61,13 +61,18 @@ internal static class KimMenuFrame
         return hash;
     }
 
-    internal static async Task<KimScreenshot.Line[]> ReadReplies(SKBitmap frame, SKRectI pane, string executable, CancellationToken cancellation)
+    internal static async Task<KimScreenshot.Line[]> ReadChat(SKBitmap frame, SKRectI pane, string executable, CancellationToken cancellation)
     {
-        var choices = new SKRectI(pane.Left, pane.Top + pane.Height * 55 / 100, pane.Right, pane.Bottom);
+        var chat = new SKRectI(pane.Left, pane.Top + pane.Height / 12, pane.Right, pane.Bottom);
+        var choiceTop = pane.Top + pane.Height * 55 / 100 - chat.Top;
         using var bitmap = new SKBitmap();
-        if (!frame.ExtractSubset(bitmap, choices)) return [];
+        if (!frame.ExtractSubset(bitmap, chat)) return [];
         using var enlarged = bitmap.Width < 950 ? bitmap.Resize(new SKImageInfo(bitmap.Width * 2, bitmap.Height * 2),
             new SKSamplingOptions(SKCubicResampler.CatmullRom)) : null;
-        return await KimScreenshot.ReadBitmap(enlarged ?? bitmap, executable, cancellation, seconds: 3);
+        if (enlarged != null) choiceTop *= 2;
+        var lines = await KimScreenshot.ReadBitmap(enlarged ?? bitmap, executable, cancellation, seconds: 3);
+        // Earlier messages can supply the opening, but only the lower pane
+        // supplies the current reply buttons.
+        return lines.Select(line => line.Y < choiceTop ? line with { Bullet = null } : line).ToArray();
     }
 }

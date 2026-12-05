@@ -55,7 +55,7 @@ internal static class KimOverlayTests
             Check(thumbnail != null && KimMenuFrame.Find(thumbnail) != null);
             var pane = KimMenuFrame.Find(capture.Bitmap) ?? throw new Exception("KIM pane was missed.");
             var executable = ScreenCapture.Which("tesseract") ?? throw new Exception("Tesseract is required for KIM replay.");
-            var rows = KimMenuFrame.ReadReplies(capture.Bitmap, pane, executable, CancellationToken.None).GetAwaiter().GetResult();
+            var rows = KimMenuFrame.ReadChat(capture.Bitmap, pane, executable, CancellationToken.None).GetAwaiter().GetResult();
             Check(rows.Any(row => row.Bullet.HasValue));
             Console.WriteLine(J.Node(rows).ToJsonString());
         });

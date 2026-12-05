@@ -1,4 +1,4 @@
-// The graph contains mechanics and English fingerprints. No game dialogue is rendered.
+// The bundled graph contains mechanics and one-way English fingerprints.
 const bundledData = new Map();
 export function loadKimData(name) {
   if (!bundledData.has(name)) bundledData.set(name, fetch(`/data/kim/${encodeURIComponent(name)}.json`)
@@ -17,6 +17,17 @@ const paths = node => {
   if (kind === "&" || kind === "%") return next.flatMap(([, targets]) => targets);
   return next;
 };
+
+export function dialogueOpeners(graph, start) {
+  const pending = new Set([start]);
+  const first = [];
+  for (const id of pending) {
+    const node = graph.nodes[id];
+    if (node[0] === "r" || node[0] === "m" && (graph.lookup[id] || graph.transcript?.[id])) first.push(id);
+    else for (const next of paths(node)) pending.add(next);
+  }
+  return first;
+}
 
 export function prepareGraph(graph) {
   const incoming = graph.nodes.map(() => []);
@@ -155,7 +166,9 @@ export function requirements(state) {
   ].sort((a, b) => a.key.localeCompare(b.key));
 }
 
-export function rankReplies(graph, options, state) {
+const dialogueTraces = new WeakMap();
+
+export function rankReplies(graph, options, state, { allGains = false, transcript = false } = {}) {
   const alreadyKnown = new Map(requirements(state).map(({ key, label }) => [key, label]));
   return options.map((id, index) => {
     const start = { ...state, choices: [...state.choices, { id, number: index + 1 }], visited: [...state.visited, id] };
@@ -169,12 +182,14 @@ export function rankReplies(graph, options, state) {
         const conditions = requirements(outcome);
         const effects = outcome.effects.slice(state.effects.length);
         const gain = outcome.gain - state.gain;
-        const signature = JSON.stringify([conditions, effects]);
+        const signature = JSON.stringify(allGains ? [conditions, effects, gain] : [conditions, effects]);
         const previous = best.get(signature);
         if (previous && gain < previous.gain) continue;
         const group = previous?.gain === gain ? previous : { gain, conditions, effects, paths: new Map() };
         const steps = outcome.choices.slice(state.choices.length + 1);
-        group.paths.set(JSON.stringify(steps), steps);
+        const trace = transcript ? outcome.visited.filter(id => ["m", "r"].includes(graph.nodes[id][0])) : null;
+        if (trace) dialogueTraces.set(steps, trace);
+        group.paths.set(JSON.stringify(trace ? [steps, trace] : steps), steps);
         best.set(signature, group);
       }
     }
@@ -186,21 +201,22 @@ export function rankReplies(graph, options, state) {
   });
 }
 
-export function recommendReplies(ranked) {
-  const candidates = ranked.flatMap((reply, index) => reply.outcomes.map(outcome => ({ index, outcome })));
-  candidates.sort((a, b) => b.outcome.gain - a.outcome.gain);
+export function recommendReplies(ranked, priority = () => 0) {
+  const candidates = ranked.flatMap((reply, index) => reply.outcomes.map(outcome => ({ index, outcome, priority: priority(outcome) })));
+  const compare = (a, b) => b.priority - a.priority || b.outcome.gain - a.outcome.gain;
+  candidates.sort(compare);
   const recommended = [];
   const checked = new Map();
   for (const candidate of candidates) {
     const { gain, conditions } = candidate.outcome;
-    const key = JSON.stringify([gain, conditions]);
+    const key = JSON.stringify([candidate.priority, gain, conditions]);
     if (!checked.has(key)) {
-      const higher = recommended.filter(row => row.outcome.gain > gain).map(row => row.outcome.conditions);
+      const higher = recommended.filter(row => compare(row, candidate) < 0).map(row => row.outcome.conditions);
       checked.set(key, conditionsCovered(conditions, higher));
     }
     if (!checked.get(key)) recommended.push(candidate);
   }
-  return recommended;
+  return recommended.map(({ index, outcome }) => ({ index, outcome }));
 }
 
 function conditionsCovered(conditions, higher) {
@@ -209,7 +225,7 @@ function conditionsCovered(conditions, higher) {
     fixed.has(key) ? fixed.get(key) === label : value !== "counter"))
     .map(checks => checks.filter(({ key }) => !fixed.has(key)));
 
-  // Two higher-gain routes can cover both values of a flag. Counter comparisons
+  // Two higher-ranked routes can cover both values of a flag. Counter comparisons
   // require matching ranges here so a lower route remains visible if in doubt.
   let budget = 1024;
   function covered(choices) {
@@ -229,10 +245,31 @@ export function groupRoutes(outcomes) {
     for (const steps of paths) {
       const key = JSON.stringify([gain, steps]);
       if (!grouped.has(key)) grouped.set(key, { gain, steps, variants: [] });
-      grouped.get(key).variants.push({ conditions, effects });
+      grouped.get(key).variants.push({ conditions, effects, trace: dialogueTraces.get(steps) });
     }
   }
   return [...grouped.values()];
+}
+
+// Recommendations also contain fallbacks for unmet requirements. Only outcomes
+// tied on both the goal and Chemistry belong in the top-path chooser.
+export function topReplyPaths(recommended, priority = () => 0) {
+  const replies = new Map();
+  const best = recommended[0]?.outcome;
+  if (!best) return replies;
+  const bestPriority = priority(best);
+  for (const { index, outcome } of recommended) {
+    if (outcome.gain !== best.gain || priority(outcome) !== bestPriority) continue;
+    if (!replies.has(index)) replies.set(index, new Map());
+    const situations = replies.get(index);
+    const key = JSON.stringify(outcome.conditions);
+    if (!situations.has(key)) situations.set(key, { conditions: outcome.conditions, paths: [] });
+    const { paths } = situations.get(key);
+    for (const steps of outcome.paths) {
+      paths.push({ steps, trace: dialogueTraces.get(steps), outcome });
+    }
+  }
+  return replies;
 }
 
 function locate(graph, ids) {
@@ -267,6 +304,50 @@ export function normalizeLine(line) {
 async function digest(tokens) {
   const bytes = await globalThis.crypto.subtle.digest("SHA-256", new TextEncoder().encode(tokens.join(" ")));
   return Array.from(new Uint8Array(bytes, 0, 10), x => x.toString(16).padStart(2, "0")).join("");
+}
+
+export async function matchReferenceLines(lines, fingerprints) {
+  const found = new Map();
+  for (let i = 0; i < lines.length; i += 192) {
+    const entries = await Promise.all(lines.slice(i, i + 192).map(async raw => {
+      if (typeof raw !== "string" || raw.length > 4000) return null;
+      const line = raw.trim();
+      const tokens = normalizeLine(line);
+      return tokens.length ? [await digest(tokens), line] : null;
+    }));
+    for (const entry of entries) {
+      if (!entry || !fingerprints.has(entry[0])) continue;
+      const [hash, line] = entry;
+      // Same normalized words can have different punctuation or casing.
+      if (!found.has(hash)) found.set(hash, line);
+      else if (found.get(hash) !== line) found.set(hash, null);
+    }
+  }
+  for (const [hash, line] of found) if (line === null) found.delete(hash);
+  return found;
+}
+
+export async function matchVisibleOpeners(graph, starts, lines) {
+  const ids = [...new Set(starts.flatMap(start => dialogueOpeners(graph, start)))];
+  const fingerprints = new Set(ids.map(id => graph.lookup[id]?.[0]).filter(Boolean));
+  if (!fingerprints.size) return new Map();
+  const messages = lines.filter(line => line.bullet == null);
+  const candidates = [];
+  for (const [index, first] of messages.entries()) {
+    let text = first.text;
+    let last = first;
+    candidates.push(text);
+    // Wrapped NPC text keeps its left edge and stays close to the previous row.
+    for (const next of messages.slice(index + 1, index + 4)) {
+      if (next.y <= last.y || next.y - last.y > 1.65 * Math.max(next.height, last.height) ||
+          Math.abs(next.x - first.x) > first.height / 2) break;
+      text += " " + next.text;
+      candidates.push(text);
+      last = next;
+    }
+  }
+  const found = await matchReferenceLines(candidates, fingerprints);
+  return new Map(ids.flatMap(id => found.has(graph.lookup[id]?.[0]) ? [[id, found.get(graph.lookup[id][0])]] : []));
 }
 
 export async function matchLine(graph, input) {
@@ -352,18 +433,16 @@ export function bestVisibleReplies(graph, match) {
   return (common ?? []).map(({ id, number, gain }) => ({ number, gain, text: captions.get(id) }));
 }
 
-export async function visibleKimAdvice(lines) {
+export async function visibleKimMenu(lines) {
   const { contacts } = await loadKimData("index");
   const candidates = await Promise.all(contacts.map(async contact => {
     const graph = await loadKimData(contact.key);
     const matches = await matchScreenshot(graph, lines);
-    return matches.map(match => ({ contact: contact.name, graph, match }));
+    return matches.map(match => ({ contact, graph, match }));
   }));
   const matches = candidates.flat();
   if (matches.length !== 1) return null;
-  const [{ contact, graph, match }] = matches;
-  const replies = bestVisibleReplies(graph, match);
-  return replies.length ? { contact, replies } : null;
+  return matches[0];
 }
 
 export function giftOrder(gifts, order) {

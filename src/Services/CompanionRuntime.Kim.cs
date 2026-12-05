@@ -102,7 +102,7 @@ public sealed partial class CompanionRuntime
                     state.Started();
                     try
                     {
-                        lines = await KimMenuFrame.ReadReplies(capture.Bitmap, crop, executable, stop.Token);
+                        lines = await KimMenuFrame.ReadChat(capture.Bitmap, crop, executable, stop.Token);
                     }
                     finally { ocrGate.Release(); }
                 }

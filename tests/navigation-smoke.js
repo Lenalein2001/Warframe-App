@@ -20,8 +20,12 @@ let accountWithoutRelics;
 let accountWithoutTrade;
 const kimReplies = ["Always here for you. What's on your mind?", "Can't chat right now, sorry. [End.]"];
 const replyMenu = () => kimReplies.toReversed().map((text, i) => ({ text, bullet: 10, x: 30, y: 80 + i * 40, height: 20 }));
+const kimOpening = "A fixture opening with <plain text>.";
+const kimFollowUp = "Here is my full follow-up & why.";
 let receiveDesktop;
 let kimAdvice;
+let transcriptAttempts = 0;
+const fixtureLines = {};
 Object.assign(window.external, {
   receiveMessage: callback => { receiveDesktop = callback; },
   sendMessage: () => {}
@@ -54,6 +58,32 @@ function holdNext(route) {
 }
 const requestPage = window.fetch.bind(window);
 window.fetch = async (path, options = {}) => {
+  if (path === "/data/kim/Eleanor.json") {
+    const graph = await requestPage(path).then(response => response.json());
+    const { dialogueOpeners, normalizeLine } = await import("/js/kim-guide.mjs");
+    const [start] = graph.starts.find(([, tag]) => tag === "EleanorRank5Convo8");
+    const [opening] = dialogueOpeners(graph, start);
+    const [romanceStart] = graph.starts.find(([, tag]) => tag === "EleanorRank5Convo3");
+    const { nextStep, rankReplies, groupRoutes } = await import("/js/kim-guide.mjs");
+    for (const { state, options } of nextStep(graph, [romanceStart]).results) {
+      for (const reply of rankReplies(graph, options, state, { transcript: true })) {
+        for (const route of groupRoutes(reply.outcomes)) for (const variant of route.variants) {
+          for (const id of variant.trace) fixtureLines[id] ??= ["Dialogue line " + id, null];
+        }
+      }
+      for (const id of [...state.visited, ...options]) {
+        if (graph.nodes[id][0] === "m") fixtureLines[id] = ["Fixture <opening>", "Salem"];
+        if (graph.nodes[id][0] === "r") fixtureLines[id] = ["Complete fixture reply " + id, null];
+      }
+    }
+    const [follow] = Object.entries(graph.replyNotes).find(([, note]) => note === "Reassure her about loving Christopher");
+    for (const [id, text] of [[opening, kimOpening], [follow, kimFollowUp]]) {
+      const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(normalizeLine(text).join(" ")));
+      fixtureLines[id] = [text, null];
+      graph.lookup[id] = [Array.from(new Uint8Array(digest, 0, 10), x => x.toString(16).padStart(2, "0")).join("")];
+    }
+    return Response.json(graph);
+  }
   if (path.startsWith("/data/kim/")) return requestPage(path, options);
   const route = path.replace(/^\/api\//, "").split("?")[0];
   const key = owner;
@@ -63,14 +93,26 @@ window.fetch = async (path, options = {}) => {
     await new Promise(resolve => { release = resolve; });
   }
   if (options.method === "POST") {
-    if (route === "kim/menu") return Response.json(JSON.parse(options.body).id === "sample" ? replyMenu() : []);
+    if (route === "kim/transcript") {
+      const { contact } = JSON.parse(options.body);
+      if (contact !== "Eleanor") {
+        const graph = await requestPage("/data/kim/" + contact + ".json").then(r => r.json());
+        const lines = Object.fromEntries(Object.keys(graph.lookup).map(id => [id, [contact + " opening " + id, null]]));
+        return Response.json(lines);
+      }
+      transcriptAttempts++;
+      return transcriptAttempts === 1 ? Response.json({ error: "Offline" }, { status: 503 }) : Response.json(fixtureLines);
+    }
+    if (route === "kim/menu") {
+      const { id } = JSON.parse(options.body);
+      if (id === "sample") return Response.json(replyMenu());
+      if (id === "sample-opening") return Response.json([{ text: kimOpening, bullet: null, x: 30, y: 25, height: 20 }, ...replyMenu()]);
+      if (id === "sample-new-menu") return Response.json(replyMenu().reverse().map((row, i) => ({ ...row, y: 80 + i * 40 })));
+      return Response.json([]);
+    }
     if (route === "kim/hint") {
       kimAdvice = JSON.parse(options.body);
       return Response.json({});
-    }
-    if (route === "kim/scan") {
-      check(Boolean(JSON.parse(options.body).image), "KIM did not send the selected file");
-      return Response.json(replyMenu());
     }
     if (route === "update/restart") {
       restartRequests.push(JSON.parse(options.body));
@@ -752,6 +794,100 @@ async function run() {
   filter.value = "review"; filter.dispatchEvent(new Event("change"));
   check($("#view tbody").textContent.includes("Lex Prime Receiver") && !$("#view tbody").textContent.includes("Paris Prime String"), "Unverified filter included confirmed holdings");
   filter.value = "all"; filter.dispatchEvent(new Event("change"));
+  holdNext("POST kim/transcript");
+  location.hash = "#kim?contact=Marie";
+  await requested;
+  const finishMarie = release;
+  location.hash = "#kim?contact=Lyon";
+  await until(() => $("[data-chat]")?.selectedOptions[0]?.textContent.startsWith("Lyon opening "), "Contact selection did not load the opening lines");
+  check($("[data-kim-goal]").value === "romance", "Romance was not the default for Lyon");
+  const openingSearch = $("[data-opening-search]");
+  openingSearch.value = "absent phrase";
+  openingSearch.dispatchEvent(new Event("input"));
+  check($("[data-opening-matches]").textContent.includes("No matching opening lines"), "Missing empty search feedback");
+  const targetOpening = $("[data-chat]").options[2].textContent;
+  openingSearch.value = targetOpening.slice(4).toUpperCase();
+  openingSearch.dispatchEvent(new Event("input"));
+  const target = [...document.querySelectorAll("[data-open-chat]")].find(button => button.textContent === targetOpening);
+  check(target, "Partial opening search missed the conversation");
+  target.click();
+  check($("[data-chat]").selectedOptions[0].textContent === targetOpening && !openingSearch.value && document.activeElement === $("[data-chat]"),
+    "Choosing a search result lost the conversation or keyboard focus");
+  $("[data-kim-goal]").value = "chemistry";
+  $("[data-kim-goal]").dispatchEvent(new Event("change"));
+  check(location.hash.includes("goal=chemistry"), "The Chemistry choice was missing from the conversation link");
+  check(!$(".kim-page input[type=file]") && [...$("[data-chat]").options].every(o => o.textContent.startsWith("Lyon opening ")), "KIM showed placeholder titles or an upload field");
+  finishMarie();
+  await pause(30);
+  check($("[data-chat]").selectedOptions[0].textContent.startsWith("Lyon opening "), "A previous contact replaced the current chat");
+  location.hash = "#kim?contact=Marie";
+  await until(() => $("[data-chat]")?.selectedOptions[0]?.textContent.startsWith("Marie opening "), "Returning to the cached contact lost its titles");
+  check($("[data-kim-goal]").value === "chemistry", "Changing contacts reset an explicit Chemistry preference");
+  location.hash = "#kim?contact=Eleanor&tab=dialogue&chat=EleanorRank5Convo3";
+  await until(() => $("[data-kim-route]"), "KIM did not plan a chat from bundled data");
+  await until(() => $("[data-kim-retry]:not([hidden])"), "Missing retry after a failed dialogue download");
+  $("[data-kim-retry]").click();
+  await until(() => $(".kim-transcript ol")?.textContent.includes("Fixture <opening>"), "Exact opening did not load");
+  check($("[data-top-reply]").textContent.startsWith("Complete fixture reply") && $("[data-top-ending] li"),
+    "The recommended reply and full exchange did not open automatically");
+  check(!$(".kim-transcript opening") && $("[data-transcript-reply]").textContent.startsWith("Complete fixture reply"),
+    "Downloaded dialogue was interpreted as markup or lost its wording");
+  const selectedWording = $("[data-transcript-reply]").textContent;
+  $("[data-read-path]").click();
+  check($("[data-path-transcript] ol").textContent.includes("Fixture <opening>") &&
+    $("[data-path-transcript] ol").textContent.includes("Complete fixture reply"), "Full path preview lost the dialogue");
+  $("[data-close-preview]").click();
+  const previewReply = $("[data-preview-reply]");
+  previewReply.click();
+  check($("[data-path-transcript]").textContent.includes("Chemistry") && $("[data-path-transcript] ol li"),
+    "Preview from a recommended reply lost its score or transcript");
+  $("[data-close-preview]").click();
+  check(!$("[data-path-transcript]").hasChildNodes() && document.activeElement === previewReply,
+    "Closing the preview did not restore focus to the reply");
+  $("[data-transcript-reply]").click();
+  check($(".kim-transcript ol").textContent.includes(selectedWording), "Chosen reply missing from the conversation");
+  $("[data-back]").click();
+  check(transcriptAttempts === 2, "Following a branch downloaded the same transcript again");
+  check($("[data-kim-transcript]").hash.startsWith("#Rank_5_-_Close") && $("[data-kim-live]").hidden &&
+    !$(".kim-page input[type=file]"), "Planning required a live reading or a dialogue reference");
+  const romanceGoal = $("[data-kim-goal]");
+  romanceGoal.value = "romance";
+  romanceGoal.dispatchEvent(new Event("change"));
+  const top = $("[data-top-path]");
+  check(top.textContent.includes("Starts dating") && top.querySelector(".kim-top-checks a"),
+    "The automatic romance path lost its relationship outcome or requirements");
+  const branches = top.querySelector("[data-tied-path]");
+  const firstEnding = top.querySelector("[data-top-ending]").textContent;
+  check(branches?.options.length > 1, "Tied follow-ups for the same reply were hidden");
+  branches.selectedIndex = 1;
+  branches.dispatchEvent(new Event("change"));
+  check(top.querySelector("[data-top-ending]").textContent !== firstEnding, "The alternate follow-up kept the first transcript");
+  const situations = top.querySelector("[data-tied-situation]");
+  const firstChecks = top.querySelector(".kim-top-checks").textContent;
+  check(situations?.options.length > 1, "Tied routes with different requirements were hidden");
+  situations.selectedIndex = 1;
+  situations.dispatchEvent(new Event("change"));
+  check(top.querySelector(".kim-top-checks").textContent !== firstChecks, "The alternate route kept the first requirements");
+  const tied = top.querySelector("[data-tied-reply]");
+  check(tied?.options.length > 1, "Tied romance replies were hidden");
+  tied.selectedIndex = 1;
+  const alternative = tied.selectedOptions[0].textContent;
+  tied.dispatchEvent(new Event("change"));
+  check(top.querySelector("[data-top-reply]").textContent === alternative && top.querySelector("[data-top-ending] li"),
+    "Selecting an equally good reply failed to replace the automatic conversation");
+  check($("[data-scenario]").selectedOptions[0].textContent === "No romance with Eleanor",
+    "Romance planning started in the already-dating situation");
+  check(location.hash.includes("goal=romance") && $("[data-kim-route] .pill.good")?.textContent === "Starts dating",
+    "Romance mode did not prefer a dating route with the chosen conditions");
+  $("[data-kim-romance]").open = true;
+  await until(() => $("[data-kim-romance-chats] a[href*='EleanorRank5Convo3']"), "Missing shortcut to a romance chat");
+  $(".kim-all-replies").open = true;
+  $("[data-all-outcomes]").open = true;
+  await until(() => $("[data-all-outcomes] [data-kim-route]"), "Can't browse all follow-up paths without a live reading");
+  check($("[data-all-outcomes] .kim-path-steps li"), "The branched walkthrough did not show follow-up replies");
+  location.hash = "#kim?contact=Kaya&tab=dialogue&goal=romance";
+  await until(() => $(".kim-contact h2")?.textContent === "Kaya", "KIM did not change contacts");
+  check(!$("[data-kim-goal]") && !$("[data-kim-romance]"), "A platonic contact got a romance goal");
   // Render frames with the same packaged HTML, native message bridge and bounds
   // used by the overlay host. All values and backgrounds belong to this fixture.
   const stage = document.createElement("section");
@@ -816,17 +952,19 @@ async function run() {
   sort.dispatchEvent(new Event("change"));
   check($(".kim-grid tbody tr")?.textContent.includes("Hanging Planter"), "Gift value sort lost the planter");
   location.hash = kim + "unlocks&flag=EleanorChristopher2&value=true";
-  await until(() => $("[data-unlock-results]")?.textContent.includes("Saying goodbye to Christopher"), "Missing second Christopher unlock");
+  await until(() => $("[data-unlock-results]")?.textContent.includes(kimOpening), "Missing second Christopher unlock");
   check($("[data-unlock-results]").textContent.includes("What happened to Christopher"), "Missing earlier Christopher unlock");
   location.hash = kim + "dialogue";
   await until(() => $("[data-chat]"), "KIM conversation picker did not load");
   const chats = $("[data-chat]");
-  chats.value = [...chats.options].find(option => option.textContent.includes("Saying goodbye to Christopher")).value;
+  chats.value = [...chats.options].find(option => option.textContent.includes(kimOpening)).value;
   chats.dispatchEvent(new Event("change"));
   await until(() => $("[data-kim-route]"), "KIM recommendations did not open from the conversation picker");
-  check(!$("[data-line]").value && $("[data-dialogue-step] [data-follow]").textContent.includes("Offer to hear Eleanor out"),
-    "The best starting reply required typed dialogue");
-  check($(".kim-path-steps li")?.textContent.includes("Reassure her"), "Follow-up choices were hidden");
+  check(!$("[data-line]").value && $("[data-dialogue-step] [data-follow]").textContent === kimReplies[0],
+    "The automatically observed starting reply was not used in the dialogue guide");
+  check($("[data-kim-live]").textContent.includes(kimReplies[0]) &&
+    $("[data-kim-live]").textContent.includes(kimReplies[1]), "The live menu did not show all visible reply wording");
+  check($(".kim-path-steps li")?.textContent.includes(kimFollowUp), "Follow-up choices were hidden");
   const unlock = $("[data-kim-route] a[href*='flag=EleanorChristopher2']");
   check(unlock, "Recommended path lost its unlock link");
   unlock.click();
@@ -839,6 +977,15 @@ async function run() {
   check($(".kim-path-steps").textContent !== firstPath, "More paths lost the equal-gain alternatives");
   $("[data-route-page='-1']").click();
   check($(".kim-path-steps").textContent === firstPath, "Returning to the best paths lost the first route");
+  receiveDesktop(JSON.stringify({ kind: "kim-menu", id: "sample-opening" }));
+  await until(() => $("[data-chat]").selectedOptions[0].textContent === kimOpening, "The automatically read opening did not name the conversation");
+  check($("[data-kim-live] a[href*=':~:text=']") && !$(".kim-page input[type=file]"), "The live menu did not link the matching wiki opening");
+  $("[data-kim-live] a[href*='seen=last']").click();
+  await until(() => $("[data-dialogue-step]")?.textContent.includes("Following the menus read in Warframe"), "Following the live menu did not open the matched step");
+  check($("[data-dialogue-step] [data-follow]").textContent === kimReplies[0], "The live guide lost the exact reply");
+  receiveDesktop(JSON.stringify({ kind: "kim-menu", id: "sample-new-menu" }));
+  await until(() => $("[data-dialogue-step] [data-follow]")?.dataset.follow === "0", "Following the game did not advance to the next observed menu");
+  check($("[data-dialogue-step] [data-follow]").textContent === kimReplies[0], "The automatic refresh changed the reply wording");
   $(".kim-find-line").open = true;
   $("[data-line]").value = kimReplies.join("\n");
   $("[data-line]").form.requestSubmit();
@@ -852,19 +999,15 @@ async function run() {
   check($(".kim-matched")?.textContent.includes("Matched reply"), "Previous choice was not restored");
   check($("#view").scrollWidth <= $("#view").clientWidth + 1, "KIM overflowed");
   $(".kim-find-line").open = false;
-  const screenshot = $("[data-kim-screenshot]");
-  const transfer = new DataTransfer();
-  transfer.items.add(new File(["fixture"], "test.png", { type: "image/png" }));
-  screenshot.files = transfer.files;
-  screenshot.dispatchEvent(new Event("change"));
-  await until(() => $("[data-kim-screenshot-result]")?.textContent.includes("Matched Close"), "KIM did not open the matched screen");
-  check($("[data-dialogue-step] [data-follow]").textContent === "Reply 2 - " + kimReplies[0],
-    "KIM did not label the exact recommended reply in screenshot order");
-  check($("[data-read-next]"), "KIM did not provide a shortcut for the next screen");
-  check($("#view").scrollWidth <= $("#view").clientWidth + 1, "KIM screenshot results overflowed");
-  if (innerWidth < 1000 && new URLSearchParams(location.search).get("preview") === "kim") {
-    location.hash = kim + "unlocks&flag=EleanorChristopher2&value=true";
-    await until(() => $("[data-unlock-results]")?.textContent.includes("Saying goodbye to Christopher"), "KIM preview missing");
+  if (new URLSearchParams(location.search).get("preview") === "kim") {
+    if (innerWidth < 1000) {
+      location.hash = kim + "unlocks&flag=EleanorChristopher2&value=true";
+      await until(() => $("[data-unlock-results]")?.textContent.includes(kimOpening), "KIM unlocks lost the observed opening");
+    }
+    location.hash = kim + "dialogue&chat=EleanorRank5Convo3&goal=romance";
+    await until(() => $("[data-top-path]:not([hidden])")?.textContent.includes("Starts dating"), "Romance preview did not open");
+    $("[data-top-path]").scrollIntoView({ block: "start" });
+    check($("#view").scrollWidth <= $("#view").clientWidth + 1, "The recommended conversation overflowed");
   }
   if (new URLSearchParams(location.search).get("preview") === "kim-overlay") {
     const preview = document.createElement("section");

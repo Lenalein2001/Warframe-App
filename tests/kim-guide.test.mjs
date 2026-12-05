@@ -2,11 +2,38 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { createHash } from "node:crypto";
 import test from "node:test";
-import { bestVisibleReplies, emptyState, flagRoutes, giftOrder, groupRoutes, matchLine, matchScreenshot, nextStep, normalizeLine, prepareGraph, rankReplies, recommendReplies, requirements, takeReply } from "../web/js/kim-guide.mjs";
+import { bestVisibleReplies, dialogueOpeners, emptyState, flagRoutes, giftOrder, groupRoutes, matchLine, matchScreenshot, matchVisibleOpeners, nextStep, normalizeLine, prepareGraph, rankReplies, recommendReplies, requirements, takeReply, topReplyPaths } from "../web/js/kim-guide.mjs";
+import { romanceChats, romanceOutcome, romanceProfile } from "../web/js/kim-romance.mjs";
 
 const load = name => JSON.parse(readFileSync(new URL("../web/data/kim/" + name + ".json", import.meta.url), "utf8"));
 const data = load("index");
 const eleanor = prepareGraph(load("Eleanor"));
+const hash = line => createHash("sha256").update(normalizeLine(line).join(" ")).digest("hex").slice(0, 20);
+
+test("full transcript previews keep each condition's NPC ending with the chosen reply", () => {
+  const graph = prepareGraph({ starts: [[0, "Test"]], lookup: {}, nodes: [
+    ["s", [1]], ["m", [2]], ["r", [3]], ["?", [4], [5], "Story"],
+    ["m", [6]], ["m", [6]], ["e"]
+  ] });
+  const [{ options, state }] = nextStep(graph, [0]).results;
+  const [reply] = rankReplies(graph, options, state, { transcript: true });
+  const [route] = groupRoutes(reply.outcomes);
+  const automatic = topReplyPaths(recommendReplies([reply]));
+  const cases = [...automatic.get(0).values()];
+  assert.equal(cases.length, 2);
+  for (const row of cases) assert.deepEqual(row.paths[0].trace, [1, 2, row.conditions[0].value ? 4 : 5]);
+  assert.equal(route.variants.length, 2);
+  for (const { conditions, trace } of route.variants) {
+    assert.deepEqual(trace, [1, 2, conditions[0].value ? 4 : 5]);
+  }
+});
+
+test("the automatic chooser keeps top ties and separates conditional fallback recommendations", () => {
+  const row = (index, gain, priority) => ({ index, outcome: { gain, priority, conditions: [], paths: [[]] } });
+  const rows = [row(3, 10, 2), row(1, 10, 2), row(0, 5, 2), row(2, 20, 0), row(4, 10, 0)];
+  assert.deepEqual([...topReplyPaths(rows, o => o.priority).keys()], [3, 1]);
+  assert.equal(topReplyPaths([]).size, 0);
+});
 
 test("the bundled guide validates every contact, chat and transition", () => {
   let chats = 0;
@@ -104,6 +131,68 @@ test("Eleanor's Christopher walkthrough contains follow-up clues and both flag p
   assert.ok(routes.some(route => route.variants.some(variant => variant.effects.some(effect => effect[1] === "EleanorChristopher2"))));
 });
 
+test("the pre-chat guide can show a lower-paying branch with the same requirements and effects", () => {
+  const graph = prepareGraph({ starts: [[0, "Test"]], lookup: {}, nodes: [
+    ["s", [1]], ["r", [2, 3]], ["r", [4]], ["r", [5]], ["+", [6], 5], ["+", [6], 10], ["e"]
+  ] });
+  const [{ options, state }] = nextStep(graph, [0]).results;
+  assert.deepEqual(groupRoutes(rankReplies(graph, options, state)[0].outcomes).map(route => route.gain), [10]);
+  const all = rankReplies(graph, options, state, { allGains: true });
+  assert.deepEqual(groupRoutes(all[0].outcomes).map(route => [route.gain, route.steps[0].number]), [[10, 2], [5, 1]]);
+});
+
+test("romance prefers an unlock over Chemistry and retains alternatives for other flag states", () => {
+  const graph = prepareGraph({ starts: [[0, "Test"]], lookup: {}, nodes: [
+    ["s", [1, 2, 3, 4]], ["r", [5]], ["r", [6]], ["r", [8]], ["r", [5]],
+    ["?", [9], [10], "EarlierTalk"], ["=", [7], "AmirNoDate"], ["+", [12], 20], ["+", [12], 10],
+    ["=", [11], "AmirWillDate"], ["e"], ["+", [12], 5], ["e"]
+  ] });
+  const profile = romanceProfile("Jabir");
+  const [{ options, state }] = nextStep(graph, [0]).results;
+  const ranked = rankReplies(graph, options, state);
+  assert.deepEqual(recommendReplies(ranked).map(row => row.index), [1]);
+  const paths = recommendReplies(ranked, outcome => romanceOutcome(profile, outcome, state).priority);
+  assert.deepEqual(paths.map(({ index, outcome }) => [index, outcome.gain, outcome.conditions[0]?.value]),
+    [[0, 5, true], [3, 5, true], [2, 10, undefined]]);
+  const known = { ...state, flags: { EarlierTalk: false } };
+  assert.deepEqual(recommendReplies(rankReplies(graph, options, known), outcome => romanceOutcome(profile, outcome, known).priority)
+    .map(row => row.index), [2]);
+});
+
+test("romance outcomes use the last flag write and ignore unrelated contacts", () => {
+  const profile = romanceProfile("Eleanor");
+  const blocked = { key: profile.block, value: true };
+  const status = (effects, conditions = [], flags = {}) => romanceOutcome(profile, { effects, conditions }, { flags }).label;
+  assert.equal(status([["=", profile.block], ["!", profile.block]]), "Clears a dating block");
+  assert.equal(status([["!", profile.block], ["=", profile.block]]), "Dating blocked");
+  assert.equal(status([], [blocked]), "Dating blocked");
+  assert.equal(status([["=", "AmirDating"]]), "");
+  assert.equal(status([["!", profile.dating]], [], { [profile.dating]: true }), "Ends the relationship");
+  assert.equal(status([["=", profile.dating]], [], { [profile.dating]: true }), "");
+});
+
+test("real romance chats beat a higher Chemistry route where a date is available", () => {
+  const profile = romanceProfile("Eleanor");
+  const start = eleanor.starts.find(([, tag]) => tag === "EleanorRank5Convo3")[0];
+  const comparisons = nextStep(eleanor, [start]).results.map(({ options, state }) => {
+    const ranked = rankReplies(eleanor, options, state);
+    const chemistry = new Set(recommendReplies(ranked).map(row => row.outcome));
+    const romance = recommendReplies(ranked, outcome => romanceOutcome(profile, outcome, state).priority);
+    return romance.some(({ outcome }) => !chemistry.has(outcome) &&
+      romanceOutcome(profile, outcome, state).label === "Starts dating");
+  });
+  assert.ok(comparisons.some(Boolean));
+  assert.deepEqual(data.contacts.filter(({ key }) => !romanceProfile(key)).map(({ key }) => key),
+    ["Flare", "Kaya", "MinervaVelemir", "Loid", "Hex"]);
+  for (const { key } of data.contacts) {
+    const profile = romanceProfile(key);
+    if (!profile) continue;
+    const chats = romanceChats(prepareGraph(load(key)), profile);
+    assert.ok(chats.some(([, labels]) => labels.has("Starts dating")), key);
+    if (profile.opens) assert.ok(chats.some(([, labels]) => labels.has("Opens a dating option")), key);
+  }
+});
+
 test("gift ranking handles ties, with shop prices from the supplied wiki", () => {
   const gifts = data.contacts.find(contact => contact.key === "Eleanor").gifts;
   assert.deepEqual(giftOrder(gifts, "gain")[0], ["KineBasik Hanging Planter", 10000, 1, 20]);
@@ -113,10 +202,9 @@ test("gift ranking handles ties, with shop prices from the supplied wiki", () =>
 });
 
 test("the screenshot matches a player-initiated menu in the actual screen order", async () => {
-  const hash = line => [createHash("sha256").update(normalizeLine(line).join(" ")).digest("hex").slice(0, 20)];
   const graph = prepareGraph({ starts: [[0, "PlayerInitiates"]], nodes: [
     ["s", [1, 2]], ["r", [3]], ["r", [4]], ["+", [4], 20], ["e"]
-  ], lookup: {1: hash("Ask about yesterday's plans"), 2: hash("Talk another time")} });
+  ], lookup: {1: [hash("Ask about yesterday's plans")], 2: [hash("Talk another time")]} });
   const block = [
     { text: "Talk another time", bullet: 10, x: 30, y: 80, height: 20 },
     { text: "Ask about", bullet: 10, x: 30, y: 120, height: 20 },
@@ -133,6 +221,35 @@ test("the screenshot matches a player-initiated menu in the actual screen order"
   assert.deepEqual(await matchScreenshot(graph, block.map(line => ({ ...line, bullet: null }))), []);
   graph.starts.push([0, "SameOptionsInAnotherChat"]);
   assert.equal((await matchScreenshot(graph, block)).length, 2);
+});
+
+test("conversation titles use NPC or player openings across branches", async () => {
+  const first = "Good morning, friend.";
+  const alternate = "Could you stay a moment?";
+  const reply = "I'll stay until you're ready.";
+  const graph = prepareGraph({ starts: [[0, "Test"], [6, "PlayerInitiates"]], nodes: [
+    ["s", [1]], ["?", [2], [3], "EarlierTalk"], ["m", [4]], ["m", [4]], ["r", [5]], ["e"], ["s", [4, 7]], ["r", [5]]
+  ], lookup: {2: [hash(first)], 3: [hash(alternate)], 4: [hash(reply)]} });
+  assert.deepEqual(dialogueOpeners(graph, 0), [2, 3]);
+  assert.deepEqual(dialogueOpeners(graph, 6), [4, 7]);
+
+});
+
+test("the foreground reader recognizes a wrapped opening from the matched chat only", async () => {
+  const first = "Good morning, friend. Take a seat.";
+  const other = "This is a different conversation.";
+  const graph = prepareGraph({ starts: [[0, "One"], [4, "Two"]], nodes: [
+    ["s", [1]], ["m", [2]], ["r", [3]], ["e"], ["s", [5]], ["m", [3]]
+  ], lookup: {1: [hash(first)], 5: [hash(other)]} });
+  const lines = [
+    { text: other, x: 30, y: 25, height: 18, bullet: null },
+    { text: "Good morning, friend.", x: 30, y: 90, height: 18, bullet: null },
+    { text: "Take a seat.", x: 32, y: 115, height: 18, bullet: null },
+    { text: "What do you need?", x: 30, y: 145, height: 18, bullet: 10 }
+  ];
+  assert.deepEqual([...await matchVisibleOpeners(graph, [0], lines)], [[1, first]]);
+  assert.deepEqual([...await matchVisibleOpeners(graph, [4], lines)], [[5, other]]);
+  assert.equal((await matchVisibleOpeners(graph, [0], lines.slice(2))).size, 0);
 });
 
 test("live KIM shows ties and suppresses a pick that depends on an unknown flag", () => {

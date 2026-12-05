@@ -25,7 +25,7 @@ Track your collection, plan what to farm, and compare relic rewards on Windows a
 | **Rewards and trading** | Compare reward prices, Ducats, and ownership in an optional overlay. Review spare Prime parts, market orders, and Riven rolls. |
 | **World and standing** | Follow fissures, cycles, reputation, and the Circuit reset. See when your farming goals appear in Teshin's Cave. |
 
-The **KIM guide is available in source builds**. It compares replies and gifts, shows tied Chemistry paths and their unlocks, and offers automatic reply hints on Windows with optional OCR. The **0.2.4** downloads predate KIM. [KIM guide](docs/KIM.md)
+The **KIM guide is available in source builds**. Plan Chemistry or romance paths before opening a chat, check which earlier choices unlock a route, and compare gifts. Windows can also show live reply hints with optional OCR. The **0.2.4** downloads predate KIM. [KIM guide](docs/KIM.md)
 
 ## Download and setup
 
