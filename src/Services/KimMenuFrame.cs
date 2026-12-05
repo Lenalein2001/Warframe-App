@@ -68,7 +68,6 @@ internal static class KimMenuFrame
         if (!frame.ExtractSubset(bitmap, choices)) return [];
         using var enlarged = bitmap.Width < 950 ? bitmap.Resize(new SKImageInfo(bitmap.Width * 2, bitmap.Height * 2),
             new SKSamplingOptions(SKCubicResampler.CatmullRom)) : null;
-        using var image = (enlarged ?? bitmap).Encode(SKEncodedImageFormat.Png, 100);
-        return image == null ? [] : await KimScreenshot.ReadImage(image.ToArray(), executable, cancellation, seconds: 3);
+        return await KimScreenshot.ReadBitmap(enlarged ?? bitmap, executable, cancellation, seconds: 3);
     }
 }

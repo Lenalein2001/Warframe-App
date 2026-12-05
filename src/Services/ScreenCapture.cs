@@ -36,7 +36,7 @@ public static class ScreenCapture
         !string.IsNullOrEmpty(Environment.GetEnvironmentVariable("WAYLAND_DISPLAY")), Environment.GetEnvironmentVariable("XDG_CURRENT_DESKTOP") ?? "",
         !string.IsNullOrEmpty(Environment.GetEnvironmentVariable("HYPRLAND_INSTANCE_SIGNATURE")) || !string.IsNullOrEmpty(Environment.GetEnvironmentVariable("SWAYSOCK")))
         .FirstOrDefault(t => Which(t) != null);
-    public static async Task<string> Run(string executable, IEnumerable<string> arguments, CancellationToken cancellation, int seconds = 20, byte[]? input = null)
+    public static async Task<string> Run(string executable, IEnumerable<string> arguments, CancellationToken cancellation, int seconds = 20, IReadOnlyList<byte[]>? input = null)
     {
         var start = new ProcessStartInfo(executable)
         {
@@ -56,7 +56,7 @@ public static class ScreenCapture
             if (input != null)
             {
                 await using var stdin = process.StandardInput.BaseStream;
-                await stdin.WriteAsync(input, timeout.Token);
+                foreach (var part in input) await stdin.WriteAsync(part, timeout.Token);
             }
             await process.WaitForExitAsync(timeout.Token); await errors;
             if (process.ExitCode != 0) throw new InventoryException("Capture/OCR tool failed. Check that the selected tool and English OCR data are installed.");
@@ -91,7 +91,7 @@ public static class ScreenCapture
             // PPM preserves the exact RGB pixels without encoding and decoding PNG.
             await using (var file = new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.None, 65536, true))
             {
-                await file.WriteAsync(System.Text.Encoding.ASCII.GetBytes(FormattableString.Invariant($"P6\n{scaled.Width} {scaled.Height}\n255\n")), cancellation);
+                await file.WriteAsync(PpmHeader(scaled), cancellation);
                 await file.WriteAsync(NativeEngine.Rgb(scaled), cancellation);
             }
             return await Run(tesseract, [path, "stdout", ..EnglishDataArgs(tesseract), "--psm", mode.ToString(System.Globalization.CultureInfo.InvariantCulture)], cancellation); }
@@ -103,6 +103,9 @@ public static class ScreenCapture
         return File.Exists(Path.Combine(data, "eng.traineddata"))
             ? ["--tessdata-dir", data, "-l", "eng", "--oem", "1"] : ["-l", "eng", "--oem", "1"];
     }
+
+    internal static byte[] PpmHeader(SKBitmap bitmap) =>
+        System.Text.Encoding.ASCII.GetBytes(FormattableString.Invariant($"P6\n{bitmap.Width} {bitmap.Height}\n255\n"));
     private static CapturedScreen Windows()
     {
         var x = GetSystemMetrics(76); var y = GetSystemMetrics(77); var width = GetSystemMetrics(78); var height = GetSystemMetrics(79);

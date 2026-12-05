@@ -21,6 +21,21 @@ internal static class OcrInstallationTests
             canvas.DrawText("Ash Prime Systems Blueprint", 20, 60, SkiaSharp.SKTextAlign.Left, font, paint);
             var text = await ScreenCapture.Text(bitmap, new(0, 0, 1000, 100), 6, 0, default, install.Executable);
             Check(OcrReader.Match(text, ["Ash Prime Systems Blueprint"]).Name == "Ash Prime Systems Blueprint", "Downloaded OCR/model did not read the fixture");
+
+            var executable = install.Executable ?? throw new Exception("Packaged OCR was not found");
+            using var menu = new SkiaSharp.SKBitmap(1000, 250);
+            using var chat = new SkiaSharp.SKCanvas(menu);
+            chat.Clear(SkiaSharp.SKColors.White);
+            paint.Color = SkiaSharp.SKColors.Black;
+            chat.DrawText("* Ask about tomorrow", 20, 185, SkiaSharp.SKTextAlign.Left, font, paint);
+            var replies = await KimMenuFrame.ReadReplies(menu, new(0, 0, 1000, 250), executable, default);
+            Check(replies.Any(row => row is { Text: "Ask about tomorrow", Bullet: not null }), "Packaged OCR missed the automatic reply");
+            foreach (var format in new[] { SkiaSharp.SKEncodedImageFormat.Png, SkiaSharp.SKEncodedImageFormat.Jpeg })
+            {
+                using var screenshot = menu.Encode(format, 95);
+                replies = await KimScreenshot.Read(Convert.ToBase64String(screenshot.AsSpan()), executable, default);
+                Check(replies.Any(row => row is { Text: "Ask about tomorrow", Bullet: not null }), $"Packaged OCR missed the reply in {format}");
+            }
         }));
     }
     internal static void Register(Action<string, Action> test)

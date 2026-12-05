@@ -26,23 +26,28 @@ internal static class KimScreenshot
         bool jpeg = bytes.AsSpan().StartsWith(jpegSignature);
         if (bytes.Length > MaxBytes || (!png && !jpeg))
             throw new InventoryException("Choose a valid PNG or JPEG screenshot up to 10 MB.");
-        using (var stream = new SKMemoryStream(bytes))
-        using (var codec = SKCodec.Create(stream))
-        {
-            if (codec is not { EncodedFormat: SKEncodedImageFormat.Png or SKEncodedImageFormat.Jpeg } ||
-                codec.Info.Width is < 2 or > 8192 || codec.Info.Height is < 2 or > 8192 ||
-                (long)codec.Info.Width * codec.Info.Height > 16_000_000)
-                throw new InventoryException("Choose a valid PNG or JPEG screenshot up to 10 MB and 16 megapixels.");
-        }
-        return await ReadImage(bytes, executable, cancellation, 12);
+        using var stream = new SKMemoryStream(bytes);
+        using var codec = SKCodec.Create(stream);
+        if (codec is not { EncodedFormat: SKEncodedImageFormat.Png or SKEncodedImageFormat.Jpeg } ||
+            codec.Info.Width is < 2 or > 8192 || codec.Info.Height is < 2 or > 8192 ||
+            (long)codec.Info.Width * codec.Info.Height > 16_000_000)
+            throw new InventoryException("Choose a valid PNG or JPEG screenshot up to 10 MB and 16 megapixels.");
+        using var bitmap = SKBitmap.Decode(codec, codec.Info.WithColorType(SKColorType.Bgra8888))
+            ?? throw new InventoryException("Couldn't decode that screenshot.");
+        return await ReadBitmap(bitmap, executable, cancellation, 12);
     }
 
-    internal static async Task<Line[]> ReadImage(byte[] bytes, string executable, CancellationToken cancellation, int seconds)
+    internal static async Task<Line[]> ReadBitmap(SKBitmap bitmap, string executable, CancellationToken cancellation, int seconds)
     {
+        using var converted = bitmap.ColorType == SKColorType.Bgra8888 ? null :
+            bitmap.Copy(SKColorType.Bgra8888) ?? throw new InventoryException("Couldn't read the screenshot pixels.");
+        var pixels = converted ?? bitmap;
         try
         {
+            // The optional executable supports PPM and ships without the tsv config file.
             var tsv = await ScreenCapture.Run(executable,
-                ["stdin", "stdout", ..ScreenCapture.EnglishDataArgs(executable), "--psm", "11", "tsv"], cancellation, seconds, input: bytes);
+                ["stdin", "stdout", ..ScreenCapture.EnglishDataArgs(executable), "--psm", "11", "-c", "tessedit_create_tsv=1"],
+                cancellation, seconds, [ScreenCapture.PpmHeader(pixels), NativeEngine.Rgb(pixels)]);
             return ReadLines(tsv);
         }
         catch (OperationCanceledException) when (!cancellation.IsCancellationRequested)
