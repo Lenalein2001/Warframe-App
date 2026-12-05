@@ -2,8 +2,9 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { createHash } from "node:crypto";
 import test from "node:test";
-import { bestVisibleReplies, dialogueOpeners, emptyState, flagRoutes, giftOrder, groupRoutes, matchLine, matchScreenshot, matchVisibleOpeners, nextStep, normalizeLine, prepareGraph, rankReplies, recommendReplies, requirements, takeReply, topReplyPaths } from "../web/js/kim-guide.mjs";
+import { liveReplyAdvice, dialogueOpeners, emptyState, flagRoutes, giftOrder, groupRoutes, matchLine, matchScreenshot, matchVisibleOpeners, nextStep, normalizeLine, prepareGraph, rankReplies, recommendReplies, requirements, takeReply, topReplyPaths } from "../web/js/kim-guide.mjs";
 import { romanceChats, romanceOutcome, romanceProfile } from "../web/js/kim-romance.mjs";
+import { followVisibleMenu } from "../web/js/kim-guide.mjs";
 
 const load = name => JSON.parse(readFileSync(new URL("../web/data/kim/" + name + ".json", import.meta.url), "utf8"));
 const data = load("index");
@@ -216,7 +217,7 @@ test("the screenshot matches a player-initiated menu in the actual screen order"
   const [{ options, state }] = found.results;
   assert.deepEqual(options, [2, 1]);
   assert.equal(recommendReplies(rankReplies(graph, options, state))[0].index, 1);
-  assert.deepEqual(bestVisibleReplies(graph, found), [{ number: 2, gain: 20, text: "Ask about yesterday's plans" }]);
+  assert.deepEqual(liveReplyAdvice(graph, found), [{ number: 2, checks: [], text: "Ask about yesterday's plans" }]);
   assert.deepEqual(await matchScreenshot(graph, block.slice(0, 1)), []);
   assert.deepEqual(await matchScreenshot(graph, block.map(line => ({ ...line, bullet: null }))), []);
   graph.starts.push([0, "SameOptionsInAnotherChat"]);
@@ -233,6 +234,24 @@ test("conversation titles use NPC or player openings across branches", async () 
   assert.deepEqual(dialogueOpeners(graph, 0), [2, 3]);
   assert.deepEqual(dialogueOpeners(graph, 6), [4, 7]);
 
+});
+
+test("live romance follows the observed branch and keeps indistinguishable histories separate", () => {
+  const graph = prepareGraph({ starts: [[0, "Test"]], lookup: {}, nodes: [
+    ["s", [1, 2]], ["r", [3]], ["r", [4]], ["=", [5, 6], "Story"], ["!", [5, 6], "Story"],
+    ["r", [7]], ["r", [8]], ["?", [9], [10], "Story"], ["+", [10], 20], ["=", [10], "EleanorDating"], ["e"]
+  ] });
+  const start = { tag: "Test", results: nextStep(graph, [0]).results };
+  const menu = { tag: "Test", captions: [[6, "Friendly"], [5, "Interested"]], results: [] };
+  const next = followVisibleMenu(graph, start, menu);
+  assert.deepEqual(next.results.map(r => r.state.flags.Story).sort(), [false, true]);
+  const priority = (outcome, state) => romanceOutcome(romanceProfile("Eleanor"), outcome, state).priority;
+  assert.deepEqual(liveReplyAdvice(graph, next, priority), []);
+  const certain = { ...next, results: next.results.filter(r => r.state.flags.Story) };
+  assert.equal(liveReplyAdvice(graph, certain, priority)[0].text, "Interested");
+  assert.equal(liveReplyAdvice(graph, certain)[0].text, "Friendly");
+  assert.deepEqual(liveReplyAdvice(graph, { ...certain, incomplete: true }, priority), []);
+  assert.equal(followVisibleMenu(graph, { ...start, tag: "Different chat" }, menu), menu);
 });
 
 test("the foreground reader recognizes a wrapped opening from the matched chat only", async () => {
@@ -252,16 +271,16 @@ test("the foreground reader recognizes a wrapped opening from the matched chat o
   assert.equal((await matchVisibleOpeners(graph, [0], lines.slice(2))).size, 0);
 });
 
-test("live KIM shows ties and suppresses a pick that depends on an unknown flag", () => {
+test("live KIM distinguishes both sides of an unknown flag and preserves known ties", () => {
   const graph = prepareGraph({ starts: [[0, "Test"]], lookup: {}, nodes: [
     ["s", [1, 2]], ["r", [3]], ["r", [4]], ["?", [4], [5], "Story"],
     ["+", [6], 20], ["+", [6], 30], ["e"]
   ] });
   const results = nextStep(graph, [0]).results;
   const match = { results, captions: [[1, "First"], [2, "Second"]] };
-  assert.deepEqual(bestVisibleReplies(graph, match), []);
+  assert.deepEqual(liveReplyAdvice(graph, match).map(r => [r.number, r.checks[0].value]), [[1, false], [1, true], [2, true]]);
   results[0].state.flags.Story = true;
-  assert.deepEqual(bestVisibleReplies(graph, match).map(reply => reply.number), [1, 2]);
+  assert.deepEqual(liveReplyAdvice(graph, match).map(reply => reply.number), [1, 2]);
   results[0].state.flags.Story = false;
-  assert.deepEqual(bestVisibleReplies(graph, match).map(reply => reply.number), [1]);
+  assert.deepEqual(liveReplyAdvice(graph, match).map(reply => reply.number), [1]);
 });

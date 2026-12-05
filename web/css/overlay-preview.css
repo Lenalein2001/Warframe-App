@@ -37,7 +37,9 @@
 .kim-hud ul { display: grid; gap: calc(5 * var(--u)); margin: calc(6 * var(--u)) 0 0; padding: 0; list-style: none; }
 .kim-hud li { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: calc(8 * var(--u)); font-size: calc(15 * var(--u)); }
 .kim-hud li span { color: var(--hud-good); font-weight: 650; white-space: nowrap; }
-.kim-hud b { display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
+.kim-hud b, .kim-hud p { overflow-wrap: anywhere; }
+.kim-hud .kim-rule { color: var(--hud-warn); }
+.kim-hud .kim-earlier { display: -webkit-box; -webkit-line-clamp: 8; -webkit-box-orient: vertical; overflow: hidden; }
 .kim-hud p { margin: calc(6 * var(--u)) 0 0; }
 .scan-hud .top, .scan-hud .money, .scan-hud .compact-meta, .scan-hud .compact-price,
 .scan-hud .ducats, .scan-hud .rhead, .scan-hud .line, .scan-hud .price { display: flex; align-items: center; gap: calc(5 * var(--u)); min-width: 0; }

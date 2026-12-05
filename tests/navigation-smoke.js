@@ -26,6 +26,7 @@ let receiveDesktop;
 let kimAdvice;
 let transcriptAttempts = 0;
 const fixtureLines = {};
+const courtship = ["Stay a while?", "Tell me about the mission.", "I feel the same way.", "See you tomorrow."];
 Object.assign(window.external, {
   receiveMessage: callback => { receiveDesktop = callback; },
   sendMessage: () => {}
@@ -58,6 +59,11 @@ function holdNext(route) {
 }
 const requestPage = window.fetch.bind(window);
 window.fetch = async (path, options = {}) => {
+  if (path === "/data/kim/index.json") {
+    const index = await requestPage(path).then(r => r.json());
+    index.flags.EarlierPromise = ["Eleanor"];
+    return Response.json(index);
+  }
   if (path === "/data/kim/Eleanor.json") {
     const graph = await requestPage(path).then(response => response.json());
     const { dialogueOpeners, normalizeLine } = await import("/js/kim-guide.mjs");
@@ -82,6 +88,16 @@ window.fetch = async (path, options = {}) => {
       fixtureLines[id] = [text, null];
       graph.lookup[id] = [Array.from(new Uint8Array(digest, 0, 10), x => x.toString(16).padStart(2, "0")).join("")];
     }
+    const n = graph.nodes.length;
+    graph.starts.push([n, "FixtureEarlier"], [n + 4, "FixtureRomance"]);
+    graph.nodes.push(["s", [n + 1]], ["r", [n + 2]], ["=", [n + 3], "EarlierPromise"], ["e"],
+      ["s", [n + 5, n + 6]], ["r", [n + 7]], ["r", [n + 8]], ["?", [n + 9, n + 10], [n + 3], "EarlierPromise"],
+      ["+", [n + 3], 40], ["r", [n + 11]], ["r", [n + 3]], ["=", [n + 3], "EleanorDating"]);
+    for (const [offset, word] of [[1, "I promise to come back."], [5, courtship[0]], [6, courtship[1]], [9, courtship[2]], [10, courtship[3]]]) {
+      fixtureLines[n + offset] = [word, null];
+      const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(normalizeLine(word).join(" ")));
+      graph.lookup[n + offset] = [Array.from(new Uint8Array(digest, 0, 10), x => x.toString(16).padStart(2, "0")).join("")];
+    }
     return Response.json(graph);
   }
   if (path.startsWith("/data/kim/")) return requestPage(path, options);
@@ -105,6 +121,8 @@ window.fetch = async (path, options = {}) => {
     }
     if (route === "kim/menu") {
       const { id } = JSON.parse(options.body);
+      if (id.startsWith("court-")) return Response.json((id === "court-next" ? courtship.slice(2) : courtship.slice(0, 2)).toReversed()
+        .map((text, i) => ({ text, bullet: 10, x: 30, y: 80 + i * 40, height: 20 })));
       if (id === "sample") return Response.json(replyMenu());
       if (id === "sample-opening") return Response.json([{ text: kimOpening, bullet: null, x: 30, y: 25, height: 20 }, ...replyMenu()]);
       if (id === "sample-new-menu") return Response.json(replyMenu().reverse().map((row, i) => ({ ...row, y: 80 + i * 40 })));
@@ -943,6 +961,21 @@ async function run() {
     await until(() => $(".run-chance b")?.textContent === "34.39%", "Planner preview missing");
   }
   const kim = "#kim?contact=Eleanor&tab=";
+  await receiveDesktop(JSON.stringify({ kind: "kim-menu", id: "court-start", sequence: 10 }));
+  check(kimAdvice.id === "court-start" && kimAdvice.romance && kimAdvice.replies[0].number === 2 &&
+    kimAdvice.replies[0].text === courtship[0] && kimAdvice.earlier.includes("I promise to come back.") &&
+    kimAdvice.otherwise.includes(courtship[1]), "Live romance did not explain the earlier choice and the Chemistry fallback");
+  const conditionalAdvice = kimAdvice;
+  const conditionalHud = await hud(stage.querySelector("[data-secondary]"), "kim", 455, 310, conditionalAdvice, []);
+  check(conditionalHud.querySelector(".kim-rule").textContent.includes("EarlierPromise") &&
+    conditionalHud.querySelector(".kim-earlier").textContent.includes("I promise to come back.") &&
+    conditionalHud.querySelector(".kim-hud").scrollHeight <= 310, "The HUD lost the earlier reply");
+  await receiveDesktop(JSON.stringify({ kind: "kim-menu", id: "court-next", previous: "court-start", sequence: 11 }));
+  check(kimAdvice.id === "court-next" && kimAdvice.replies[0].text === courtship[2] && !kimAdvice.rule,
+    "The next menu failed to replace the first romance reply or repeated a proven requirement");
+  await receiveDesktop(JSON.stringify({ kind: "kim-menu", id: "court-start", sequence: 10 }));
+  check(kimAdvice.id === "court-next", "A delayed desktop message replaced the newer reply");
+  await receiveDesktop(JSON.stringify({ kind: "kim-menu", id: "sample" }));
   location.hash = kim + "gifts";
   await until(() => $(".kim-grid tbody")?.textContent.includes("Hanging Planter"), "Eleanor's gifts did not load");
   check($(".kim-grid tbody tr")?.textContent.includes("Hanging Planter") &&
@@ -999,6 +1032,8 @@ async function run() {
   check($(".kim-matched")?.textContent.includes("Matched reply"), "Previous choice was not restored");
   check($("#view").scrollWidth <= $("#view").clientWidth + 1, "KIM overflowed");
   $(".kim-find-line").open = false;
+  await receiveDesktop(JSON.stringify({ kind: "kim-reset", sequence: 12 }));
+  check($("[data-kim-live]").hidden, "A new game session kept the previous contact's observed menu");
   if (new URLSearchParams(location.search).get("preview") === "kim") {
     if (innerWidth < 1000) {
       location.hash = kim + "unlocks&flag=EleanorChristopher2&value=true";
@@ -1012,7 +1047,7 @@ async function run() {
   if (new URLSearchParams(location.search).get("preview") === "kim-overlay") {
     const preview = document.createElement("section");
     $("#view").replaceChildren(preview);
-    await hud(preview, "kim", 455, 106, advice, []);
+    await hud(preview, "kim", 455, 310, conditionalAdvice, []);
     preview.scrollIntoView();
   }
   check(issues.length === 0, issues.join("; "));

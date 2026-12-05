@@ -24,6 +24,48 @@ const gain = n => `${n >= 0 ? "+" : ""}${n} Chemistry`;
 const href = (contact, tab, extra = {}) => esc("#kim?" + new URLSearchParams({ contact, tab, ...extra }));
 const liveRoute = (contact, chat) => "#kim?" + new URLSearchParams({ contact, tab: "dialogue", chat, seen: "last" });
 const transcriptRequests = new WeakMap();
+function ensureTranscript(graph, contact, revision) {
+  if (graph.transcript) return Promise.resolve();
+  if (!transcriptRequests.has(graph)) transcriptRequests.set(graph, api("kim/transcript", { contact, revision })
+    .then(lines => { graph.transcript = lines; }).finally(() => transcriptRequests.delete(graph)));
+  return transcriptRequests.get(graph);
+}
+
+const unlockRoutes = new WeakMap();
+export async function earlierPicks(contact, tag, checks, current = () => true) {
+  const index = await data("index");
+  const earlier = [];
+  for (const { key, value } of checks) {
+    if (!current()) break;
+    // A counter change alone does not establish a threshold. A false flag can
+    // also be the default without any earlier choice.
+    if (typeof value !== "boolean" || !Object.hasOwn(index.flags, key)) continue;
+    const sources = [...index.flags[key]].sort((a, b) => Number(b === contact) - Number(a === contact));
+    for (const source of sources) {
+      const graph = await data(source);
+      if (!current()) return earlier;
+      if (!unlockRoutes.has(graph)) unlockRoutes.set(graph, new Map());
+      const cache = unlockRoutes.get(graph);
+      const effect = key + ":" + value;
+      if (!cache.has(effect)) cache.set(effect, flagRoutes(graph, key, String(value)).filter(row => !row.incomplete &&
+        row.state.choices.some(step => graph.nodes[step.id][0] === "r") && row.state.tests[key] !== value)
+        .sort((a, b) => requirements(a.state).length - requirements(b.state).length || a.state.choices.length - b.state.choices.length));
+      const rank = name => Number(/Rank(\d+)Convo/.exec(name)?.[1]);
+      const candidate = cache.get(effect).find(row => row.tag !== tag && !(source === contact && rank(row.tag) > rank(tag)));
+      if (!candidate) continue;
+      try { await ensureTranscript(graph, source, index.revision); }
+      catch { continue; }
+      if (!current()) return earlier;
+      const picks = candidate.state.choices.filter(step => graph.nodes[step.id][0] === "r").map(step => graph.transcript[step.id]?.[0]);
+      const [opening] = openingLines(graph, candidate.start);
+      if (!opening || !picks.length || !picks.every(Boolean)) continue;
+      earlier.push({ key, value, source: index.contacts.find(c => c.key === source)?.name ?? source, opening, picks,
+        checks: requirements(candidate.state) });
+      break;
+    }
+  }
+  return earlier;
+}
 let preferredGoal = "romance";
 const observedLines = new Map();
 let latestMenu, refreshLive;
@@ -44,15 +86,15 @@ function wikiChat(contact, opening, tag) {
   return section || text ? url + "#" + section + text : url;
 }
 
-function acceptLiveMenu({ contact, graph, match }, openings, recommendations) {
+function acceptLiveMenu({ contact, graph, match }, openings, recommendations, earlier = []) {
   const entered = contactLines(contact.key);
   for (const [id, text] of [...openings, ...match.captions]) entered.set(id, text);
-  latestMenu = { contact, graph, match, recommendations };
+  latestMenu = { contact, graph, match, recommendations, earlier };
   if (refreshLive && !refreshLive()) refreshLive = null;
 }
 
 function renderLastMenu() {
-  const { contact, graph, match, recommendations } = latestMenu;
+  const { contact, graph, match, recommendations, earlier } = latestMenu;
   const entered = contactLines(contact.key);
   const [opening] = openingLines(graph, match.start, entered);
   const first = dialogueOpeners(graph, match.start);
@@ -61,8 +103,9 @@ function renderLastMenu() {
   return `<a href="${esc(liveRoute(contact.key, match.tag))}">Follow in guide</a>
     <p class="kim-last-speaker"><strong>${esc(contact.name)}</strong>${intro ? " " + esc(intro) : ""}</p>
     <ul class="kim-last-replies">${match.captions.map(([id, text], index) =>
-      `<li><span>${esc(lineText(graph, id, entered) ?? text)}</span>${recommendations.some(reply => reply.number === index + 1) ?
-        ' <span class="pill good">Chemistry pick</span>' : ""}</li>`).join("")}</ul>
+      `<li><span>${esc(lineText(graph, id, entered) ?? text)}</span>${recommendations.filter(reply => reply.number === index + 1)
+        .map(reply => ` <span class="pill good">${reply.checks.length ? "Best if" : "Recommended"}</span>${conditions(reply.checks, contact.key)}`).join("")}</li>`).join("")}</ul>
+    ${earlier.map(row => `<details><summary>How to ${row.value ? "set" : "clear"} ${esc(row.key)}</summary><p>${esc(row.source)}: ${esc(row.opening)}</p><ol>${row.picks.map(p => `<li>${esc(p)}</li>`).join("")}</ol>${conditions(row.checks, contact.key)}</details>`).join("")}
     <a href="${esc(wikiChat(contact.key, opening, match.tag))}" target="_blank" rel="noopener">Full dialogue on the wiki</a>`;
 }
 
@@ -363,14 +406,8 @@ function renderDialogue(body, index, graph, contact, params, app) {
 
   async function loadTranscript() {
     transcriptStatus = "loading";
-    if (!transcriptRequests.has(graph)) {
-      const request = api("kim/transcript", { contact: contact.key, revision: index.revision })
-        .then(lines => { graph.transcript = lines; })
-        .finally(() => transcriptRequests.delete(graph));
-      transcriptRequests.set(graph, request);
-    }
     try {
-      await transcriptRequests.get(graph);
+      await ensureTranscript(graph, contact.key, index.revision);
       transcriptStatus = "ready";
     } catch {
       transcriptStatus = "error";
@@ -415,6 +452,16 @@ function renderDialogue(body, index, graph, contact, params, app) {
   refreshLive = () => {
     if (!body.isConnected || !app.active) return false;
     showLive();
+    if (!latestMenu) {
+      if (followLive) {
+        previous = [];
+        step = null;
+        relevant.clear();
+        picker.value = "";
+        show();
+      }
+      return true;
+    }
     if (latestMenu.contact.key === contact.key) {
       refreshChatLabels();
       if (followLive) showLiveStep();
@@ -651,6 +698,11 @@ export default {
   title: "KIM",
   icon: "chat",
   acceptLiveMenu,
+  clearLiveMenu() {
+    latestMenu = null;
+    for (const lines of observedLines.values()) lines.clear();
+    if (refreshLive && !refreshLive()) refreshLive = null;
+  },
   async render(view, params, app) {
     const index = await data("index");
     const contact = index.contacts.find(entry => entry.key === (params.get("contact") ?? latestMenu?.contact.key)) ?? index.contacts[0];

@@ -69,6 +69,12 @@ internal sealed class NativeOverlay(PhotinoWindow parent, string url, string dir
     private void ShowOnUi(OverlayRequest request)
     {
         if (disposed || !runtime.IsScanOverlayCurrent(request.Kind, request.Result)) return;
+        if (request.Kind == "kim" && current?.Kind == "kim" && overlay != null &&
+            J.S(current.Result, "id") == J.S(request.Result, "id"))
+        {
+            SendUpdate("kim", request.Result);
+            return;
+        }
         var credential = WarframeCompanion.Host.LocalApiCredential.Read(directory, new Uri(url).Port)["Bearer ".Length..];
         var sessionUrl = url + "/session?token=" + credential + "&overlay=";
         var foreground = OperatingSystem.IsWindows() ? GetForegroundWindow() : 0;
@@ -110,7 +116,7 @@ internal sealed class NativeOverlay(PhotinoWindow parent, string url, string dir
         {
             if (message != "ready" || overlay != window) return;
             if (OperatingSystem.IsWindows() && foreground != 0 && GetForegroundWindow() == window.WindowHandle) SetForegroundWindow(foreground);
-            if (!runtime.IsScanOverlayCurrent(request.Kind, request.Result)) { HideOnUi(); return; }
+            if (!runtime.IsScanOverlayCurrent(request.Kind, current!.Result)) { HideOnUi(); return; }
             if (request.Kind == "farming" && !runtime.IsFarmingHudCurrent(farmingRevision)) { HideOnUi(); return; }
             window.SendWebMessage(JsonSerializer.Serialize(new { kind = request.Kind, result = current!.Result, unit = request.Unit,
                 style = request.Kind == "rewards" ? request.RewardStyle : "detailed",

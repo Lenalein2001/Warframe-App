@@ -8,7 +8,7 @@ public sealed partial class CompanionRuntime
 {
     private sealed record KimContext(int Pid, long Session, string? Owner);
     internal sealed record KimObservation(int X, int Y, int Width, int Height, SKRectI Pane, ulong Pixels);
-    private sealed record KimScan(KimContext Context, KimObservation Frame, KimScreenshot.Line[] Lines, string Id, long Issued, bool Presented = false);
+    private sealed record KimScan(KimContext Context, KimObservation Frame, KimScreenshot.Line[] Lines, string Id, long Issued, bool Presented = false, bool Enriched = false);
     private KimScan? kimScan;
     private Task? kimWatcher;
     internal event Action<JsonNode>? KimMenuObserved;
@@ -22,6 +22,7 @@ public sealed partial class CompanionRuntime
     internal sealed class KimCaptureState
     {
         private KimObservation? last;
+        private int attempts;
         private bool started;
         internal (bool Changed, bool Ready) Observe(KimObservation? next)
         {
@@ -29,27 +30,39 @@ public sealed partial class CompanionRuntime
             {
                 last = next;
                 started = false;
+                attempts = 0;
                 return (true, false);
             }
             return (false, next != null && !started);
         }
-        internal void Started() => started = true;
+        internal void Started() { started = true; attempts++; }
+        internal bool RetryRead()
+        {
+            if (!started || attempts >= 2) return false;
+            started = false;
+            return true;
+        }
     }
 
     private void ClearKimScan()
     {
+        string id;
         lock (sync)
         {
             if (kimScan == null) return;
+            id = kimScan.Id;
             kimScan = null;
         }
         ScanContextChanged?.Invoke();
+        KimMenuObserved?.Invoke(J.Node(new { kind = "kim-menu-closed", id }));
     }
 
     private async Task WatchKim()
     {
         var state = new KimCaptureState();
         KimContext? context = null;
+        string? previousMenu = null;
+        long sequence = 0;
         KimScreenshot.Line[]? lines = null;
         string? executable = null;
         long nextOcrCheck = 0;
@@ -65,7 +78,9 @@ public sealed partial class CompanionRuntime
             if (executable == null) target = null;
             if (context != target)
             {
+                if (context != null) KimMenuObserved?.Invoke(J.Node(new { kind = "kim-reset", sequence = ++sequence }));
                 context = target;
+                previousMenu = null;
                 state.Observe(null);
                 lines = null;
                 ClearKimScan();
@@ -79,6 +94,7 @@ public sealed partial class CompanionRuntime
                 var observation = capture != null && pane is { } bounds ? new KimObservation(
                     capture.X, capture.Y, capture.Bitmap.Width, capture.Bitmap.Height, bounds, KimMenuFrame.Signature(capture.Bitmap, bounds)) : null;
                 var (changed, ready) = state.Observe(observation);
+                if (observation == null) previousMenu = null;
                 if (changed)
                 {
                     lines = null;
@@ -94,8 +110,10 @@ public sealed partial class CompanionRuntime
                     {
                         var id = Guid.NewGuid().ToString("N");
                         lock (sync) kimScan = new(target, observation, read, id, Environment.TickCount64);
-                        KimMenuObserved?.Invoke(J.Node(new { kind = "kim-menu", id }));
+                        KimMenuObserved?.Invoke(J.Node(new { kind = "kim-menu", id, previous = previousMenu, sequence = ++sequence }));
+                        previousMenu = id;
                     }
+                    else if (!read.Any(line => line.Bullet.HasValue)) state.RetryRead();
                 }
                 else if (ready && capture != null && pane is { } crop && executable != null && ocrGate.Wait(0))
                 {
@@ -105,11 +123,24 @@ public sealed partial class CompanionRuntime
                         lines = await KimMenuFrame.ReadChat(capture.Bitmap, crop, executable, stop.Token);
                     }
                     finally { ocrGate.Release(); }
+                    // Recheck the foreground and current pixels immediately after OCR.
+                    continue;
+                }
+                else if (observation != null)
+                {
+                    // A partial OCR read can contain bullets yet match no complete
+                    // menu. Try that stable frame once more after the client timeout.
+                    lock (sync)
+                    {
+                        if (kimScan is { Presented: false } pending && now - pending.Issued > 6000)
+                            state.RetryRead();
+                    }
                 }
             }
             catch (Exception e) when (e is InventoryException or IOException or UnauthorizedAccessException or System.ComponentModel.Win32Exception)
             {
                 lines = null;
+                previousMenu = null;
                 state.Observe(null);
                 ClearKimScan();
                 await Task.Delay(TimeSpan.FromSeconds(2), stop.Token);
@@ -118,10 +149,10 @@ public sealed partial class CompanionRuntime
         }
     }
 
-    private bool KimScanCurrent(string? id)
+    private bool KimScanCurrent(string? id, bool? enriched = null)
     {
         lock (sync) return kimScan is { } scan && scan.Id == id && scan.Context == KimTarget() &&
-            ScreenCapture.ForegroundGameWindow(scan.Context.Pid) != 0;
+            (!enriched.HasValue || enriched == scan.Enriched) && ScreenCapture.ForegroundGameWindow(scan.Context.Pid) != 0;
     }
 
     private JsonNode KimMenu(string? id)
@@ -139,15 +170,17 @@ public sealed partial class CompanionRuntime
     {
         if (result is not JsonObject fields || J.S(result, "id") is not { } id ||
             J.S(result, "contact") is not { Length: <= 48 } || J.Get(result, "replies") is not JsonArray { Count: >= 1 and <= 12 } replies ||
-            replies.Any(reply => J.N(reply, "number") is < 1 or > 12 || J.S(reply, "text") is not { Length: <= 500 })) return;
+            J.S(result, "rule") is { Length: > 4000 } || J.S(result, "earlier") is { Length: > 3000 } || J.S(result, "otherwise") is { Length: > 1100 } ||
+            replies.Any(reply => J.N(reply, "number") is < 1 or > 12 || J.S(reply, "text") is not { Length: <= 1000 })) return;
 
         KimScan scan;
+        var enrich = J.S(result, "earlier") is { Length: > 0 };
         string backend;
         lock (sync)
         {
-            if (kimScan is not { Presented: false } current || !KimScanCurrent(id) || Environment.TickCount64 - current.Issued > 6000) return;
+            if (kimScan is not { Enriched: false, Lines.Length: 0 } current || current.Presented != enrich || !KimScanCurrent(id)) return;
             scan = current;
-            kimScan = current with { Presented = true };
+            kimScan = current with { Presented = true, Enriched = enrich };
             backend = J.S(settings, "overlay_backend") ?? "auto";
         }
         var frame = scan.Frame;

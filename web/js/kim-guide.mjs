@@ -272,21 +272,21 @@ export function topReplyPaths(recommended, priority = () => 0) {
   return replies;
 }
 
-function locate(graph, ids) {
+function locate(graph, ids, menu = false) {
   const targets = new Set(ids);
   const reachable = new Set(targets);
   for (const id of reachable) for (const previous of graph.incoming[id]) reachable.add(previous);
   const matches = [];
   for (const [start, tag] of graph.starts) {
     if (!reachable.has(start)) continue;
-    const { results } = scan(graph, [start], emptyState(), "locate", { reachable, targets });
+    const { results, incomplete } = scan(graph, [start], emptyState(), "locate", { reachable, targets });
     const distinct = new Map();
     for (const match of results) {
-      const key = JSON.stringify([match.id, match.options, requirements(match.state)]);
+      const key = JSON.stringify([match.id, match.options, requirements(match.state), menu && [match.before.flags, match.before.counters, match.before.uncertain]]);
       const previous = distinct.get(key);
       if (!previous || previous.state.choices.length > match.state.choices.length) distinct.set(key, match);
     }
-    for (const match of distinct.values()) matches.push({ ...match, start, tag });
+    for (const match of distinct.values()) matches.push({ ...match, start, tag, incomplete });
   }
   return matches;
 }
@@ -382,9 +382,9 @@ function screenshotMenus(lines) {
   }));
 }
 
-export async function matchScreenshot(graph, lines) {
-  const menus = screenshotMenus(lines);
-  if (!menus.length) return [];
+const screenshotIndexes = new WeakMap();
+function replyIndex(graph) {
+  if (screenshotIndexes.has(graph)) return screenshotIndexes.get(graph);
   const index = new Map();
   for (const [key, [fingerprint]] of Object.entries(graph.lookup)) {
     const id = Number(key);
@@ -393,12 +393,47 @@ export async function matchScreenshot(graph, lines) {
     index.get(fingerprint).push(id);
   }
 
+  screenshotIndexes.set(graph, index);
+  return index;
+}
+
+async function fingerprintMenus(lines) {
+  return Promise.all(screenshotMenus(lines).map(texts => Promise.all(texts.map(async text => [text, await digest(normalizeLine(text))]))));
+}
+
+export async function matchScreenshot(graph, lines) {
+  return matchMenus(graph, await fingerprintMenus(lines));
+}
+
+// Infer a choice only from the next complete menu. Several replies can lead to
+// the same options with different effects, so carry all compatible histories.
+export function followVisibleMenu(graph, previous, match) {
+  if (!previous || previous.tag !== match.tag || previous.incomplete || match.incomplete) return match;
+  const options = match.captions.map(([id]) => id);
+  const same = ids => ids.length === options.length && ids.every(id => options.includes(id));
+  const results = new Map();
+  const keep = state => results.set(JSON.stringify([state.flags, state.tests, state.counters, state.gain, state.uncertain]), { options, state });
+  for (const frame of previous.results) {
+    if (same(frame.options)) { keep(frame.state); continue; }
+    for (const [i] of frame.options.entries()) {
+      for (const step of takeReply(graph, frame.options, i, frame.state)) {
+        if (step.incomplete) return match;
+        for (const next of step.results) if (same(next.options)) keep(next.state);
+      }
+    }
+  }
+  return results.size ? { ...match, results: [...results.values()] } : match;
+}
+
+function matchMenus(graph, menus) {
+  if (!menus.length) return [];
+  const index = replyIndex(graph);
   const matches = new Map();
-  for (const texts of menus) {
-    const rows = await Promise.all(texts.map(async text => index.get(await digest(normalizeLine(text))) ?? []));
+  for (const menu of menus) {
+    const rows = menu.map(([, hash]) => index.get(hash) ?? []);
     if (rows.some(ids => !ids.length)) continue;
     const anchor = rows.reduce((a, b) => a.length <= b.length ? a : b);
-    for (const match of locate(graph, anchor)) {
+    for (const match of locate(graph, anchor, true)) {
       if (match.options.length !== rows.length) continue;
       const options = rows.map(ids => match.options.filter(id => ids.includes(id)));
       // Require a one-to-one match to the whole menu, even if the game shuffled it.
@@ -406,38 +441,73 @@ export async function matchScreenshot(graph, lines) {
       const ordered = options.map(([id]) => id);
       if (new Set(ordered).size !== rows.length) continue;
       const key = JSON.stringify([match.tag, ordered]);
-      if (!matches.has(key)) matches.set(key, { start: match.start, tag: match.tag, captions: ordered.map((id, i) => [id, texts[i]]), results: [] });
+      if (!matches.has(key)) matches.set(key, { start: match.start, tag: match.tag, captions: ordered.map((id, i) => [id, menu[i][0]]), results: [] });
+      if (match.incomplete) matches.get(key).incomplete = true;
       matches.get(key).results.push({ options: ordered, state: match.before });
     }
   }
   return [...matches.values()];
 }
 
-export function bestVisibleReplies(graph, match) {
-  let common;
+export function liveReplyAdvice(graph, match, priority = () => 0, split = true) {
+  if (match.incomplete || !match.results.length) return [];
+  const frames = [];
   for (const { options, state } of match.results) {
     const ranked = rankReplies(graph, options, state);
     if (ranked.some(reply => reply.incomplete)) return [];
-    const gain = Math.max(...ranked.map(reply => reply.best ?? -Infinity));
-    if (!Number.isFinite(gain)) return [];
-    const conditions = requirements(state);
-    const certain = ranked.flatMap((reply, index) => {
-      const top = reply.outcomes.filter(outcome => outcome.gain === gain);
-      if (!top.length || !conditionsCovered(conditions, top.map(outcome => outcome.conditions))) return [];
-      return [{ id: reply.id, number: index + 1, gain }];
-    });
-    common = common ? common.filter(reply => certain.some(candidate => candidate.id === reply.id && candidate.gain === reply.gain)) : certain;
-    if (!common.length) return [];
+    let bestPriority = -Infinity, bestGain = -Infinity;
+    const top = [];
+    for (const [index, reply] of ranked.entries()) {
+      for (const outcome of reply.outcomes) {
+        const score = priority(outcome, state);
+        if (score < bestPriority || score === bestPriority && outcome.gain < bestGain) continue;
+        if (score > bestPriority || outcome.gain > bestGain) top.length = 0;
+        bestPriority = score;
+        bestGain = outcome.gain;
+        top.push({ index, outcome });
+      }
+    }
+    if (!top.length) return [];
+    frames.push({ known: requirements(state), top });
   }
-  const captions = new Map(match.captions);
-  return (common ?? []).map(({ id, number, gain }) => ({ number, gain, text: captions.get(id) }));
+  const advice = [];
+  for (const [index, [, text]] of match.captions.entries()) {
+    const routes = frames.map(({ known, top }) => ({ known, checks: top.filter(row => row.index === index).map(row => row.outcome.conditions) }));
+    const add = checks => advice.push({ number: index + 1, text, checks });
+    if (routes.every(({ known, checks }) => conditionsCovered(known, checks))) { add([]); continue; }
+    // A conditional hint must be optimal in every possible history compatible
+    // with its label. Prior actions in this chat can lead to the same visible menu.
+    const seen = new Set();
+    for (const checks of routes.flatMap(row => row.checks)) {
+      const key = JSON.stringify(checks);
+      if (seen.has(key)) continue;
+      seen.add(key);
+      if (routes.every(row => row.known.some(a => checks.some(b => a.key === b.key &&
+          a.value !== "counter" && a.value !== b.value)) || conditionsCovered([...row.known, ...checks], row.checks))) add(checks);
+    }
+  }
+  if (split && advice.length && advice.every(row => row.checks.length === 1 && typeof row.checks[0].value === "boolean" &&
+      row.checks[0].key === advice[0].checks[0].key)) {
+    const { key } = advice[0].checks[0];
+    const cases = [];
+    for (const value of [advice[0].checks[0].value, !advice[0].checks[0].value]) {
+      const results = match.results.filter(({ state }) => state.tests[key] === undefined || state.tests[key] === value)
+        .map(row => ({ ...row, state: { ...row.state, tests: { ...row.state.tests, [key]: value } } }));
+      for (const row of liveReplyAdvice(graph, { ...match, results }, priority, false))
+        cases.push({ ...row, checks: [{ key, value, label: value ? "True" : "False" }, ...row.checks.filter(c => c.key !== key)] });
+    }
+    return cases;
+  }
+  return advice.sort((a, b) => a.checks.length - b.checks.length);
 }
 
 export async function visibleKimMenu(lines) {
+  const menus = await fingerprintMenus(lines);
+  if (!menus.length) return null;
   const { contacts } = await loadKimData("index");
   const candidates = await Promise.all(contacts.map(async contact => {
     const graph = await loadKimData(contact.key);
-    const matches = await matchScreenshot(graph, lines);
+    const matches = matchMenus(graph, menus);
     return matches.map(match => ({ contact, graph, match }));
   }));
   const matches = candidates.flat();

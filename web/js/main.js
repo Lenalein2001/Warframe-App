@@ -16,8 +16,9 @@ import rivens from "./pages/rivens.js";
 import market from "./pages/market.js";
 import farming from "./pages/farming.js";
 import inventory from "./pages/inventory.js";
-import kim from "./pages/kim.js";
-import { bestVisibleReplies, matchVisibleOpeners, visibleKimMenu } from "./kim-guide.mjs";
+import kim, { earlierPicks } from "./pages/kim.js";
+import { followVisibleMenu, liveReplyAdvice, matchVisibleOpeners, visibleKimMenu } from "./kim-guide.mjs";
+import { romanceProfile, romanceOutcome } from "./kim-romance.mjs";
 import settings from "./pages/settings.js";
 
 export const PAGES = [home, mastery, primes, relics, fissures, world, standing, foundry, market, rivens, farming, inventory, kim, settings];
@@ -377,21 +378,65 @@ document.addEventListener("visibilitychange", () => { if (!document.hidden) poll
 
 // Fixed diagnostic marker; no profile data crosses the native bridge.
 let kimReadVersion = 0;
+let kimMenuId;
+let lastMatchedMenu;
+let lastKimSequence = 0;
 window.external?.receiveMessage?.(async message => {
   try {
-    const { kind, id } = JSON.parse(message);
-    if (kind !== "kim-menu" || !id) return;
+    const { kind, id, previous, sequence } = JSON.parse(message);
+    if (kind === "kim-menu-closed" && id === kimMenuId) { kimReadVersion++; kimMenuId = null; return; }
+    if (kind !== "kim-reset" && (kind !== "kim-menu" || !id)) return;
+    if (Number.isSafeInteger(sequence)) {
+      if (sequence <= lastKimSequence) return;
+      lastKimSequence = sequence;
+    }
+    if (kind === "kim-reset") {
+      kimReadVersion++;
+      lastMatchedMenu = null;
+      kimMenuId = null;
+      kim.clearLiveMenu();
+      return;
+    }
     const version = ++kimReadVersion;
+    kimMenuId = id;
     const lines = await api("kim/menu", { id });
     if (!Array.isArray(lines) || !lines.length) return;
     const menu = await visibleKimMenu(lines);
     if (!menu || version !== kimReadVersion) return;
-    const { contact, graph, match } = menu;
-    const replies = bestVisibleReplies(graph, match);
+    const { contact, graph } = menu;
+    if (previous && previous === lastMatchedMenu?.id && graph === lastMatchedMenu.graph)
+      menu.match = followVisibleMenu(graph, lastMatchedMenu.match, menu.match);
+    const { match } = menu;
+    lastMatchedMenu = { id, graph, match };
+    const profile = romanceProfile(contact.key);
+    const replies = liveReplyAdvice(graph, match, profile ? (outcome, state) => romanceOutcome(profile, outcome, state).priority : undefined);
     const openings = await matchVisibleOpeners(graph, [match.start], lines);
     if (version !== kimReadVersion) return;
     kim.acceptLiveMenu(menu, openings, replies);
-    if (replies.length) await api("kim/hint", { id, contact: contact.name, replies });
+    if (!replies.length) return;
+    const checks = replies[0].checks;
+    const visible = replies.filter(reply => JSON.stringify(reply.checks) === JSON.stringify(checks))
+      .map(({ number, text }) => ({ number, text }));
+    const rule = checks.map(c => {
+      const dating = /^(Amir|Aoi|Arthur|Eleanor|Lettie|Quincy|Lyon|Marie|Roathe)Dating$/.exec(c.key);
+      if (dating) return (c.value ? "dating " : "not dating ") + dating[1];
+      return c.key + (c.value === "counter" ? ": " : " is ") + c.label.toLowerCase();
+    }).join(", ");
+    const opposite = checks.length === 1 && typeof checks[0].value === "boolean" && replies.find(r =>
+      r.checks.length === 1 && r.checks[0].key === checks[0].key && r.checks[0].value === !checks[0].value);
+    const otherwise = opposite ? `Otherwise, reply ${opposite.number}: ${opposite.text}` : "";
+    const hint = { id, contact: contact.name, romance: !!profile, replies: visible, rule, otherwise };
+    await api("kim/hint", hint);
+    if (!checks.length || version !== kimReadVersion) return;
+    const earlier = await earlierPicks(contact.key, match.tag, opposite ? [...checks, ...opposite.checks] : checks, () => version === kimReadVersion);
+    if (!earlier.length || version !== kimReadVersion) return;
+    kim.acceptLiveMenu(menu, openings, replies, earlier);
+    const row = earlier.find(row => !row.key.endsWith("Dating")) ?? earlier[0];
+    const lastPick = row.picks.at(-1);
+    const instruction = row.opening === lastPick ? `start ${row.source}'s chat with "${lastPick}"` :
+      `pick "${lastPick}" in ${row.source}'s chat that starts "${row.opening}"`;
+    const detail = `One way to ${row.value ? "set" : "clear"} ${row.key}: ${instruction}`;
+    await api("kim/hint", { ...hint, earlier: detail });
   } catch {
     // The overlay stays hidden if the menu or guide cannot be read.
   }

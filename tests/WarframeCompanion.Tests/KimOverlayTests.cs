@@ -14,6 +14,11 @@ internal static class KimOverlayTests
             Check(state.Observe(menu) == (false, true));
             state.Started();
             Check(state.Observe(menu) == (false, false));
+            Check(state.RetryRead());
+            Check(state.Observe(menu) == (false, true));
+            state.Started();
+            Check(!state.RetryRead());
+            Check(state.Observe(menu) == (false, false));
             var next = menu with { Pixels = 43 };
             Check(state.Observe(next) == (true, false));
             Check(state.Observe(next) == (false, true));

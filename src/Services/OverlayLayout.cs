@@ -27,8 +27,12 @@ public static class OverlayLayout
         {
             var replies = J.A(request.Result, "replies").ToArray();
             var width = Math.Clamp((int)(455 * u), 1, request.Width);
-            var textLines = replies.Take(4).Sum(reply => Math.Clamp(((J.S(reply, "text")?.Length ?? 0) + 52) / 53, 1, 4));
-            var height = Math.Clamp((int)((42 + 19 * textLines + 6 * Math.Min(replies.Length, 4) + (replies.Length > 4 ? 21 : 0)) * u), 1, request.Height);
+            var textLines = replies.Take(4).Sum(reply => Math.Max(1, ((J.S(reply, "text")?.Length ?? 0) + 39) / 40));
+            var rule = J.S(request.Result, "rule") ?? "";
+            // Reserve room for earlier dialogue wording so it can arrive without reopening the HUD.
+            var conditional = rule.Length > 0 ? 168 + 16 * ((rule.Length + 45) / 46) : 0;
+            if (J.S(request.Result, "otherwise") is { Length: > 0 } alternate) conditional += 8 + 16 * ((alternate.Length + 45) / 46);
+            var height = Math.Clamp((int)((42 + 19 * textLines + 6 * Math.Min(replies.Length, 4) + conditional + (replies.Length > 4 ? 40 : 0)) * u), 1, request.Height);
             var margin = (int)(14 * u);
             return [new(request.X + Math.Max(0, request.Width - width - margin), request.Y + Math.Min(margin, request.Height - height), width, height)];
         }
