@@ -1,5 +1,5 @@
 import { $, esc, fmt } from "../lib.js";
-import { emptyState, flagRoutes, giftOrder, matchLine, nextStep, prepareGraph, rankReplies, requirements, takeReply } from "../kim-guide.mjs";
+import { emptyState, flagRoutes, giftOrder, groupRoutes, matchLine, nextStep, prepareGraph, rankReplies, recommendReplies, requirements, takeReply } from "../kim-guide.mjs";
 
 const wiki = "https://wiki.warframe.com/w/Kinemantik_Instant_Messenger";
 const tabs = [["dialogue", "Dialogue"], ["gifts", "Gifts"], ["unlocks", "Unlocks"]];
@@ -41,7 +41,7 @@ function chatName(tag) {
 
 function conditions(list, contact) {
   return list.length ? `<ul class="kim-conditions">${list.map(({ key, label, value }) =>
-    `<li><a href="${href(contact, "unlocks", { flag: key, value: String(value) })}">${esc(key)}</a><span>${esc(label)}</span></li>`).join("")}</ul>` : "";
+    `<li><a href="${href(contact, "unlocks", { flag: key, value: String(value) })}" title="See how this condition changes">${esc(key)}</a><span>${esc(label)}</span></li>`).join("")}</ul>` : "";
 }
 
 function effectLine([kind, key, value], contact) {
@@ -57,12 +57,55 @@ function effectLine([kind, key, value], contact) {
 }
 
 function replyName(graph, id, n, entered = new Map()) {
-  if (entered.has(id)) return `Reply ${n} - ${entered.get(id)}`;
-  return (graph.nodes[id][0] === "r" ? `Reply ${n}` : `Path ${n}`) +
-    (graph.topics[id]?.length ? " - " + graph.topics[id].join(", ") : "");
+  const position = graph.nodes[id][0] === "r" ? `Reply ${n}` : `Path ${n}`;
+  const supplied = entered.get(id) ?? graph.replyNotes?.[id];
+  if (supplied) return position + " - " + supplied;
+  const subjects = graph.topics[id] ?? [];
+  const [words, form] = graph.clues?.[id] ?? [];
+  const labels = [...subjects];
+  if (form === 2) labels.push("ends chat");
+  if (form === 1) labels.push("question");
+  if (words) labels.push(`${words} ${words === 1 ? "word" : "words"}`);
+  return labels.length ? position + " - " + labels.join(", ") : position;
 }
 
 const pathLabel = (graph, steps) => steps.map(({ id, number }) => replyName(graph, id, number)).join(" / ");
+
+function renderRoute(group, graph, contact, entered) {
+  const formatVariant = variant => {
+    const checks = conditions(variant.conditions, contact);
+    const effects = variant.effects.length ? `<ul class="kim-effects">${variant.effects.map(effect => `<li>${effectLine(effect, contact)}</li>`).join("")}</ul>` : "";
+    return checks || effects ? checks + effects : '<p class="muted">No extra conditions.</p>';
+  };
+  const [first, ...alternatives] = group.variants;
+  return `<li data-kim-route><div class="kim-route-heading"><strong>${esc(gain(group.gain))}</strong>
+    <span class="muted">${group.steps.length ? "Then choose" : "Chat ends here"}</span></div>
+    ${group.steps.length ? `<ol class="kim-path-steps">${group.steps.map(({ id, number }) =>
+      `<li>${esc(replyName(graph, id, number, entered))}</li>`).join("")}</ol>` : ""}
+    ${formatVariant(first)}
+    ${alternatives.length ? `<details><summary>${alternatives.length} more ${alternatives.length === 1 ? "way" : "ways"} to take this path</summary>
+    <ul class="kim-route-list">${alternatives.map(variant => `<li>${formatVariant(variant)}</li>`).join("")}</ul></details>` : ""}</li>`;
+}
+
+function renderRouteList(container, routes, graph, contact, entered) {
+  const pageSize = 8;
+  let page = 0;
+  function draw() {
+    const start = page * pageSize;
+    const end = Math.min(start + pageSize, routes.length);
+    container.innerHTML = `<ol class="kim-walkthrough">${routes.slice(start, end).map(group => renderRoute(group, graph, contact, entered)).join("")}</ol>
+    ${routes.length > pageSize ? `<div class="kim-pager"><button type="button" data-route-page="-1"${page ? "" : " disabled"}>Previous paths</button>
+    <span role="status">${start + 1}-${end} of ${fmt(routes.length)} paths</span>
+    <button type="button" data-route-page="1"${end === routes.length ? " disabled" : ""}>More paths</button></div>` : ""}`;
+    for (const button of container.querySelectorAll("[data-route-page]")) button.onclick = () => {
+      page += Number(button.dataset.routePage);
+      draw();
+      const next = $("[data-route-page='" + button.dataset.routePage + "']", container);
+      (next.disabled ? container.querySelector("[data-route-page]:not(:disabled)") : next)?.focus();
+    };
+  }
+  draw();
+}
 
 function renderGifts(body, contact) {
   if (!contact.gifts.length) {
@@ -141,12 +184,13 @@ function renderDialogue(body, graph, contact, params) {
   let step = null, previous = [], lookupVersion = 0;
   body.innerHTML = `<section class="card kim-dialogue"><div class="kim-section-head"><h2>Find your dialogue</h2>
     <a href="https://browse.wf/kim-convo-locator" target="_blank" rel="noopener">Full-text locator</a></div>
-    <form class="kim-controls"><label>English chat or reply text <textarea data-line rows="2" maxlength="4000" placeholder="Full line or first four words" aria-describedby="kim-lookup-note" required></textarea></label>
-    <button type="submit">Find replies</button></form>
-    <p id="kim-lookup-note" class="muted">Enter visible replies on separate lines to compare them by text. Reply numbers can differ in the game.</p>
-    <div data-line-results aria-live="polite"></div>
     <label class="kim-picker">Conversation <select data-chat><option value="">Choose a conversation</option>
     ${starts.map(([id, tag]) => `<option value="${id}">${esc(chatName(tag))}</option>`).join("")}</select></label>
+    <details class="kim-find-line"><summary>Find where I am from one line</summary>
+    <form class="kim-controls"><label>English chat or reply text <textarea data-line rows="2" maxlength="4000" placeholder="Full line or first four words" aria-describedby="kim-lookup-note" required></textarea></label>
+    <button type="submit">Find replies</button></form>
+    <p id="kim-lookup-note" class="muted">You can enter one line to jump into a chat. Enter several on separate lines to match replies by their wording.</p>
+    <div data-line-results aria-live="polite"></div></details>
     <details data-assumptions hidden><summary>Your conditions</summary><div data-assumption-fields></div>
     <button type="button" data-apply-conditions>Compare from start</button></details></section>
     <div data-dialogue-step></div>`;
@@ -154,6 +198,12 @@ function renderDialogue(body, graph, contact, params) {
   const results = $("[data-line-results]", body);
   const current = $("[data-dialogue-step]", body);
   const inputs = $("[data-assumptions]", body);
+
+  function rememberChat(tag) {
+    const route = new URLSearchParams({ contact: contact.key, tab: "dialogue" });
+    if (tag) route.set("chat", tag);
+    history.replaceState(null, "", "#kim?" + route);
+  }
 
   function remember(checks) {
     for (const { key, value } of checks) relevant.set(key, value === "counter" ? "counter" : "flag");
@@ -188,42 +238,60 @@ function renderDialogue(body, graph, contact, params) {
 
   function show() {
     if (!step) { current.replaceChildren(); showAssumptions(); return; }
-    const { frames, matched } = step;
-    current.innerHTML = `<section class="card"><div class="kim-section-head"><h2>Compare replies</h2>
+    const { frames, matched, scenario = 0 } = step;
+    const frame = frames.results[scenario];
+    const ranked = frame ? rankReplies(graph, frame.options, frame.state) : [];
+    const recommended = recommendReplies(ranked);
+    const byReply = new Map();
+    for (const { index, outcome } of recommended) {
+      if (!byReply.has(index)) byReply.set(index, []);
+      byReply.get(index).push(outcome);
+    }
+    const checks = frame ? requirements(frame.state) : [];
+    remember(checks);
+    for (const reply of ranked) for (const outcome of reply.outcomes) remember(outcome.conditions);
+    const incomplete = frames.incomplete || ranked.some(reply => reply.incomplete);
+    const replyHead = (reply, index, points = reply.best) => {
+      const score = points == null ? "Gain unknown" : (reply.conditional || reply.incomplete ? "Up to " : "") + gain(points);
+      return `<div class="kim-reply-head"><button type="button" data-follow="${index}">${esc(replyName(graph, reply.id, index + 1, entered))}</button>
+        <span class="kim-gain">${esc(score)}</span>${reply.id === matched ? '<span class="pill">Matched reply</span>' : ""}</div>`;
+    };
+    current.innerHTML = `<section class="card"><div class="kim-section-head"><h2>Recommended paths</h2>
       ${previous.length ? '<button data-back type="button">Previous choice</button>' : ""}</div>
-      ${frames.incomplete ? '<p class="callout">This branch loops or exceeds the comparison limit. Some outcomes may be missing.</p>' : ""}
-      ${frames.results.map(({ state, options }, scenario) => {
-        const checks = requirements(state);
-        const ranked = rankReplies(graph, options, state);
-        remember(checks);
-        for (const reply of ranked) for (const outcome of reply.outcomes) remember(outcome.conditions);
-        const max = Math.max(...ranked.map(reply => reply.best ?? -Infinity));
-        const conditional = ranked.some(reply => reply.conditional || reply.incomplete);
-        return `<div class="kim-scenario">${checks.length ? "<h3>Conditions for these replies</h3>" + conditions(checks, contact.key) : ""}
-        ${state.gain ? `<p class="muted">${esc(gain(state.gain))} picked up on this route so far.</p>` : ""}
-        ${!options.length ? "<p>This route ends here.</p>" : `<ol class="kim-replies">
-          ${ranked.map((reply, i) => {
-            const name = replyName(graph, reply.id, i + 1, entered);
-            return `<li${reply.id === matched ? ' class="kim-matched"' : ""}><div class="kim-reply-head">
-              <button type="button" data-follow="${scenario}:${i}">${esc(name)}</button>
-              <span class="kim-gain">${reply.best == null ? "Gain unknown" : esc((reply.conditional || reply.incomplete ? "Up to " : "") + gain(reply.best))}</span>
-              ${reply.best != null && reply.best === max && max > 0 ? `<span class="pill good">${conditional ? "Highest shown" : "Best Chemistry"}</span>` : ""}
-              ${reply.id === matched ? '<span class="pill">Matched reply</span>' : ""}</div>
-              ${reply.outcomes.length ? `<details><summary>${reply.outcomes.length} ${reply.outcomes.length === 1 ? "outcome" : "outcomes"}${reply.incomplete ? " found" : ""}</summary>
-              <ul class="kim-route-list">${reply.outcomes.map(outcome =>
-                `<li><strong>${esc(gain(outcome.gain))}</strong>
-                ${conditions(outcome.conditions, contact.key)}
-                ${outcome.effects.length ? `<ul>${outcome.effects.map(effect => `<li>${effectLine(effect, contact.key)}</li>`).join("")}</ul>` : ""}
-                ${outcome.steps.length ? `<p class="muted">Continue with ${esc(pathLabel(graph, outcome.steps))}</p>` : ""}</li>`).join("")}</ul></details>` : ""}
-              ${reply.incomplete ? '<p class="muted">This reply has an unresolved route.</p>' : ""}</li>`;
-          }).join("")}</ol>`}</div>`;
-      }).join("")}</section>`;
+      ${frames.results.length > 1 ? `<label class="kim-picker">Starting situation <select data-scenario>
+        ${frames.results.map(({ state }, n) => {
+          const label = requirements(state).map(({ key, label }) => key + " " + label).join(", ");
+          return `<option value="${n}"${n === scenario ? " selected" : ""}>${esc(label || `Situation ${n + 1}`)}</option>`;
+        }).join("")}</select></label>` : ""}
+      ${checks.length ? conditions(checks, contact.key) : ""}
+      ${frame?.state.gain ? `<p class="muted">${esc(gain(frame.state.gain))} picked up on this route so far.</p>` : ""}
+      ${incomplete ? '<p class="callout">Some branches could not be fully compared.</p>' : ""}
+      ${ranked.length ? `<p class="muted">Pick a reply, then use its follow-ups below. Match the clues to your game if reply order differs.</p>
+        <ol class="kim-replies">${[...byReply].map(([index]) => `<li${ranked[index].id === matched ? ' class="kim-matched"' : ""}>
+          ${replyHead(ranked[index], index, byReply.get(index)[0].gain)}<div data-recommended="${index}"></div></li>`).join("")}</ol>
+        <details class="kim-all-replies"><summary>Compare all replies</summary><ol class="kim-replies">${ranked.map((reply, index) =>
+          `<li${reply.id === matched && !byReply.has(index) ? ' class="kim-matched"' : ""}>${replyHead(reply, index)}
+          ${reply.outcomes.length ? `<details data-all-outcomes="${index}"><summary>Show paths for this reply</summary><div></div></details>` : ""}</li>`).join("")}</ol></details>` :
+        frame ? "<p>This route ends here.</p>" : ""}</section>`;
+    for (const [index, outcomes] of byReply)
+      renderRouteList($("[data-recommended='" + index + "']", current), groupRoutes(outcomes), graph, contact.key, entered);
+    for (const details of current.querySelectorAll("[data-all-outcomes]")) {
+      details.ontoggle = () => {
+        const container = $("div", details);
+        if (details.open && !container.hasChildNodes())
+          renderRouteList(container, groupRoutes(ranked[Number(details.dataset.allOutcomes)].outcomes), graph, contact.key, entered);
+      };
+    }
+    const scenarioPicker = $("[data-scenario]", current);
+    if (scenarioPicker) scenarioPicker.onchange = () => {
+      step = { ...step, scenario: Number(scenarioPicker.value) };
+      show();
+      $("[data-scenario]", current)?.focus();
+    };
     showAssumptions();
     $("[data-back]", current)?.addEventListener("click", () => { step = previous.pop(); show(); $("[data-follow]", current)?.focus(); });
     for (const button of current.querySelectorAll("[data-follow]")) button.onclick = () => {
-      const [scenario, option] = button.dataset.follow.split(":").map(Number);
-      const { options, state } = frames.results[scenario];
-      const next = takeReply(graph, options, option, state);
+      const next = takeReply(graph, frame.options, Number(button.dataset.follow), frame.state);
       previous.push(step);
       step = { frames: { results: next.flatMap(frame => frame.results), incomplete: next.some(frame => frame.incomplete) } };
       show();
@@ -233,10 +301,11 @@ function renderDialogue(body, graph, contact, params) {
 
   picker.onchange = () => {
     relevant.clear();
+    rememberChat(starts.find(([id]) => String(id) === picker.value)?.[1]);
     fromStart();
   };
   const requested = graph.starts.find(([, tag]) => tag === params.get("chat"));
-  if (requested) { picker.value = requested[0]; picker.onchange(); }
+  if (requested) { picker.value = requested[0]; fromStart(); }
 
   $("form", body).onsubmit = async event => {
     event.preventDefault();
@@ -256,10 +325,11 @@ function renderDialogue(body, graph, contact, params) {
           `<li><button type="button" data-match="${n}">${esc(chatName(match.tag))}</button>
           ${graph.nodes[match.id][0] === "r" ? `<span> ${esc(replyName(graph, match.id, match.options.indexOf(match.id) + 1, entered))}</span>` : ""}
           ${conditions(requirements(match.state), contact.key)}</li>`).join("")}</ul>` :
-        "<p>Couldn't match those lines. Try one full English reply or choose the chat below.</p>";
+        "<p>Couldn't match those lines. Try one full English reply or choose the conversation above.</p>";
       for (const button of results.querySelectorAll("[data-match]")) button.onclick = () => {
         const match = matches[Number(button.dataset.match)];
         picker.value = match.start;
+        rememberChat(match.tag);
         previous = [];
         const isReply = graph.nodes[match.id][0] === "r";
         step = isReply ? { matched: match.id, frames: { results: [{ options: match.options, state: match.before }] } } :
@@ -268,7 +338,7 @@ function renderDialogue(body, graph, contact, params) {
         $("[data-follow]", current)?.focus();
       };
     } catch (error) {
-      if (version === lookupVersion) results.textContent = "Couldn't look up that line. Choose a conversation below.";
+      if (version === lookupVersion) results.textContent = "Couldn't look up that line. Choose a conversation above.";
     }
   };
 }

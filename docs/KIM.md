@@ -1,8 +1,8 @@
 # KIM guide
 
-Open **KIM**, choose a contact, and match the last English chat line or the replies you see. Put multiple replies on separate lines to find choices that appear together. **Dialogue** compares the Chemistry still available from each reply and shows stated conditions and story effects. **Unlocks** lists chats that set, clear, or increment a condition. **Gifts** sorts the six original Hex members' liked gifts by Chemistry or by Hollars per point.
+Open **KIM**, choose a contact, and select a conversation. **Recommended paths** shows the first reply and its follow-ups in order. Tied replies stay visible, and paths that are best under different conditions stay available. If you're already in the middle of a chat, one English line can take you to the matching choice. **Unlocks** lists chats that set, clear, or increment a condition. **Gifts** sorts the six original Hex members' liked gifts by Chemistry or by Hollars per point.
 
-The guide works from the bundled snapshot and the conditions you enter. It does not read or write your Warframe conversation state. Reply numbers identify branches in the guide. Match reply text when the game's order differs. The comparison can show several routes with the same Chemistry. Unknown game checks stay conditional, and loops or capped searches show an incomplete result.
+The guide works from the bundled snapshot and the conditions you enter. Reply numbers identify branches in the guide. Use the paraphrases or the topic, length and format clues to identify replies when the game's order differs. Long comparisons show the route count and let you browse the remaining paths. Unknown game checks stay conditional, and loops or capped searches show an incomplete result.
 
 ## Sources
 

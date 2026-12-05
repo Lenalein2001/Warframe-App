@@ -794,7 +794,27 @@ async function run() {
   await until(() => $("[data-unlock-results]")?.textContent.includes("Saying goodbye to Christopher"), "Missing second Christopher unlock");
   check($("[data-unlock-results]").textContent.includes("What happened to Christopher"), "Missing earlier Christopher unlock");
   location.hash = kim + "dialogue";
-  await until(() => $("[data-line]"), "KIM line lookup missing");
+  await until(() => $("[data-chat]"), "KIM conversation picker did not load");
+  const chats = $("[data-chat]");
+  chats.value = [...chats.options].find(option => option.textContent.includes("Saying goodbye to Christopher")).value;
+  chats.dispatchEvent(new Event("change"));
+  await until(() => $("[data-kim-route]"), "KIM recommendations did not open from the conversation picker");
+  check(!$("[data-line]").value && $("[data-dialogue-step] [data-follow]").textContent.includes("Offer to hear Eleanor out"),
+    "The best starting reply required typed dialogue");
+  check($(".kim-path-steps li")?.textContent.includes("Reassure her"), "Follow-up choices were hidden");
+  const unlock = $("[data-kim-route] a[href*='flag=EleanorChristopher2']");
+  check(unlock, "Recommended path lost its unlock link");
+  unlock.click();
+  await until(() => $("[data-unlock-results]")?.textContent.includes("What happened to Christopher"), "KIM path unlock did not open");
+  history.back();
+  await until(() => $("[data-kim-route]"), "KIM did not restore the selected conversation after opening an unlock");
+  const firstPath = $(".kim-path-steps").textContent;
+  const more = $("[data-route-page='1']");
+  more.click();
+  check($(".kim-path-steps").textContent !== firstPath, "More paths lost the equal-gain alternatives");
+  $("[data-route-page='-1']").click();
+  check($(".kim-path-steps").textContent === firstPath, "Returning to the best paths lost the first route");
+  $(".kim-find-line").open = true;
   $("[data-line]").value = "Always here for you. What's on your mind?\nCan't chat right now, sorry. [End.]";
   $("[data-line]").form.requestSubmit();
   await until(() => $("[data-match]"), "English KIM line not found");

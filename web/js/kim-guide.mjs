@@ -160,15 +160,68 @@ export function rankReplies(graph, options, state) {
         const gain = outcome.gain - state.gain;
         const signature = JSON.stringify([conditions, effects]);
         const previous = best.get(signature);
-        if (!previous || gain > previous.gain)
-          best.set(signature, { gain, conditions, effects, steps: outcome.choices.slice(state.choices.length + 1) });
+        if (previous && gain < previous.gain) continue;
+        const group = previous?.gain === gain ? previous : { gain, conditions, effects, paths: new Map() };
+        const steps = outcome.choices.slice(state.choices.length + 1);
+        group.paths.set(JSON.stringify(steps), steps);
+        best.set(signature, group);
       }
     }
-    const outcomes = [...best.values()].sort((a, b) => b.gain - a.gain || a.conditions.length - b.conditions.length ||
-      a.steps.length - b.steps.length);
+    const outcomes = [...best.values()].map(outcome => ({ ...outcome,
+      paths: [...outcome.paths.values()].sort((a, b) => a.length - b.length) }))
+      .sort((a, b) => b.gain - a.gain || a.conditions.length - b.conditions.length);
     return { id, outcomes, best: outcomes[0]?.gain, incomplete,
       conditional: outcomes.some(outcome => outcome.conditions.some(({ key, label }) => alreadyKnown.get(key) !== label)) };
   });
+}
+
+export function recommendReplies(ranked) {
+  const candidates = ranked.flatMap((reply, index) => reply.outcomes.map(outcome => ({ index, outcome })));
+  candidates.sort((a, b) => b.outcome.gain - a.outcome.gain);
+  const recommended = [];
+  const checked = new Map();
+  for (const candidate of candidates) {
+    const { gain, conditions } = candidate.outcome;
+    const key = JSON.stringify([gain, conditions]);
+    if (!checked.has(key)) {
+      const higher = recommended.filter(row => row.outcome.gain > gain).map(row => row.outcome.conditions);
+      checked.set(key, conditionsCovered(conditions, higher));
+    }
+    if (!checked.get(key)) recommended.push(candidate);
+  }
+  return recommended;
+}
+
+function conditionsCovered(conditions, higher) {
+  const fixed = new Map(conditions.map(condition => [condition.key, condition.label]));
+  const clauses = higher.filter(checks => checks.every(({ key, label, value }) =>
+    fixed.has(key) ? fixed.get(key) === label : value !== "counter"))
+    .map(checks => checks.filter(({ key }) => !fixed.has(key)));
+
+  // Two higher-gain routes can cover both values of a flag. Counter comparisons
+  // require matching ranges here so a lower route remains visible if in doubt.
+  let budget = 1024;
+  function covered(choices) {
+    if (choices.some(conditions => !conditions.length)) return true;
+    if (!choices.length || --budget <= 0) return false;
+    const key = choices[0][0].key;
+    return [false, true].every(value => covered(choices.filter(conditions =>
+      conditions.every(condition => condition.key !== key || condition.value === value))
+      .map(conditions => conditions.filter(condition => condition.key !== key))));
+  }
+  return covered(clauses);
+}
+
+export function groupRoutes(outcomes) {
+  const grouped = new Map();
+  for (const { gain, conditions, effects, paths } of outcomes) {
+    for (const steps of paths) {
+      const key = JSON.stringify([gain, steps]);
+      if (!grouped.has(key)) grouped.set(key, { gain, steps, variants: [] });
+      grouped.get(key).variants.push({ conditions, effects });
+    }
+  }
+  return [...grouped.values()];
 }
 
 function locate(graph, ids) {

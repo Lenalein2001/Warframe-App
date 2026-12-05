@@ -65,7 +65,28 @@ UNLOCKS = {
 }
 TOPICS = ["Christopher", "Lettie", "Arthur", "Eleanor", "Quincy", "Aoi", "Amir", "Kaya",
           "Flare", "Lizzie", "Minerva", "Velimir", "Marie", "Lyon", "Roathe", "Loid",
-          "Entrati", "Duviri", "Techrot", "Indifference", "Rusalka", "Void", "Warframe"]
+          "Entrati", "Duviri", "Techrot", "Indifference", "Rusalka", "Void", "Warframe",
+          "family", "parents", "children", "death", "future", "past", "music", "food",
+          "friends", "war", "love", "grief", "journalism", "memories", "time", "help"]
+
+# Editorial labels for the Christopher example. IDs belong to the pinned snapshot.
+REPLY_NOTES = {
+    "Eleanor": {
+        2662: "Offer to hear Eleanor out",
+        2663: "Say you're unavailable and end the chat",
+        2677: "Reassure her about loving Christopher",
+        2682: "Explain how you chose to remember your parents",
+        2683: "Acknowledge the loss and encourage her to look forward",
+        2686: "Suggest she's got used to carrying the grief",
+        2688: "Suggest she's afraid of never being loved again",
+        2699: "Suggest talking to Lettie",
+        2700: "Suggest writing to Christopher",
+        2701: "Suggest talking to Arthur about their shared grief",
+        2708: "Point to Lettie's experience honoring the dead",
+        2709: "Suggest asking Lettie respectfully",
+        2726: "Give Lettie the benefit of the doubt",
+    },
+}
 
 
 def read(path):
@@ -139,21 +160,25 @@ def main():
             index["contacts"].append({"key": key, "name": name, "group": group, "chats": len(starts), "gifts": gifts,
                                       "unlock": UNLOCKS.get(key), "birthday": next((e["Day"] for e in meta.get("Events", [])
                                                                                  if e.get("Tag") == "Birthday"), None)})
-            lookup, topics = {}, {}
+            lookup, topics, clues = {}, {}, {}
             for i, n in enumerate(original):
                 line = dictionary.get(n.get("LocTag"))
+                if line and nodes[i][0] == "r":
+                    tokens = words(line)
+                    form = 2 if "[end.]" in line.lower() else int(line.rstrip().endswith("?"))
+                    clues[i] = [len(tokens), form]
+                    names = [name for name in TOPICS if name.lower() in tokens]
+                    if names:
+                        topics[i] = names
                 if line and (tokens := words(line)) and len("".join(tokens)) >= 3:
                     lookup[i] = [fingerprint(tokens)]
                     if len(tokens) > 4:
                         lookup[i].append(fingerprint(tokens[:4]))
-                    if nodes[i][0] == "r":
-                        names = [name for name in TOPICS if name.lower() in tokens]
-                        if names:
-                            topics[i] = names
                 if nodes[i][0] in ("=", "!", "#") and key not in index["flags"][nodes[i][2]]:
                     index["flags"][nodes[i][2]].append(key)
             ranks = [[r["RequiredChemistry"], r["RequiredMinimumDialogues"]] for r in meta.get("Ranks", [])]
-            save(key, {"starts": starts, "nodes": nodes, "lookup": lookup, "topics": topics, "ranks": ranks})
+            save(key, {"starts": starts, "nodes": nodes, "lookup": lookup, "topics": topics, "ranks": ranks,
+                       "clues": clues, "replyNotes": REPLY_NOTES.get(key, {})})
     save("index", index)
 
 

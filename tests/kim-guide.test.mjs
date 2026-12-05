@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
-import { emptyState, flagRoutes, giftOrder, matchLine, nextStep, prepareGraph, rankReplies, requirements, takeReply } from "../web/js/kim-guide.mjs";
+import { emptyState, flagRoutes, giftOrder, groupRoutes, matchLine, nextStep, prepareGraph, rankReplies, recommendReplies, requirements, takeReply } from "../web/js/kim-guide.mjs";
 
 const load = name => JSON.parse(readFileSync(new URL("../web/data/kim/" + name + ".json", import.meta.url), "utf8"));
 const data = load("index");
@@ -72,6 +72,35 @@ test("ordered flag checks and counter increments rule out impossible Chemistry",
   const [reply] = rankReplies(graph, [0], state);
   assert.equal(reply.best, 20);
   assert.equal(reply.outcomes.length, 1);
+});
+
+test("recommended replies keep tied follow-ups and preserve conditional alternatives", () => {
+  const graph = prepareGraph({ starts: [[0, "Test"]], lookup: {}, nodes: [
+    ["s", [1, 2, 3]], ["r", [4]], ["r", [7]], ["r", [8]],
+    ["?", [5, 6], [9], "Story"], ["r", [10]], ["r", [10]], ["+", [11], 12],
+    ["+", [11], 5], ["+", [11], 6], ["+", [11], 20], ["e"]
+  ] });
+  const [{ options, state }] = nextStep(graph, [0]).results;
+  const recommended = recommendReplies(rankReplies(graph, options, state));
+  assert.deepEqual(recommended.map(({ index, outcome }) => [index, outcome.gain]), [[0, 20], [1, 12]]);
+  const first = recommended[0].outcome;
+  assert.deepEqual(first.conditions.map(({ key, value }) => [key, value]), [["Story", true]]);
+  assert.deepEqual(groupRoutes([first]).map(route => route.steps[0].id), [5, 6]);
+  const knownFalse = { ...emptyState(), flags: { Story: false } };
+  assert.deepEqual(recommendReplies(rankReplies(graph, options, knownFalse)).map(row => row.index), [1]);
+});
+
+test("Eleanor's Christopher walkthrough contains follow-up clues and both flag paths", () => {
+  const start = eleanor.starts.find(([, tag]) => tag === "EleanorRank5Convo8")[0];
+  const [{ options, state }] = nextStep(eleanor, [start]).results;
+  const recommendations = recommendReplies(rankReplies(eleanor, options, state));
+  const top = recommendations.filter(({ outcome }) => outcome.gain === 20);
+  assert.ok(recommendations.every(({ index }) => index === 0), "Ending early should not be recommended in any starting state");
+  assert.equal(eleanor.replyNotes[options[top[0].index]], "Offer to hear Eleanor out");
+  assert.ok(top.every(({ outcome }) => outcome.paths.every(steps => steps.length)));
+  const routes = groupRoutes(top.map(({ outcome }) => outcome));
+  assert.ok(routes.some(route => route.variants.some(variant => variant.conditions.some(x => x.key === "EleanorChristopher2" && x.value === true))));
+  assert.ok(routes.some(route => route.variants.some(variant => variant.effects.some(effect => effect[1] === "EleanorChristopher2"))));
 });
 
 test("gift ranking handles ties, with shop prices from the supplied wiki", () => {

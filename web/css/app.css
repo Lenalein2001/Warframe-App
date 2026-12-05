@@ -760,14 +760,21 @@ button.item-link:hover { color: var(--gold); text-decoration: underline; }
   border-radius: var(--radius); padding: 7px 10px;
 }
 .kim-controls textarea { resize: vertical; }
-.kim-ranks, .kim-dialogue [data-assumptions] { margin-top: 10px; }
+.kim-ranks, .kim-find-line, .kim-dialogue [data-assumptions] { margin-top: 10px; }
 .kim-dialogue [data-assumption-fields] { display: grid; gap: 6px; margin: 8px 0; max-width: 35rem; }
 .kim-dialogue [data-assumption-fields] label { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; }
-.kim-scenario { margin: 12px 0 0; }
-.kim-scenario + .kim-scenario { padding-top: 12px; border-top: 1px solid var(--line); }
 .kim-page :is(.kim-replies, .kim-route-list, .kim-conditions, .kim-tag-list) { list-style: none; padding: 0; }
 .kim-replies > li, .kim-route-list > li { padding: .6rem 0; border-top: 1px solid var(--line); }
 .kim-replies details { margin-top: 6px; }
+.kim-walkthrough, .kim-effects { padding: 0; list-style: none; }
+.kim-walkthrough { display: grid; gap: 8px; margin: 10px 0 0; }
+.kim-walkthrough > li { padding: 9px 11px; background: var(--bg-2); border: 1px solid var(--line); border-radius: var(--radius); }
+.kim-walkthrough :is(p, .kim-conditions, .kim-effects) { margin: 5px 0 0; }
+.kim-route-heading, .kim-pager { display: flex; flex-wrap: wrap; align-items: baseline; gap: 5px 12px; }
+.kim-pager { margin-top: 10px; }
+.kim-path-steps { display: grid; gap: 2px; margin: 5px 0; padding-inline-start: 1.6rem; }
+.kim-path-steps li::marker { color: var(--muted); font-variant-numeric: tabular-nums; }
+.kim-all-replies { margin-top: 14px; }
 .kim-unlocks [data-unlock-results] { margin-top: 16px; }
 .kim-unlock-chats h4 { margin: 0; }
 .kim-matched { border-inline-start: 2px solid var(--good); padding-inline-start: 8px !important; }
