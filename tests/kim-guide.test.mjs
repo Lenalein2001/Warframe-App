@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { createHash } from "node:crypto";
 import test from "node:test";
-import { emptyState, flagRoutes, giftOrder, groupRoutes, matchLine, matchScreenshot, nextStep, normalizeLine, prepareGraph, rankReplies, recommendReplies, requirements, takeReply } from "../web/js/kim-guide.mjs";
+import { bestVisibleReplies, emptyState, flagRoutes, giftOrder, groupRoutes, matchLine, matchScreenshot, nextStep, normalizeLine, prepareGraph, rankReplies, recommendReplies, requirements, takeReply } from "../web/js/kim-guide.mjs";
 
 const load = name => JSON.parse(readFileSync(new URL("../web/data/kim/" + name + ".json", import.meta.url), "utf8"));
 const data = load("index");
@@ -128,8 +128,23 @@ test("the screenshot matches a player-initiated menu in the actual screen order"
   const [{ options, state }] = found.results;
   assert.deepEqual(options, [2, 1]);
   assert.equal(recommendReplies(rankReplies(graph, options, state))[0].index, 1);
+  assert.deepEqual(bestVisibleReplies(graph, found), [{ number: 2, gain: 20, text: "Ask about yesterday's plans" }]);
   assert.deepEqual(await matchScreenshot(graph, block.slice(0, 1)), []);
   assert.deepEqual(await matchScreenshot(graph, block.map(line => ({ ...line, bullet: null }))), []);
   graph.starts.push([0, "SameOptionsInAnotherChat"]);
   assert.equal((await matchScreenshot(graph, block)).length, 2);
+});
+
+test("live KIM shows ties and suppresses a pick that depends on an unknown flag", () => {
+  const graph = prepareGraph({ starts: [[0, "Test"]], lookup: {}, nodes: [
+    ["s", [1, 2]], ["r", [3]], ["r", [4]], ["?", [4], [5], "Story"],
+    ["+", [6], 20], ["+", [6], 30], ["e"]
+  ] });
+  const results = nextStep(graph, [0]).results;
+  const match = { results, captions: [[1, "First"], [2, "Second"]] };
+  assert.deepEqual(bestVisibleReplies(graph, match), []);
+  results[0].state.flags.Story = true;
+  assert.deepEqual(bestVisibleReplies(graph, match).map(reply => reply.number), [1, 2]);
+  results[0].state.flags.Story = false;
+  assert.deepEqual(bestVisibleReplies(graph, match).map(reply => reply.number), [1]);
 });

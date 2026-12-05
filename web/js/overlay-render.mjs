@@ -79,6 +79,16 @@ export function renderFarming(result) {
   </section>`;
 }
 
+export function renderKim(result) {
+  const replies = result.replies?.slice(0, 4) ?? [];
+  if (!replies.length) return "";
+  const others = result.replies.slice(4);
+  return `<section class="kim-hud" aria-label="KIM reply advice">
+    <header><strong>KIM - ${esc(result.contact)}</strong><span>${replies.length > 1 ? "Equal Chemistry" : "Recommended reply"}</span></header>
+    <ul>${replies.map(reply => `<li><span>Reply ${esc(reply.number)}</span> <b>${esc(reply.text)}</b></li>`).join("")}</ul>
+    ${others.length ? `<p>Also tied: ${others.map(reply => esc(reply.number)).join(", ")}</p>` : ""}</section>`;
+}
+
 export function renderRiven(r) {
   const gradeClass = (grade) => (grade[0] === "A" ? "a" : grade[0] === "B" ? "b" : "c");
   const units = { "Range": "m", "Punch Through": "m", "Combo Duration": "s", "Initial Combo": "" };

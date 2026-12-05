@@ -1,9 +1,8 @@
 import { $, api, esc, fmt } from "../lib.js";
-import { emptyState, flagRoutes, giftOrder, groupRoutes, matchLine, matchScreenshot, nextStep, prepareGraph, rankReplies, recommendReplies, requirements, takeReply } from "../kim-guide.mjs";
+import { emptyState, flagRoutes, giftOrder, groupRoutes, loadKimData as data, matchLine, matchScreenshot, nextStep, rankReplies, recommendReplies, requirements, takeReply } from "../kim-guide.mjs";
 
 const wiki = "https://wiki.warframe.com/w/Kinemantik_Instant_Messenger";
 const tabs = [["dialogue", "Dialogue"], ["gifts", "Gifts"], ["unlocks", "Unlocks"]];
-const downloads = new Map();
 const titles = {
   EleanorRank5Convo1: "A conversation about death",
   EleanorRank5Convo2: "What happened to Christopher",
@@ -20,16 +19,6 @@ const ranks = ["", "Neutral", "Friendly", "Liked", "Trusted", "Close", "Best Fri
 const contactPage = { Jabir: "Amir", Lettie: "Leticia", MinervaVelemir: "Minerva,_Velimir", Hex: "The_Hex" };
 const gain = n => `${n >= 0 ? "+" : ""}${n} Chemistry`;
 const href = (contact, tab, extra = {}) => esc("#kim?" + new URLSearchParams({ contact, tab, ...extra }));
-
-function data(name) {
-  if (!downloads.has(name)) downloads.set(name, fetch(`/data/kim/${encodeURIComponent(name)}.json`)
-    .then(response => {
-      if (!response.ok) throw new Error("Couldn't load the KIM guide.");
-      return response.json();
-    }).then(value => name === "index" ? value : prepareGraph(value))
-    .catch(error => { downloads.delete(name); throw error; }));
-  return downloads.get(name);
-}
 
 function chatName(tag) {
   const rank = /Rank(\d+)Convo(\d+)/.exec(tag);

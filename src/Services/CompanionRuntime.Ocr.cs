@@ -32,6 +32,7 @@ public sealed partial class CompanionRuntime
     }
     public bool IsScanOverlayCurrent(string kind, JsonNode result)
     {
+        if (kind == "kim") return KimScanCurrent(J.S(result, "id"));
         // Settings samples and farming frames have their own presentation lifecycle.
         if (result["scanSession"] == null) return true;
         lock (sync) return J.N(result, "scanSession") == gameSession && J.S(result, "accountKey") == (playingKey ?? registry.Active)

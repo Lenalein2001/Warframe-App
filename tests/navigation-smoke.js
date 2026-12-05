@@ -19,6 +19,13 @@ let accountWithoutMastery;
 let accountWithoutRelics;
 let accountWithoutTrade;
 const kimReplies = ["Always here for you. What's on your mind?", "Can't chat right now, sorry. [End.]"];
+const replyMenu = () => kimReplies.toReversed().map((text, i) => ({ text, bullet: 10, x: 30, y: 80 + i * 40, height: 20 }));
+let receiveDesktop;
+let kimAdvice;
+Object.assign(window.external, {
+  receiveMessage: callback => { receiveDesktop = callback; },
+  sendMessage: () => {}
+});
 const fissureEnds = Date.now() / 1000 + 1800;
 function rotationFixture() {
   return { available: true, fissures: [
@@ -56,9 +63,14 @@ window.fetch = async (path, options = {}) => {
     await new Promise(resolve => { release = resolve; });
   }
   if (options.method === "POST") {
+    if (route === "kim/menu") return Response.json(JSON.parse(options.body).id === "sample" ? replyMenu() : []);
+    if (route === "kim/hint") {
+      kimAdvice = JSON.parse(options.body);
+      return Response.json({});
+    }
     if (route === "kim/scan") {
       check(Boolean(JSON.parse(options.body).image), "KIM did not send the selected file");
-      return Response.json(kimReplies.toReversed().map((text, i) => ({ text, bullet: 10, x: 30, y: 80 + i * 40, height: 20 })));
+      return Response.json(replyMenu());
     }
     if (route === "update/restart") {
       restartRequests.push(JSON.parse(options.body));
@@ -781,6 +793,14 @@ async function run() {
   const panel = farming.querySelector(".farming-hud").getBoundingClientRect();
   check(panel.bottom === 95 && (wide || panel.height <= 75), "Waiting panel lost its bottom anchor or reserved empty rows");
   check(base(riven) === base(farming) && base(riven) !== "rgba(0, 0, 0, 0)", "HUD palettes differ or are transparent");
+  receiveDesktop(JSON.stringify({ kind: "kim-menu", id: "sample" }));
+  await until(() => kimAdvice, "Automatic KIM hint did not reach the overlay host");
+  const advice = kimAdvice;
+  check(advice.id === "sample" && advice.contact === "Eleanor" && advice.replies[0].number === 2, "KIM hint lost the matched contact or reply order");
+  const kimHud = await hud(stage.querySelector("[data-secondary]"), "kim", 455, 106, advice, []);
+  check(kimHud.querySelector(".kim-hud li").textContent.includes("Reply 2") &&
+    kimHud.querySelector(".kim-hud b").textContent === kimReplies[0] &&
+    kimHud.querySelector(".kim-hud").scrollHeight <= 106, "KIM overlay clipped or changed the visible choice");
   await pause(200);
   if (new URLSearchParams(location.search).get("preview") === "relic-planner") {
     location.hash = "#farming?plan=relics&squad=4";
@@ -845,6 +865,12 @@ async function run() {
   if (innerWidth < 1000 && new URLSearchParams(location.search).get("preview") === "kim") {
     location.hash = kim + "unlocks&flag=EleanorChristopher2&value=true";
     await until(() => $("[data-unlock-results]")?.textContent.includes("Saying goodbye to Christopher"), "KIM preview missing");
+  }
+  if (new URLSearchParams(location.search).get("preview") === "kim-overlay") {
+    const preview = document.createElement("section");
+    $("#view").replaceChildren(preview);
+    await hud(preview, "kim", 455, 106, advice, []);
+    preview.scrollIntoView();
   }
   check(issues.length === 0, issues.join("; "));
 }

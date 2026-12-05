@@ -10,6 +10,7 @@ public static class Settings
         {"port":8642,"platform":"pc","ee_log_path":"","profile_auto_refresh":false,"profile_refresh_minutes":30,
          "inventory_json_path":"","hotkey_rewards":"F9","hotkey_riven":"F10","riven_overlay_enabled":true,"riven_overlay_seconds":20,
          "memory_scan_enabled":false,"ocr_enabled":true,"screenshot_tool":"auto","notify":false,"notify_fissures":false,
+         "kim_overlay_enabled":false,
          "fissure_watch":[],"notify_baro":false,"notify_foundry":false,"overlay_enabled":true,"overlay_seconds":15,
          "ui_theme":"orbiter","ui_layout":"sidebar","reward_overlay_style":"detailed","farming_overlay_enabled":false,
          "farming_overlay_anchor":"top-right","farming_overlay_display":"primary",

@@ -66,9 +66,21 @@ internal static class Program
                 var window = new PhotinoWindow { LogVerbosity = 0 }.SetIconFile(DesktopAssets.Icon(directory)).SetTitle("Warframe Companion").SetUseOsDefaultSize(false).SetSize(new Size(1280, 860)).Center()
                     .SetContextMenuEnabled(false).SetDevToolsEnabled(false).SetTemporaryFilesPath(Path.Combine(directory, "webview")).Load(server.LaunchUrl);
                 timing.Mark("window-configured");
+                int windowClosed = 0;
+                void SendKimMenu(System.Text.Json.Nodes.JsonNode message) => _ = Task.Run(() =>
+                {
+                    if (Volatile.Read(ref windowClosed) != 0) return;
+                    try { window.Invoke(() => { if (Volatile.Read(ref windowClosed) == 0) window.SendWebMessage(message.ToJsonString()); }); }
+                    catch (InvalidOperationException) { }
+                });
                 window.RegisterWebMessageReceivedHandler((_, message) =>
                 {
-                    if (message == "companion-ui-ready") timing.Mark("ui-script-ready");
+                    if (message == "companion-ui-ready")
+                    {
+                        timing.Mark("ui-script-ready");
+                        server.Runtime.KimMenuObserved -= SendKimMenu;
+                        server.Runtime.KimMenuObserved += SendKimMenu;
+                    }
                 });
                 using var overlay = new NativeOverlay(window, server.Url, Path.GetFullPath(directory), server.Runtime, message => server.Runtime.Event(message, "error"));
                 using var hotkeys = new NativeHotkeys(server.Runtime, server.Url);
@@ -100,7 +112,12 @@ internal static class Program
                 server.Runtime.ShowRequested += () => window.Invoke(() => { window.SetMinimized(false); window.SetTopMost(true); window.SetTopMost(false); });
                 server.Runtime.QuitRequested += () => window.Invoke(window.Close);
                 timing.Mark("enter-native-window-creation");
-                window.WaitForClose();
+                try { window.WaitForClose(); }
+                finally
+                {
+                    Volatile.Write(ref windowClosed, 1);
+                    server.Runtime.KimMenuObserved -= SendKimMenu;
+                }
             }
             finally { server.DisposeAsync().AsTask().GetAwaiter().GetResult(); }
             // Database writers and the local server are closed before any program files change.

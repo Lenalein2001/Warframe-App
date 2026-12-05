@@ -202,6 +202,7 @@ IntegrationTests.Register(Test);
 MissionRefreshTests.Register(Test);
 FileNotificationTests.Register(Test);
 OcrInstallationTests.Register(Test);
+KimOverlayTests.Register(Test);
 if (args.Contains("--ocr"))
 {
     Console.WriteLine("OCR executable: " + WarframeCompanion.Services.ScreenCapture.Which("tesseract"));
@@ -209,6 +210,7 @@ if (args.Contains("--ocr"))
 }
 string? Option(string key) { var index = Array.IndexOf(args, key); return index >= 0 && index + 1 < args.Length ? args[index + 1] : null; }
 if (Option("--ocr-package") is { } ocrPackage) OcrInstallationTests.RegisterPackage(Test, ocrPackage);
+if (Option("--kim-frame") is { } kimFrame) KimOverlayTests.RegisterReplay(Test, kimFrame);
 if (Option("--verify-linux-update") is { } linuxArchive)
     Test("Packaged Linux portable updates atomically and preserves custom files", () =>
     {

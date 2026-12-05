@@ -34,10 +34,15 @@ internal static class KimScreenshot
                 (long)codec.Info.Width * codec.Info.Height > 16_000_000)
                 throw new InventoryException("Choose a valid PNG or JPEG screenshot up to 10 MB and 16 megapixels.");
         }
+        return await ReadImage(bytes, executable, cancellation, 12);
+    }
+
+    internal static async Task<Line[]> ReadImage(byte[] bytes, string executable, CancellationToken cancellation, int seconds)
+    {
         try
         {
             var tsv = await ScreenCapture.Run(executable,
-                ["stdin", "stdout", ..ScreenCapture.EnglishDataArgs(executable), "--psm", "11", "tsv"], cancellation, seconds: 12, input: bytes);
+                ["stdin", "stdout", ..ScreenCapture.EnglishDataArgs(executable), "--psm", "11", "tsv"], cancellation, seconds, input: bytes);
             return ReadLines(tsv);
         }
         catch (OperationCanceledException) when (!cancellation.IsCancellationRequested)
@@ -65,7 +70,7 @@ internal static class KimScreenshot
         {
             var first = words[0];
             // Tesseract reads KIM's diamond as a star, dot, or currency symbol.
-            int? bullet = words.Count > 1 && first.Text.Length == 1 && !char.IsLetterOrDigit(first.Text[0]) &&
+            int? bullet = words.Count > 1 && first.Text.Length <= 3 && first.Text.All(character => !char.IsLetterOrDigit(character)) &&
                 words[1].X - first.X >= 6 ? first.X : null;
             var content = words.Skip(bullet.HasValue ? 1 : 0).ToArray();
             return new Line(string.Join(' ', content.Select(word => word.Text)), content[0].X,

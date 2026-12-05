@@ -23,6 +23,15 @@ public static class OverlayLayout
     public static Rectangle[] Boxes(OverlayRequest request)
     {
         var u = request.Unit; var midX = request.X + request.Width / 2.0; var midY = request.Y + request.Height / 2.0;
+        if (request.Kind == "kim")
+        {
+            var replies = J.A(request.Result, "replies").ToArray();
+            var width = Math.Clamp((int)(455 * u), 1, request.Width);
+            var textLines = replies.Take(4).Sum(reply => Math.Clamp(((J.S(reply, "text")?.Length ?? 0) + 52) / 53, 1, 4));
+            var height = Math.Clamp((int)((42 + 19 * textLines + 6 * Math.Min(replies.Length, 4) + (replies.Length > 4 ? 21 : 0)) * u), 1, request.Height);
+            var margin = (int)(14 * u);
+            return [new(request.X + Math.Max(0, request.Width - width - margin), request.Y + Math.Min(margin, request.Height - height), width, height)];
+        }
         if (request.Kind == "farming")
         {
             int Scale(double n) => (int)Math.Round(n * u);

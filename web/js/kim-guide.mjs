@@ -1,4 +1,15 @@
 // The graph contains mechanics and English fingerprints. No game dialogue is rendered.
+const bundledData = new Map();
+export function loadKimData(name) {
+  if (!bundledData.has(name)) bundledData.set(name, fetch(`/data/kim/${encodeURIComponent(name)}.json`)
+    .then(response => {
+      if (!response.ok) throw new Error("Couldn't load the KIM guide.");
+      return response.json();
+    }).then(value => name === "index" ? value : prepareGraph(value))
+    .catch(error => { bundledData.delete(name); throw error; }));
+  return bundledData.get(name);
+}
+
 const paths = node => {
   const [kind, next, other] = node;
   if (kind === "e") return [];
@@ -319,6 +330,40 @@ export async function matchScreenshot(graph, lines) {
     }
   }
   return [...matches.values()];
+}
+
+export function bestVisibleReplies(graph, match) {
+  let common;
+  for (const { options, state } of match.results) {
+    const ranked = rankReplies(graph, options, state);
+    if (ranked.some(reply => reply.incomplete)) return [];
+    const gain = Math.max(...ranked.map(reply => reply.best ?? -Infinity));
+    if (!Number.isFinite(gain)) return [];
+    const conditions = requirements(state);
+    const certain = ranked.flatMap((reply, index) => {
+      const top = reply.outcomes.filter(outcome => outcome.gain === gain);
+      if (!top.length || !conditionsCovered(conditions, top.map(outcome => outcome.conditions))) return [];
+      return [{ id: reply.id, number: index + 1, gain }];
+    });
+    common = common ? common.filter(reply => certain.some(candidate => candidate.id === reply.id && candidate.gain === reply.gain)) : certain;
+    if (!common.length) return [];
+  }
+  const captions = new Map(match.captions);
+  return (common ?? []).map(({ id, number, gain }) => ({ number, gain, text: captions.get(id) }));
+}
+
+export async function visibleKimAdvice(lines) {
+  const { contacts } = await loadKimData("index");
+  const candidates = await Promise.all(contacts.map(async contact => {
+    const graph = await loadKimData(contact.key);
+    const matches = await matchScreenshot(graph, lines);
+    return matches.map(match => ({ contact: contact.name, graph, match }));
+  }));
+  const matches = candidates.flat();
+  if (matches.length !== 1) return null;
+  const [{ contact, graph, match }] = matches;
+  const replies = bestVisibleReplies(graph, match);
+  return replies.length ? { contact, replies } : null;
 }
 
 export function giftOrder(gifts, order) {

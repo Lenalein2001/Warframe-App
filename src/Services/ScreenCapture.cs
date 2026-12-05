@@ -111,14 +111,50 @@ public static class ScreenCapture
             using var game = Process.GetProcessById(pid); var window = game.MainWindowHandle;
             if (window != 0 && GetClientRect(window, out var rect) && rect.Right > 0 && rect.Bottom > 0) { var point = new Point(); ClientToScreen(window, ref point); x = point.X; y = point.Y; width = rect.Right; height = rect.Bottom; }
         }
+        return WindowsPixels(x, y, width, height);
+    }
+
+    internal static nint ForegroundGameWindow(int pid)
+    {
+        if (!OperatingSystem.IsWindows()) return 0;
+        var window = GetForegroundWindow();
+        return window != 0 && GetWindowThreadProcessId(window, out var owner) != 0 && owner == pid ? window : 0;
+    }
+
+    internal static CapturedScreen? CaptureForegroundGame(int pid, int downsampleBy = 1)
+    {
+        var window = ForegroundGameWindow(pid);
+        if (window == 0 || !GetClientRect(window, out var rect) || rect.Right < 320 || rect.Bottom < 240) return null;
+        var origin = new Point();
+        if (!ClientToScreen(window, ref origin)) return null;
+        var frame = WindowsPixels(origin.X, origin.Y, rect.Right, rect.Bottom, includeLayeredWindows: false, downsampleBy);
+        if (ForegroundGameWindow(pid) == window) return frame;
+        frame.Dispose();
+        return null;
+    }
+
+    private static CapturedScreen WindowsPixels(int x, int y, int width, int height, bool includeLayeredWindows = true, int downsampleBy = 1)
+    {
         if (width <= 0 || height <= 0 || (long)width * height > 40_000_000) throw new InventoryException("No supported screen bounds.");
-        var screen = GetDC(0); var dc = CreateCompatibleDC(screen); var bitmap = CreateCompatibleBitmap(screen, width, height); var old = SelectObject(dc, bitmap);
+        var (pixelWidth, pixelHeight) = (width / downsampleBy, height / downsampleBy);
+        var screen = GetDC(0); var dc = CreateCompatibleDC(screen); var bitmap = CreateCompatibleBitmap(screen, pixelWidth, pixelHeight); var old = SelectObject(dc, bitmap);
         try
         {
-            if (!BitBlt(dc, 0, 0, width, height, screen, x, y, 0x40CC0020)) throw new InventoryException("Windows could not capture the game screen.");
-            SelectObject(dc, old); var info = new BitmapInfo { Size = 40, Width = width, Height = -height, Planes = 1, BitCount = 32 }; var bytes = new byte[width * height * 4];
-            if (GetDIBits(dc, bitmap, 0, (uint)height, bytes, ref info, 0) == 0) throw new InventoryException("Windows could not read screenshot pixels.");
-            var result = new SKBitmap(width, height, SKColorType.Bgra8888, SKAlphaType.Opaque); Marshal.Copy(bytes, 0, result.GetPixels(), bytes.Length); return new(result, x, y);
+            var raster = includeLayeredWindows ? 0x40CC0020u : 0x00CC0020u;
+            bool captured;
+            if (downsampleBy == 1) captured = BitBlt(dc, 0, 0, width, height, screen, x, y, raster);
+            else
+            {
+                SetStretchBltMode(dc, 3); // COLORONCOLOR
+                captured = StretchBlt(dc, 0, 0, pixelWidth, pixelHeight, screen, x, y, width, height, raster);
+            }
+            if (!captured) throw new InventoryException("Windows could not capture the game screen.");
+            SelectObject(dc, old);
+            var info = new BitmapInfo { Size = 40, Width = pixelWidth, Height = -pixelHeight, Planes = 1, BitCount = 32 };
+            var result = new SKBitmap(pixelWidth, pixelHeight, SKColorType.Bgra8888, SKAlphaType.Opaque);
+            if (GetDIBits(dc, bitmap, 0, (uint)pixelHeight, result.GetPixels(), ref info, 0) == pixelHeight) return new(result, x, y);
+            result.Dispose();
+            throw new InventoryException("Windows could not read screenshot pixels.");
         }
         finally { SelectObject(dc, old); DeleteObject(bitmap); DeleteDC(dc); ReleaseDC(0, screen); }
     }
@@ -126,6 +162,8 @@ public static class ScreenCapture
     [StructLayout(LayoutKind.Sequential)] private struct Point { public int X, Y; }
     [StructLayout(LayoutKind.Sequential)] private struct BitmapInfo { public uint Size; public int Width, Height; public ushort Planes, BitCount; public uint Compression, SizeImage; public int XPels, YPels; public uint Used, Important; }
     [DllImport("user32.dll")] private static extern int GetSystemMetrics(int index);
+    [DllImport("user32.dll")] private static extern nint GetForegroundWindow();
+    [DllImport("user32.dll")] private static extern uint GetWindowThreadProcessId(nint window, out int processId);
     [DllImport("user32.dll")] private static extern bool GetClientRect(nint window, out Rect rect);
     [DllImport("user32.dll")] private static extern bool ClientToScreen(nint window, ref Point point);
     [DllImport("user32.dll")] private static extern nint GetDC(nint window);
@@ -136,5 +174,8 @@ public static class ScreenCapture
     [DllImport("gdi32.dll")] private static extern bool DeleteObject(nint obj);
     [DllImport("gdi32.dll")] private static extern bool DeleteDC(nint dc);
     [DllImport("gdi32.dll")] private static extern bool BitBlt(nint target, int x, int y, int width, int height, nint source, int sx, int sy, uint op);
-    [DllImport("gdi32.dll")] private static extern int GetDIBits(nint dc, nint bitmap, uint start, uint lines, byte[] bytes, ref BitmapInfo info, uint usage);
+    [DllImport("gdi32.dll")] private static extern int SetStretchBltMode(nint dc, int mode);
+    [DllImport("gdi32.dll")] private static extern bool StretchBlt(nint target, int x, int y, int width, int height,
+        nint source, int sx, int sy, int sourceWidth, int sourceHeight, uint op);
+    [DllImport("gdi32.dll")] private static extern int GetDIBits(nint dc, nint bitmap, uint start, uint lines, nint pixels, ref BitmapInfo info, uint usage);
 }

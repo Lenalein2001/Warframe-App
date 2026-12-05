@@ -16,13 +16,14 @@
 <body>
 <div id="root" class="scan-hud"></div>
 <script type="module">
-  import { renderFarming, renderRewards, renderRiven } from "/js/overlay-render.mjs";
+  import { renderFarming, renderKim, renderRewards, renderRiven } from "/js/overlay-render.mjs";
   const root = document.getElementById("root");
 
   // The native window owns the hide timer, including during delayed price updates.
   window.render = (kind, result, unit, boxes, style = "detailed") => {
     document.documentElement.style.setProperty("--u", `${unit || 1}px`);
     if (kind === "farming") root.innerHTML = renderFarming(result);
+    else if (kind === "kim") root.innerHTML = renderKim(result);
     else if (kind === "riven") root.innerHTML = renderRiven(result);
     else root.innerHTML = renderRewards(result, boxes || [], style);
   };

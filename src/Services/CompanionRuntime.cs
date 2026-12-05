@@ -87,6 +87,7 @@ public sealed partial class CompanionRuntime : IAsyncDisposable
         // Cached catalog parsing and historical log replay can run synchronously
         // before their first await. Keep both off the desktop startup thread.
         if (watchGame) gameLoop ??= Task.Run(GameLoop);
+        if (watchGame && Desktop && OperatingSystem.IsWindows()) kimWatcher ??= Task.Run(WatchKim);
     }
     internal void StartGameWatcher() => gameLoop ??= GameLoop();
     private async Task Background()
@@ -393,6 +394,8 @@ public sealed partial class CompanionRuntime : IAsyncDisposable
             case "foundry/built":
                 lock (sync) { var action = RecordInventoryAction(path, body); RefreshFarmingHud(); return action; }
             case "riven/scan": return await ScanRiven(cancellation);
+            case "kim/menu": return KimMenu(J.S(body, "id"));
+            case "kim/hint": PresentKimHint(body); return new JsonObject();
             case "kim/scan":
                 var executable = Ocr.Executable ?? throw new InventoryException("Install OCR in Settings to read a screenshot.");
                 if (Interlocked.CompareExchange(ref kimScreenshotActive, 1, 0) != 0)
@@ -530,6 +533,7 @@ public sealed partial class CompanionRuntime : IAsyncDisposable
         stop.Cancel(); if (background != null) { try { await background; } catch (OperationCanceledException) { } }
         if (updateChecks != null) { try { await updateChecks; } catch (OperationCanceledException) { } }
         if (gameLoop != null) { try { await gameLoop; } catch (OperationCanceledException) { } }
+        if (kimWatcher != null) { try { await kimWatcher; } catch (OperationCanceledException) { } }
         if (automaticProfile != null) { try { await automaticProfile; } catch (OperationCanceledException) { } }
         if (memoryScan != null) { try { await memoryScan; } catch (OperationCanceledException) { } }
         if (automaticOcr != null) { try { await automaticOcr; } catch (OperationCanceledException) { } }

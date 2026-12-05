@@ -1550,6 +1550,7 @@ public static class IntegrationTests
         using (var rejected = await client.GetAsync("/api/state")) Check(rejected.StatusCode == HttpStatusCode.Unauthorized, "Anonymous inventory access accepted");
         using (var rejected = await client.PostAsync("/api/quit", null)) Check(rejected.StatusCode == HttpStatusCode.Unauthorized, "Anonymous action accepted");
         using (var rejected = await client.PostAsync("/api/update/restart", null)) Check(rejected.StatusCode == HttpStatusCode.Unauthorized, "Anonymous update accepted");
+        using (var rejected = await client.PostAsync("/api/kim/menu", null)) Check(rejected.StatusCode == HttpStatusCode.Unauthorized, "Anonymous KIM frame access accepted");
         client.DefaultRequestHeaders.TryAddWithoutValidation("Authorization", "Bearer wrong");
         using (var rejected = await client.GetAsync("/api/settings")) Check(rejected.StatusCode == HttpStatusCode.Unauthorized, "Invalid credential accepted");
         client.DefaultRequestHeaders.Remove("Authorization");
@@ -1567,6 +1568,13 @@ public static class IntegrationTests
             Check(response.StatusCode == status, path + " returned " + response.StatusCode); return JsonNode.Parse(await response.Content.ReadAsStringAsync())!;
         }
         foreach (var route in new[] { "state", "settings", "mastery", "primes", "inventory", "foundry", "relics", "trade", "find?q=foo", "find-task?q=foo", "tasks", "world", "fissures", "rivens", "history", "rewards", "riven/result", "hotkeys", "standing", "search?q=foo" }) await Get("/api/" + route);
+        await Post("settings", """{"kim_overlay_enabled":true}""");
+        Check(J.B((await Get("/api/settings"))["kim_overlay_enabled"]), "KIM overlay opt-in was not stored");
+        Check(!J.A(await Post("kim/menu", """{"id":"expired"}""")).Any(), "Stale KIM frame was exposed");
+        var kimShown = false;
+        server.Runtime.OverlayRequested += _ => kimShown = true;
+        await Post("kim/hint", """{"id":"expired","contact":"Test","replies":[{"number":1,"text":"First"}]}""");
+        Check(!kimShown, "A stale KIM hint opened an overlay");
         await Post("update/restart", """{"version":"99.0.0"}""", HttpStatusCode.BadRequest);
         Check(J.A(await Get("/api/state"), "accounts").Count() == 0, "Isolated server observed the real game");
         await Post("sources/inventory", """{"accountKey":null,"file":{}}""", HttpStatusCode.BadRequest);

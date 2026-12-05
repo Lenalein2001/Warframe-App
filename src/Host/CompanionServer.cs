@@ -122,8 +122,11 @@ public sealed class CompanionServer : IAsyncDisposable
                     }
                     if (request.Method == "POST")
                     {
-                        if (api == "kim/scan" && context.Features.Get<IHttpMaxRequestBodySizeFeature>() is { IsReadOnly: false } limit)
-                            limit.MaxRequestBodySize = CompanionRuntime.KimScreenshotRequestLimit;
+                        if (context.Features.Get<IHttpMaxRequestBodySizeFeature>() is { IsReadOnly: false } limit)
+                        {
+                            if (api == "kim/scan") limit.MaxRequestBodySize = CompanionRuntime.KimScreenshotRequestLimit;
+                            if (api is "kim/menu" or "kim/hint") limit.MaxRequestBodySize = 8192;
+                        }
                         var body = request.ContentLength == 0 || request.ContentLength == null && !request.Headers.ContainsKey("Transfer-Encoding") ? new JsonObject() : await JsonNode.ParseAsync(request.Body, new JsonNodeOptions(), new JsonDocumentOptions { MaxDepth = 64 }, context.RequestAborted) ?? new JsonObject();
                         result = await runtime.Post(api, body, context.RequestAborted);
                     }

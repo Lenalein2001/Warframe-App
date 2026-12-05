@@ -68,7 +68,7 @@ internal sealed class NativeOverlay(PhotinoWindow parent, string url, string dir
     public void Show(OverlayRequest request) => parent.Invoke(() => { try { ShowOnUi(request); } catch (Exception e) { overlay = null; reportError("Overlay failed: " + e.Message); } });
     private void ShowOnUi(OverlayRequest request)
     {
-        if (!runtime.IsScanOverlayCurrent(request.Kind, request.Result)) return;
+        if (disposed || !runtime.IsScanOverlayCurrent(request.Kind, request.Result)) return;
         var credential = WarframeCompanion.Host.LocalApiCredential.Read(directory, new Uri(url).Port)["Bearer ".Length..];
         var sessionUrl = url + "/session?token=" + credential + "&overlay=";
         var foreground = OperatingSystem.IsWindows() ? GetForegroundWindow() : 0;
@@ -100,14 +100,18 @@ internal sealed class NativeOverlay(PhotinoWindow parent, string url, string dir
                 // out so the gap between cards does not obscure the game.
                 SetLayeredWindowAttributes(handle, 0, 255, 3);
                 SetWindowPos(handle, (nint)(-1), left, top, width, height, 0x10 | 0x40);
+                // The native host may initially show its window before the
+                // non-activating style can be applied. Restore focus immediately.
+                if (request.Kind == "kim" && foreground != 0 && GetForegroundWindow() == handle)
+                    SetForegroundWindow(foreground);
             }
         });
         window.RegisterWebMessageReceivedHandler((_, message) =>
         {
             if (message != "ready" || overlay != window) return;
+            if (OperatingSystem.IsWindows() && foreground != 0 && GetForegroundWindow() == window.WindowHandle) SetForegroundWindow(foreground);
             if (!runtime.IsScanOverlayCurrent(request.Kind, request.Result)) { HideOnUi(); return; }
             if (request.Kind == "farming" && !runtime.IsFarmingHudCurrent(farmingRevision)) { HideOnUi(); return; }
-            if (OperatingSystem.IsWindows() && foreground != 0 && GetForegroundWindow() == window.WindowHandle) SetForegroundWindow(foreground);
             window.SendWebMessage(JsonSerializer.Serialize(new { kind = request.Kind, result = current!.Result, unit = request.Unit,
                 style = request.Kind == "rewards" ? request.RewardStyle : "detailed",
                 boxes = boxes.Select(b => new[] { b.X - left, b.Y - top, b.Width, b.Height }) }, J.Options));

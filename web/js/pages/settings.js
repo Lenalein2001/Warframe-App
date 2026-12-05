@@ -207,8 +207,10 @@ export default {
           <div id="farmingGoals"></div>
         </div>`)}
 
-      ${section("overlays", "Reward screen and riven overlays", `
+      ${section("overlays", "Game overlays", `
         <div id="ocrSetup">${ocrSetup(tools)}</div>
+        ${S.desktop && !linux ? toggle("kim_overlay_enabled", "Show KIM reply hints automatically",
+          "Uses local OCR while Warframe is in front. You choose the reply.") : ""}
         ${toggle("ocr_enabled", "Read the reward screen when it opens", "Triggered by the game log; the hotkey below works any time.")}
         ${toggle("overlay_enabled", "Show prices over the game", "A panel under each reward card, gone when the reward screen closes. Clicks pass through to the game.")}
         ${select("reward_overlay_style", "Reward display", "", [["detailed", "Detailed cards"], ["compact", "Compact strip"], ["collection", "Collection comparison"]])}
@@ -416,7 +418,7 @@ function ocrSetup(tools) {
   if (!ocr.supported) return '<p class="muted">Screen scanning needs Tesseract with English language data from your Linux software manager.</p>';
   const busy = ocr.phase && ocr.phase !== "idle";
   const label = busy ? (ocr.phase === "downloading" ? `Downloading ${Math.min(100, Math.round(100 * ocr.received / ocr.bytes))}%` : "Installing...") : "Download and install OCR";
-  return `<p class="muted">Reward and riven scans need an optional ${(ocr.bytes / 1000000).toFixed(1)} MB download.</p><button id="installOcr" ${busy ? "disabled" : ""}>${label}</button>`;
+  return `<p class="muted">Screen scanning needs an optional ${(ocr.bytes / 1000000).toFixed(1)} MB download.</p><button id="installOcr" ${busy ? "disabled" : ""}>${label}</button>`;
 }
 function wireOcr() {
   const button = $("#installOcr");

@@ -27,6 +27,18 @@
   gap: calc(3 * var(--u)); padding: calc(4 * var(--u)) calc(9 * var(--u));
 }
 .scan-hud .slot.best { background: var(--hud-raised); box-shadow: inset calc(2 * var(--u)) 0 var(--hud-price); }
+.scan-hud .kim-hud {
+  box-sizing: border-box; max-height: 100%; padding: calc(8 * var(--u)) calc(10 * var(--u));
+  background: var(--hud-surface); border: 1px solid var(--hud-line); border-radius: calc(5 * var(--u)); overflow: hidden;
+}
+.kim-hud header { display: flex; justify-content: space-between; gap: calc(10 * var(--u)); align-items: baseline; }
+.kim-hud header strong { color: var(--hud-text); font: 700 calc(18 * var(--u))/1.15 Rajdhani, sans-serif; }
+.kim-hud header span, .kim-hud p { color: var(--hud-muted); }
+.kim-hud ul { display: grid; gap: calc(5 * var(--u)); margin: calc(6 * var(--u)) 0 0; padding: 0; list-style: none; }
+.kim-hud li { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: calc(8 * var(--u)); font-size: calc(15 * var(--u)); }
+.kim-hud li span { color: var(--hud-good); font-weight: 650; white-space: nowrap; }
+.kim-hud b { display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
+.kim-hud p { margin: calc(6 * var(--u)) 0 0; }
 .scan-hud .top, .scan-hud .money, .scan-hud .compact-meta, .scan-hud .compact-price,
 .scan-hud .ducats, .scan-hud .rhead, .scan-hud .line, .scan-hud .price { display: flex; align-items: center; gap: calc(5 * var(--u)); min-width: 0; }
 .scan-hud .name, .scan-hud .weapon, .scan-hud .stat, .scan-hud .info, .scan-hud .sub {
