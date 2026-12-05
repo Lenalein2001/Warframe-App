@@ -36,13 +36,32 @@ public static class ScreenCapture
         !string.IsNullOrEmpty(Environment.GetEnvironmentVariable("WAYLAND_DISPLAY")), Environment.GetEnvironmentVariable("XDG_CURRENT_DESKTOP") ?? "",
         !string.IsNullOrEmpty(Environment.GetEnvironmentVariable("HYPRLAND_INSTANCE_SIGNATURE")) || !string.IsNullOrEmpty(Environment.GetEnvironmentVariable("SWAYSOCK")))
         .FirstOrDefault(t => Which(t) != null);
-    public static async Task<string> Run(string executable, IEnumerable<string> arguments, CancellationToken cancellation, int seconds = 20)
+    public static async Task<string> Run(string executable, IEnumerable<string> arguments, CancellationToken cancellation, int seconds = 20, byte[]? input = null)
     {
-        var start = new ProcessStartInfo(executable) { UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true };
+        var start = new ProcessStartInfo(executable)
+        {
+            UseShellExecute = false,
+            CreateNoWindow = true,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+            RedirectStandardInput = input != null,
+            StandardOutputEncoding = System.Text.Encoding.UTF8,
+            StandardErrorEncoding = System.Text.Encoding.UTF8
+        };
         foreach (var arg in arguments) start.ArgumentList.Add(arg);
         using var process = Process.Start(start) ?? throw new IOException("Could not start capture/OCR tool."); using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellation); timeout.CancelAfter(TimeSpan.FromSeconds(seconds));
         var output = process.StandardOutput.ReadToEndAsync(timeout.Token); var errors = process.StandardError.ReadToEndAsync(timeout.Token);
-        try { await process.WaitForExitAsync(timeout.Token); await errors; if (process.ExitCode != 0) throw new InventoryException("Capture/OCR tool failed. Check that the selected tool and English OCR data are installed."); return await output; }
+        try
+        {
+            if (input != null)
+            {
+                await using var stdin = process.StandardInput.BaseStream;
+                await stdin.WriteAsync(input, timeout.Token);
+            }
+            await process.WaitForExitAsync(timeout.Token); await errors;
+            if (process.ExitCode != 0) throw new InventoryException("Capture/OCR tool failed. Check that the selected tool and English OCR data are installed.");
+            return await output;
+        }
         catch { if (!process.HasExited) process.Kill(true); throw; }
     }
     public static async Task<CapturedScreen> Capture(string setting, CancellationToken cancellation)
@@ -75,10 +94,14 @@ public static class ScreenCapture
                 await file.WriteAsync(System.Text.Encoding.ASCII.GetBytes(FormattableString.Invariant($"P6\n{scaled.Width} {scaled.Height}\n255\n")), cancellation);
                 await file.WriteAsync(NativeEngine.Rgb(scaled), cancellation);
             }
-            var data = Path.Combine(Path.GetDirectoryName(tesseract)!, "tessdata");
-            string[] dataArgs = File.Exists(Path.Combine(data, "eng.traineddata")) ? ["--tessdata-dir", data] : [];
-            return await Run(tesseract, [path, "stdout", ..dataArgs, "-l", "eng", "--oem", "1", "--psm", mode.ToString(System.Globalization.CultureInfo.InvariantCulture)], cancellation); }
+            return await Run(tesseract, [path, "stdout", ..EnglishDataArgs(tesseract), "--psm", mode.ToString(System.Globalization.CultureInfo.InvariantCulture)], cancellation); }
         finally { if (File.Exists(path)) File.Delete(path); }
+    }
+    internal static string[] EnglishDataArgs(string tesseract)
+    {
+        var data = Path.Combine(Path.GetDirectoryName(tesseract)!, "tessdata");
+        return File.Exists(Path.Combine(data, "eng.traineddata"))
+            ? ["--tessdata-dir", data, "-l", "eng", "--oem", "1"] : ["-l", "eng", "--oem", "1"];
     }
     private static CapturedScreen Windows()
     {

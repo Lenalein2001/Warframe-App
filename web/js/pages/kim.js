@@ -1,5 +1,5 @@
-import { $, esc, fmt } from "../lib.js";
-import { emptyState, flagRoutes, giftOrder, groupRoutes, matchLine, nextStep, prepareGraph, rankReplies, recommendReplies, requirements, takeReply } from "../kim-guide.mjs";
+import { $, api, esc, fmt } from "../lib.js";
+import { emptyState, flagRoutes, giftOrder, groupRoutes, matchLine, matchScreenshot, nextStep, prepareGraph, rankReplies, recommendReplies, requirements, takeReply } from "../kim-guide.mjs";
 
 const wiki = "https://wiki.warframe.com/w/Kinemantik_Instant_Messenger";
 const tabs = [["dialogue", "Dialogue"], ["gifts", "Gifts"], ["unlocks", "Unlocks"]];
@@ -7,6 +7,7 @@ const downloads = new Map();
 const titles = {
   EleanorRank5Convo1: "A conversation about death",
   EleanorRank5Convo2: "What happened to Christopher",
+  EleanorRank5Convo6: "A happier morning at the Mall",
   EleanorRank5Convo8: "Saying goodbye to Christopher",
 };
 const hints = {
@@ -184,6 +185,9 @@ function renderDialogue(body, graph, contact, params) {
   let step = null, previous = [], lookupVersion = 0;
   body.innerHTML = `<section class="card kim-dialogue"><div class="kim-section-head"><h2>Find your dialogue</h2>
     <a href="https://browse.wf/kim-convo-locator" target="_blank" rel="noopener">Full-text locator</a></div>
+    <label class="kim-picker kim-screenshot">Read a screenshot <input type="file" data-kim-screenshot accept=".png,.jpg,.jpeg" aria-describedby="kim-screenshot-note"></label>
+    <p id="kim-screenshot-note" class="muted">Choose an English KIM screenshot with all replies visible.</p>
+    <div data-kim-screenshot-result aria-live="polite"></div>
     <label class="kim-picker">Conversation <select data-chat><option value="">Choose a conversation</option>
     ${starts.map(([id, tag]) => `<option value="${id}">${esc(chatName(tag))}</option>`).join("")}</select></label>
     <details class="kim-find-line"><summary>Find where I am from one line</summary>
@@ -195,6 +199,8 @@ function renderDialogue(body, graph, contact, params) {
     <button type="button" data-apply-conditions>Compare from start</button></details></section>
     <div data-dialogue-step></div>`;
   const picker = $("[data-chat]", body);
+  const screenshot = $("[data-kim-screenshot]", body);
+  const screenshotResult = $("[data-kim-screenshot-result]", body);
   const results = $("[data-line-results]", body);
   const current = $("[data-dialogue-step]", body);
   const inputs = $("[data-assumptions]", body);
@@ -238,7 +244,7 @@ function renderDialogue(body, graph, contact, params) {
 
   function show() {
     if (!step) { current.replaceChildren(); showAssumptions(); return; }
-    const { frames, matched, scenario = 0 } = step;
+    const { frames, matched, screenshotOrder, scenario = 0 } = step;
     const frame = frames.results[scenario];
     const ranked = frame ? rankReplies(graph, frame.options, frame.state) : [];
     const recommended = recommendReplies(ranked);
@@ -257,7 +263,8 @@ function renderDialogue(body, graph, contact, params) {
         <span class="kim-gain">${esc(score)}</span>${reply.id === matched ? '<span class="pill">Matched reply</span>' : ""}</div>`;
     };
     current.innerHTML = `<section class="card"><div class="kim-section-head"><h2>Recommended paths</h2>
-      ${previous.length ? '<button data-back type="button">Previous choice</button>' : ""}</div>
+      <div class="kim-path-actions">${previous.length ? '<button data-back type="button">Previous choice</button>' : ""}
+      ${screenshotOrder || previous.some(choice => choice.screenshotOrder) ? '<button data-read-next type="button">Read next screenshot</button>' : ""}</div></div>
       ${frames.results.length > 1 ? `<label class="kim-picker">Starting situation <select data-scenario>
         ${frames.results.map(({ state }, n) => {
           const label = requirements(state).map(({ key, label }) => key + " " + label).join(", ");
@@ -266,7 +273,8 @@ function renderDialogue(body, graph, contact, params) {
       ${checks.length ? conditions(checks, contact.key) : ""}
       ${frame?.state.gain ? `<p class="muted">${esc(gain(frame.state.gain))} picked up on this route so far.</p>` : ""}
       ${incomplete ? '<p class="callout">Some branches could not be fully compared.</p>' : ""}
-      ${ranked.length ? `<p class="muted">Pick a reply, then use its follow-ups below. Match the clues to your game if reply order differs.</p>
+      ${ranked.length ? `<p class="muted">${screenshotOrder ? "Replies at this step use your screenshot's order." :
+        "Pick a reply, then use its follow-ups below. Match the clues to your game if reply order differs."}</p>
         <ol class="kim-replies">${[...byReply].map(([index]) => `<li${ranked[index].id === matched ? ' class="kim-matched"' : ""}>
           ${replyHead(ranked[index], index, byReply.get(index)[0].gain)}<div data-recommended="${index}"></div></li>`).join("")}</ol>
         <details class="kim-all-replies"><summary>Compare all replies</summary><ol class="kim-replies">${ranked.map((reply, index) =>
@@ -289,6 +297,7 @@ function renderDialogue(body, graph, contact, params) {
       $("[data-scenario]", current)?.focus();
     };
     showAssumptions();
+    $("[data-read-next]", current)?.addEventListener("click", () => screenshot.click());
     $("[data-back]", current)?.addEventListener("click", () => { step = previous.pop(); show(); $("[data-follow]", current)?.focus(); });
     for (const button of current.querySelectorAll("[data-follow]")) button.onclick = () => {
       const next = takeReply(graph, frame.options, Number(button.dataset.follow), frame.state);
@@ -300,6 +309,8 @@ function renderDialogue(body, graph, contact, params) {
   }
 
   picker.onchange = () => {
+    lookupVersion++;
+    screenshotResult.replaceChildren();
     relevant.clear();
     rememberChat(starts.find(([id]) => String(id) === picker.value)?.[1]);
     fromStart();
@@ -307,10 +318,61 @@ function renderDialogue(body, graph, contact, params) {
   const requested = graph.starts.find(([, tag]) => tag === params.get("chat"));
   if (requested) { picker.value = requested[0]; fromStart(); }
 
+  screenshot.onchange = async () => {
+    const file = screenshot.files[0];
+    if (!file) return;
+    screenshot.value = "";
+    if (file.size > 10 * 1024 * 1024) { screenshotResult.textContent = "Choose a PNG or JPEG up to 10 MB."; return; }
+    const version = ++lookupVersion;
+    const active = () => version === lookupVersion && body.isConnected;
+    screenshot.disabled = true;
+    screenshotResult.textContent = "Reading screenshot...";
+    step = null;
+    previous = [];
+    show();
+    try {
+      const image = await new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(reader.result.split(",", 2)[1]);
+        reader.onerror = () => reject(new Error("Couldn't open that screenshot."));
+        reader.readAsDataURL(file);
+      });
+      if (!active()) return;
+      const lines = await api("kim/scan", { image });
+      if (!active()) return;
+      const matches = await matchScreenshot(graph, lines);
+      if (!active()) return;
+      function open(match) {
+        picker.value = match.start;
+        rememberChat(match.tag);
+        entered.clear();
+        for (const [id, text] of match.captions) entered.set(id, text);
+        relevant.clear();
+        step = { frames: { results: match.results }, screenshotOrder: true };
+        screenshotResult.textContent = "Matched " + chatName(match.tag) + ".";
+        show();
+        $("[data-follow]", current)?.focus();
+      }
+      if (matches.length === 1) open(matches[0]);
+      else if (matches.length) {
+        screenshotResult.innerHTML = `<p>Those replies appear in more than one chat. Choose the one you're in.</p>
+          <ul class="kim-route-list">${matches.map((match, index) =>
+            `<li><button type="button" data-screen-match="${index}">${esc(chatName(match.tag))}</button></li>`).join("")}</ul>`;
+        for (const button of screenshotResult.querySelectorAll("[data-screen-match]"))
+          button.onclick = () => open(matches[Number(button.dataset.screenMatch)]);
+      } else screenshotResult.textContent = "Couldn't match all the replies for this contact. Check the contact and try a clearer screenshot.";
+    } catch (error) {
+      if (!active()) return;
+      screenshotResult.textContent = error.message;
+      if (error.message.startsWith("Install OCR")) screenshotResult.insertAdjacentHTML("beforeend", ' <a href="#settings">Open Settings</a>');
+    } finally { screenshot.disabled = false; }
+  };
+
   $("form", body).onsubmit = async event => {
     event.preventDefault();
     const lines = $("[data-line]", body).value.split(/\r?\n/).map(line => line.trim()).filter(Boolean).slice(0, 10);
     const version = ++lookupVersion;
+    screenshotResult.replaceChildren();
     results.textContent = "Matching line...";
     try {
       const found = await Promise.all(lines.map(line => matchLine(graph, line)));

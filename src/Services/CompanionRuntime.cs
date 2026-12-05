@@ -29,6 +29,8 @@ public sealed partial class CompanionRuntime : IAsyncDisposable
     private JsonObject settings;
     private readonly List<JsonNode> events = [];
     private Task? background, updateChecks;
+    private int kimScreenshotActive;
+    public const int KimScreenshotRequestLimit = KimScreenshot.MaxRequestBytes;
     public Catalog Catalog { get; private set; } = new();
     public MarketService Market { get; private set; }
     // Settings permit four platforms. Keep one client per platform so in-flight views
@@ -391,6 +393,16 @@ public sealed partial class CompanionRuntime : IAsyncDisposable
             case "foundry/built":
                 lock (sync) { var action = RecordInventoryAction(path, body); RefreshFarmingHud(); return action; }
             case "riven/scan": return await ScanRiven(cancellation);
+            case "kim/scan":
+                var executable = Ocr.Executable ?? throw new InventoryException("Install OCR in Settings to read a screenshot.");
+                if (Interlocked.CompareExchange(ref kimScreenshotActive, 1, 0) != 0)
+                    throw new InventoryException("A KIM screenshot is already being read.");
+                try
+                {
+                    using var scan = CancellationTokenSource.CreateLinkedTokenSource(cancellation, stop.Token);
+                    return J.Node(await KimScreenshot.Read(J.S(body, "image"), executable, scan.Token));
+                }
+                finally { Volatile.Write(ref kimScreenshotActive, 0); }
             case "ocr/install":
                 if (Offline) throw new InventoryException("Go online to download OCR files.");
                 using (var installCancellation = CancellationTokenSource.CreateLinkedTokenSource(cancellation, stop.Token)) await Ocr.Install(installCancellation.Token);

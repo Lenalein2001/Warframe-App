@@ -271,6 +271,56 @@ export async function matchLine(graph, input) {
   return { matches: locate(graph, ids), exact, ids };
 }
 
+function screenshotMenus(lines) {
+  const bullets = lines.filter(line => Number.isInteger(line.bullet));
+  const runs = [];
+  for (const line of bullets) {
+    const run = runs.at(-1);
+    const last = run?.at(-1);
+    const height = last && Math.max(last.height, line.height);
+    if (last && line.y > last.y && line.y - last.y <= 4 * height && Math.abs(line.bullet - last.bullet) <= height / 2)
+      run.push(line);
+    else runs.push([line]);
+  }
+  return runs.filter(run => run.length <= 12).map(run => run.map((row, i) => {
+    const next = run[i + 1]?.y ?? Infinity;
+    const wrapped = lines.filter(line => line.bullet == null && line.y > row.y + row.height / 2 &&
+      line.y < next && line.y <= row.y + row.height * 2.8 && Math.abs(line.x - row.x) <= row.height / 2);
+    return [row, ...wrapped].map(line => line.text).join(" ");
+  }));
+}
+
+export async function matchScreenshot(graph, lines) {
+  const menus = screenshotMenus(lines);
+  if (!menus.length) return [];
+  const index = new Map();
+  for (const [key, [fingerprint]] of Object.entries(graph.lookup)) {
+    const id = Number(key);
+    if (graph.nodes[id][0] !== "r") continue;
+    if (!index.has(fingerprint)) index.set(fingerprint, []);
+    index.get(fingerprint).push(id);
+  }
+
+  const matches = new Map();
+  for (const texts of menus) {
+    const rows = await Promise.all(texts.map(async text => index.get(await digest(normalizeLine(text))) ?? []));
+    if (rows.some(ids => !ids.length)) continue;
+    const anchor = rows.reduce((a, b) => a.length <= b.length ? a : b);
+    for (const match of locate(graph, anchor)) {
+      if (match.options.length !== rows.length) continue;
+      const options = rows.map(ids => match.options.filter(id => ids.includes(id)));
+      // Require a one-to-one match to the whole menu, even if the game shuffled it.
+      if (options.some(ids => ids.length !== 1)) continue;
+      const ordered = options.map(([id]) => id);
+      if (new Set(ordered).size !== rows.length) continue;
+      const key = JSON.stringify([match.tag, ordered]);
+      if (!matches.has(key)) matches.set(key, { start: match.start, tag: match.tag, captions: ordered.map((id, i) => [id, texts[i]]), results: [] });
+      matches.get(key).results.push({ options: ordered, state: match.before });
+    }
+  }
+  return [...matches.values()];
+}
+
 export function giftOrder(gifts, order) {
   const value = ([, cost, , gain]) => cost == null ? Infinity : cost / gain;
   return gifts.slice().sort((a, b) => (order === "value" ? value(a) - value(b) : b[3] - a[3]) ||

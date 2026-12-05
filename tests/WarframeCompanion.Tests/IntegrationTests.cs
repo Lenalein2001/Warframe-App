@@ -1380,6 +1380,30 @@ public static class IntegrationTests
             text = ScreenCapture.Text(bitmap, new(0, 0, 1000, 300), 6, 0, CancellationToken.None).GetAwaiter().GetResult();
             var riven = OcrReader.ParseRiven(text, ["Boltor", "Braton"]); Check(riven.Weapon == "Boltor" && riven.Stats.Length == 3, "Riven image was not recognized");
         });
+        test("KIM screenshot OCR reads reply rows from a local image", () =>
+        {
+            var executable = ScreenCapture.Which("tesseract") ?? throw new Exception("Tesseract is required for --ocr");
+            using var bitmap = new SkiaSharp.SKBitmap(850, 200);
+            using var canvas = new SkiaSharp.SKCanvas(bitmap);
+            using var fontStream = typeof(IntegrationTests).Assembly.GetManifestResourceStream("OcrTestFont.ttf")!;
+            using var typeface = SkiaSharp.SKTypeface.FromStream(fontStream);
+            using var font = new SkiaSharp.SKFont(typeface, 34);
+            using var paint = new SkiaSharp.SKPaint { Color = SkiaSharp.SKColors.Black, IsAntialias = true };
+            canvas.Clear(SkiaSharp.SKColors.White);
+            canvas.DrawText("* Ask about tomorrow", 10, 60, SkiaSharp.SKTextAlign.Left, font, paint);
+            canvas.DrawText("* Leave the chat", 10, 115, SkiaSharp.SKTextAlign.Left, font, paint);
+            using var image = bitmap.Encode(SkiaSharp.SKEncodedImageFormat.Png, 100);
+            var lines = KimScreenshot.Read(Convert.ToBase64String(image.AsSpan()), executable, CancellationToken.None).GetAwaiter().GetResult();
+            Check(lines.Length == 2 && lines.All(line => line.Bullet.HasValue), "Did not identify both reply bullets");
+            Check(lines.Select(line => line.Text).SequenceEqual(["Ask about tomorrow", "Leave the chat"]), "Reply text or order changed");
+            Check(lines[0].Y < lines[1].Y, "OCR coordinates are out of order");
+            try
+            {
+                KimScreenshot.Read("AAEC", executable, CancellationToken.None).GetAwaiter().GetResult();
+                throw new Exception("Invalid image was accepted");
+            }
+            catch (InventoryException) { }
+        });
     }
     private static CapturedScreen RewardFrame(string? name, bool showCards = true)
     {

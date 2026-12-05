@@ -754,6 +754,9 @@ button.item-link:hover { color: var(--gold); text-decoration: underline; }
 .kim-controls label, .kim-picker { display: grid; gap: 4px; min-width: 0; }
 .kim-controls label:first-child { flex: 1 1 250px; }
 .kim-picker { max-width: 480px; }
+.kim-screenshot { margin-top: 10px; }
+#kim-screenshot-note { margin: 4px 0 8px; }
+[data-kim-screenshot-result]:not(:empty) { margin: 8px 0; color: var(--text-2); }
 .kim-controls :is(input, select, textarea), .kim-picker select { min-width: 0; max-width: 100%; }
 .kim-controls :is(input, textarea), .kim-dialogue [data-assumption-fields] input {
   font: inherit; color: var(--text); background: var(--bg-2); border: 1px solid var(--line-2);
@@ -770,7 +773,7 @@ button.item-link:hover { color: var(--gold); text-decoration: underline; }
 .kim-walkthrough { display: grid; gap: 8px; margin: 10px 0 0; }
 .kim-walkthrough > li { padding: 9px 11px; background: var(--bg-2); border: 1px solid var(--line); border-radius: var(--radius); }
 .kim-walkthrough :is(p, .kim-conditions, .kim-effects) { margin: 5px 0 0; }
-.kim-route-heading, .kim-pager { display: flex; flex-wrap: wrap; align-items: baseline; gap: 5px 12px; }
+.kim-route-heading, .kim-pager, .kim-path-actions { display: flex; flex-wrap: wrap; align-items: baseline; gap: 5px 12px; }
 .kim-pager { margin-top: 10px; }
 .kim-path-steps { display: grid; gap: 2px; margin: 5px 0; padding-inline-start: 1.6rem; }
 .kim-path-steps li::marker { color: var(--muted); font-variant-numeric: tabular-nums; }

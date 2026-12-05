@@ -5,6 +5,7 @@ using System.Text.Json.Nodes;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Http.Features;
 using Microsoft.AspNetCore.StaticFiles;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
@@ -121,6 +122,8 @@ public sealed class CompanionServer : IAsyncDisposable
                     }
                     if (request.Method == "POST")
                     {
+                        if (api == "kim/scan" && context.Features.Get<IHttpMaxRequestBodySizeFeature>() is { IsReadOnly: false } limit)
+                            limit.MaxRequestBodySize = CompanionRuntime.KimScreenshotRequestLimit;
                         var body = request.ContentLength == 0 || request.ContentLength == null && !request.Headers.ContainsKey("Transfer-Encoding") ? new JsonObject() : await JsonNode.ParseAsync(request.Body, new JsonNodeOptions(), new JsonDocumentOptions { MaxDepth = 64 }, context.RequestAborted) ?? new JsonObject();
                         result = await runtime.Post(api, body, context.RequestAborted);
                     }
@@ -146,6 +149,7 @@ public sealed class CompanionServer : IAsyncDisposable
             catch (InventoryException e) { await Json(400, new { error = e.Message }); }
             catch (NotSupportedException e) { await Json(501, new { error = e.Message }); }
             catch (JsonException) { await Json(400, new { error = "Invalid JSON body." }); }
+            catch (BadHttpRequestException e) when (e.StatusCode == 413) { await Json(413, new { error = "Request is too large." }); }
             catch (OperationCanceledException) when (context.RequestAborted.IsCancellationRequested) { }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException or Microsoft.Data.Sqlite.SqliteException or HttpRequestException)
             { await Json(503, new { error = "Operation failed. Existing confirmed data was retained; check connectivity, storage and permissions." }); }

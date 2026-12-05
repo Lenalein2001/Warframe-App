@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
+import { createHash } from "node:crypto";
 import test from "node:test";
-import { emptyState, flagRoutes, giftOrder, groupRoutes, matchLine, nextStep, prepareGraph, rankReplies, recommendReplies, requirements, takeReply } from "../web/js/kim-guide.mjs";
+import { emptyState, flagRoutes, giftOrder, groupRoutes, matchLine, matchScreenshot, nextStep, normalizeLine, prepareGraph, rankReplies, recommendReplies, requirements, takeReply } from "../web/js/kim-guide.mjs";
 
 const load = name => JSON.parse(readFileSync(new URL("../web/data/kim/" + name + ".json", import.meta.url), "utf8"));
 const data = load("index");
@@ -109,4 +110,26 @@ test("gift ranking handles ties, with shop prices from the supplied wiki", () =>
   const amir = data.contacts.find(contact => contact.key === "Jabir").gifts;
   assert.deepEqual(giftOrder(amir, "value").at(-1), ["Kinemantik 256 GPU", 70000, 2, 10]);
   assert.ok(data.contacts.find(contact => contact.key === "Arthur").gifts.some(([name, cost]) => name === "Kinemantik Announce" && cost === 30000));
+});
+
+test("the screenshot matches a player-initiated menu in the actual screen order", async () => {
+  const hash = line => [createHash("sha256").update(normalizeLine(line).join(" ")).digest("hex").slice(0, 20)];
+  const graph = prepareGraph({ starts: [[0, "PlayerInitiates"]], nodes: [
+    ["s", [1, 2]], ["r", [3]], ["r", [4]], ["+", [4], 20], ["e"]
+  ], lookup: {1: hash("Ask about yesterday's plans"), 2: hash("Talk another time")} });
+  const block = [
+    { text: "Talk another time", bullet: 10, x: 30, y: 80, height: 20 },
+    { text: "Ask about", bullet: 10, x: 30, y: 120, height: 20 },
+    { text: "yesterday's plans", bullet: null, x: 30, y: 147, height: 20 }
+  ];
+  const [found] = await matchScreenshot(graph, block);
+  assert.equal(found.tag, "PlayerInitiates");
+  assert.deepEqual(found.captions, [[2, "Talk another time"], [1, "Ask about yesterday's plans"]]);
+  const [{ options, state }] = found.results;
+  assert.deepEqual(options, [2, 1]);
+  assert.equal(recommendReplies(rankReplies(graph, options, state))[0].index, 1);
+  assert.deepEqual(await matchScreenshot(graph, block.slice(0, 1)), []);
+  assert.deepEqual(await matchScreenshot(graph, block.map(line => ({ ...line, bullet: null }))), []);
+  graph.starts.push([0, "SameOptionsInAnotherChat"]);
+  assert.equal((await matchScreenshot(graph, block)).length, 2);
 });

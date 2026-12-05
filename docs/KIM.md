@@ -4,6 +4,8 @@ Open **KIM**, choose a contact, and select a conversation. **Recommended paths**
 
 The guide works from the bundled snapshot and the conditions you enter. Reply numbers identify branches in the guide. Use the paraphrases or the topic, length and format clues to identify replies when the game's order differs. Long comparisons show the route count and let you browse the remaining paths. Unknown game checks stay conditional, and loops or capped searches show an incomplete result.
 
+To match the exact choices on screen, select the contact and choose **Read a screenshot**. Include all visible replies in an English PNG or JPEG. The optional OCR tool reads the file locally, and the guide uses the order shown in the image. This works for player-initiated chats as well. Choose a new screenshot at the next reply menu if you want to confirm its exact wording and order.
+
 ## Sources
 
 - [Warframe Wiki KIM guide and gifting table](https://wiki.warframe.com/w/Kinemantik_Instant_Messenger#Gifting). The shop list, birthday and contact access notes were checked against the supplied archive of revision 2826916.

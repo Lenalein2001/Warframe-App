@@ -18,6 +18,7 @@ let uncoveredGoals;
 let accountWithoutMastery;
 let accountWithoutRelics;
 let accountWithoutTrade;
+const kimReplies = ["Always here for you. What's on your mind?", "Can't chat right now, sorry. [End.]"];
 const fissureEnds = Date.now() / 1000 + 1800;
 function rotationFixture() {
   return { available: true, fissures: [
@@ -55,6 +56,10 @@ window.fetch = async (path, options = {}) => {
     await new Promise(resolve => { release = resolve; });
   }
   if (options.method === "POST") {
+    if (route === "kim/scan") {
+      check(Boolean(JSON.parse(options.body).image), "KIM did not send the selected file");
+      return Response.json(kimReplies.toReversed().map((text, i) => ({ text, bullet: 10, x: 30, y: 80 + i * 40, height: 20 })));
+    }
     if (route === "update/restart") {
       restartRequests.push(JSON.parse(options.body));
       if (rejectRestart) return Response.json({ error: "Fixture could not start the update" }, { status: 400 });
@@ -815,7 +820,7 @@ async function run() {
   $("[data-route-page='-1']").click();
   check($(".kim-path-steps").textContent === firstPath, "Returning to the best paths lost the first route");
   $(".kim-find-line").open = true;
-  $("[data-line]").value = "Always here for you. What's on your mind?\nCan't chat right now, sorry. [End.]";
+  $("[data-line]").value = kimReplies.join("\n");
   $("[data-line]").form.requestSubmit();
   await until(() => $("[data-match]"), "English KIM line not found");
   $("[data-match]").click();
@@ -826,6 +831,17 @@ async function run() {
   $("[data-back]").click();
   check($(".kim-matched")?.textContent.includes("Matched reply"), "Previous choice was not restored");
   check($("#view").scrollWidth <= $("#view").clientWidth + 1, "KIM overflowed");
+  $(".kim-find-line").open = false;
+  const screenshot = $("[data-kim-screenshot]");
+  const transfer = new DataTransfer();
+  transfer.items.add(new File(["fixture"], "test.png", { type: "image/png" }));
+  screenshot.files = transfer.files;
+  screenshot.dispatchEvent(new Event("change"));
+  await until(() => $("[data-kim-screenshot-result]")?.textContent.includes("Matched Close"), "KIM did not open the matched screen");
+  check($("[data-dialogue-step] [data-follow]").textContent === "Reply 2 - " + kimReplies[0],
+    "KIM did not label the exact recommended reply in screenshot order");
+  check($("[data-read-next]"), "KIM did not provide a shortcut for the next screen");
+  check($("#view").scrollWidth <= $("#view").clientWidth + 1, "KIM screenshot results overflowed");
   if (innerWidth < 1000 && new URLSearchParams(location.search).get("preview") === "kim") {
     location.hash = kim + "unlocks&flag=EleanorChristopher2&value=true";
     await until(() => $("[data-unlock-results]")?.textContent.includes("Saying goodbye to Christopher"), "KIM preview missing");
