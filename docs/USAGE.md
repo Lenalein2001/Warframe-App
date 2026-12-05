@@ -58,7 +58,7 @@ In **Farming**, matching goals show whether equipment was offered in Teshin's Ca
 
 ## Screen recognition
 
-Public exports, profiles, logs, imports and optional read-only memory capture supply inventory and game data. Reward choices and on-screen riven cards use optional OCR. On Windows, select **Download and install OCR** under Settings > Reward screen and riven overlays. This downloads approximately 5 MB once; no administrator access or restart is needed. Inventory and collection features work without it. Linux uses Tesseract and English data from the distribution.
+Public exports, profiles, logs, imports and optional read-only memory capture supply inventory and game data. Reward choices and on-screen riven cards use optional OCR. On Windows, select **Download and install OCR** under **Settings > Overlays and hotkeys**. The download is about 5 MB and uses your existing profile. Inventory and collection features work without it. Linux uses Tesseract and English data from the distribution.
 
 Memory capture is off by default. With **Read inventory from game memory** enabled and the logged-in account selected, new logins and mission syncs trigger a refresh. The companion groups related mission messages and prefers the inventory update when it arrives. Select **Read inventory once** for an immediate refresh. For regular updates without reading game memory, import an inventory JSON file or set its path in Settings.
 
