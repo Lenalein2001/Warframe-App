@@ -16,9 +16,10 @@ import rivens from "./pages/rivens.js";
 import market from "./pages/market.js";
 import farming from "./pages/farming.js";
 import inventory from "./pages/inventory.js";
+import kim from "./pages/kim.js";
 import settings from "./pages/settings.js";
 
-export const PAGES = [home, mastery, primes, relics, fissures, world, standing, foundry, market, rivens, farming, inventory, settings];
+export const PAGES = [home, mastery, primes, relics, fissures, world, standing, foundry, market, rivens, farming, inventory, kim, settings];
 /** Preserve 1-9 for the original pages and 0 for Settings. */
 const pageKey = (page, i) => page === settings ? "0" : i < 9 ? String(i + 1) : "";
 

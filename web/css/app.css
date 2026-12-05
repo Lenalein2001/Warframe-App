@@ -736,6 +736,55 @@ button.item-link:hover { color: var(--gold); text-decoration: underline; }
 .release-body { line-height: 1.55; overflow-wrap: anywhere; }
 .release-body li + li { margin-top: .4em; }
 .release-body > :last-child { margin-bottom: 0; }
+.kim-layout { display: grid; grid-template-columns: minmax(9rem, 11rem) minmax(0, 1fr); align-items: start; gap: 16px; }
+.kim-workspace, .kim-workspace [data-kim-body] { display: grid; min-width: 0; gap: 14px; }
+.kim-workspace .section-nav { margin: 0; }
+.kim-page .card { background: var(--well); min-width: 0; }
+.kim-page h2, .kim-page h3 { margin: 0; }
+.kim-contact h2 { font: 700 25px/1.1 var(--display); letter-spacing: .02em; text-transform: none; }
+.kim-contact p { margin: .35rem 0 0; }
+.kim-contacts h2 { font-size: 15px; color: var(--muted); }
+.kim-contacts ul { list-style: none; padding: 0; margin: 4px 0 12px; }
+.kim-contacts ul:last-child { margin-bottom: 0; }
+.kim-contacts a { display: block; padding: 5px 8px; border-radius: 5px; }
+.kim-contacts a[aria-current] { background: var(--panel-2); color: var(--text); font-weight: 700; }
+.kim-section-head, .kim-controls, .kim-reply-head, .kim-sources { display: flex; align-items: baseline; flex-wrap: wrap; gap: 8px 14px; }
+.kim-section-head { justify-content: space-between; }
+.kim-controls { align-items: end; margin-top: 12px; }
+.kim-controls label, .kim-picker { display: grid; gap: 4px; min-width: 0; }
+.kim-controls label:first-child { flex: 1 1 250px; }
+.kim-picker { max-width: 480px; }
+.kim-controls :is(input, select, textarea), .kim-picker select { min-width: 0; max-width: 100%; }
+.kim-controls :is(input, textarea), .kim-dialogue [data-assumption-fields] input {
+  font: inherit; color: var(--text); background: var(--bg-2); border: 1px solid var(--line-2);
+  border-radius: var(--radius); padding: 7px 10px;
+}
+.kim-controls textarea { resize: vertical; }
+.kim-ranks, .kim-dialogue [data-assumptions] { margin-top: 10px; }
+.kim-dialogue [data-assumption-fields] { display: grid; gap: 6px; margin: 8px 0; max-width: 35rem; }
+.kim-dialogue [data-assumption-fields] label { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; }
+.kim-scenario { margin: 12px 0 0; }
+.kim-scenario + .kim-scenario { padding-top: 12px; border-top: 1px solid var(--line); }
+.kim-page :is(.kim-replies, .kim-route-list, .kim-conditions, .kim-tag-list) { list-style: none; padding: 0; }
+.kim-replies > li, .kim-route-list > li { padding: .6rem 0; border-top: 1px solid var(--line); }
+.kim-replies details { margin-top: 6px; }
+.kim-unlocks [data-unlock-results] { margin-top: 16px; }
+.kim-unlock-chats h4 { margin: 0; }
+.kim-matched { border-inline-start: 2px solid var(--good); padding-inline-start: 8px !important; }
+.kim-gain { color: var(--text); font-weight: 650; }
+.kim-conditions li, .kim-tag-list, .kim-reply-head { display: flex; flex-wrap: wrap; gap: 4px 10px; }
+.kim-conditions span { color: var(--muted); }
+.kim-page summary { cursor: pointer; color: var(--text-2); }
+.kim-page :is(a, button, summary):focus-visible { outline: 2px solid var(--text-2); outline-offset: 3px; }
+.kim-page :is(li, a, button) { overflow-wrap: anywhere; }
+.kim-grid { width: 100%; border-collapse: collapse; }
+.kim-grid :is(th, td) { text-align: left; padding: .5rem .35rem; border-bottom: 1px solid var(--line); }
+.kim-grid tbody th { font-weight: 500; }
+@media (max-width: 800px) {
+  .kim-layout { grid-template-columns: minmax(0, 1fr); }
+  .kim-contacts nav { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; }
+  .kim-contacts ul { display: flex; flex-wrap: wrap; margin: 0; }
+}
 
 .palette-scopes, .palette-footer { padding: 8px 14px; display:flex; flex-wrap:wrap; gap:6px; }
 .palette-scopes button[aria-pressed=true] { color: var(--gold); border-color: var(--gold); }

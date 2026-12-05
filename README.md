@@ -25,6 +25,7 @@ Warframe Companion brings collection progress, crafting information and reward c
 | **Relic rewards** | Compare recognized rewards, ownership and market values in an overlay. |
 | **Rivens and markets** | Grade rolls, decode explicit riven fingerprints and look up market prices. |
 | **World and standing** | Browse fissures, cycles, events, syndicates, Duviri Cave offers on the farming board and the Circuit reset time. |
+| **KIM** | Compare replies, find the chats that unlock hidden branches, and sort gifts by Chemistry or value. [KIM guide](docs/KIM.md) |
 | **Desktop integration** | Receive native notifications and use shortcuts for common actions. |
 
 ### Review mastered weapons

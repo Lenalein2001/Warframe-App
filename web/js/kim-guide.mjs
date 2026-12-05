@@ -1,0 +1,225 @@
+// The graph contains mechanics and English fingerprints. No game dialogue is rendered.
+const paths = node => {
+  const [kind, next, other] = node;
+  if (kind === "e") return [];
+  if (kind === "?" || kind === "x") return [...next, ...other];
+  if (kind === "&" || kind === "%") return next.flatMap(([, targets]) => targets);
+  return next;
+};
+
+export function prepareGraph(graph) {
+  const incoming = graph.nodes.map(() => []);
+  for (const [id, node] of graph.nodes.entries()) {
+    for (const next of paths(node)) incoming[next].push(id);
+  }
+  return { ...graph, incoming };
+}
+
+export function emptyState() {
+  return { flags: {}, tests: {}, counters: {}, effects: [], gain: 0, choices: [], visited: [] };
+}
+
+function assume(state, key, value) {
+  const known = state.flags[key] ?? state.tests[key];
+  if (known !== undefined) return known === value ? state : null;
+  return { ...state, tests: { ...state.tests, [key]: value } };
+}
+
+function boolCases(tests, state) {
+  // Split a conjunction into its true path and disjoint false paths.
+  const no = [];
+  let yes = state;
+  for (const key of tests) {
+    if (!yes) break;
+    const failed = assume(yes, key, false);
+    if (failed) no.push(failed);
+    yes = assume(yes, key, true);
+  }
+  return [yes ? [yes] : [], no];
+}
+
+function counterCases(expression, key, state) {
+  const { ranges = [[-Infinity, Infinity]], offset = 0 } = state.counters[key] ?? {};
+  const terms = expression.split("&&").map(term => /^\s*x\s*(<=|>=|==|<|>)\s*(-?\d+)\s*$/.exec(term));
+  if (terms.some(x => !x)) return [[], [state]];
+  let low = -Infinity, high = Infinity;
+  for (const [, operator, number] of terms) {
+    const target = Number(number) - offset;
+    if (operator === "==" || operator.startsWith(">")) low = Math.max(low, target + (operator === ">" ? 1 : 0));
+    if (operator === "==" || operator.startsWith("<")) high = Math.min(high, target - (operator === "<" ? 1 : 0));
+  }
+  if (low > high) return [[], [state]];
+  const yes = [], no = [];
+  for (const [a, b] of ranges) {
+    if (a <= high && b >= low) yes.push([Math.max(a, low), Math.min(b, high)]);
+    if (a < low) no.push([a, Math.min(b, low - 1)]);
+    if (b > high) no.push([Math.max(a, high + 1), b]);
+  }
+  const withRanges = rs => rs.length ? [{ ...state, counters: { ...state.counters, [key]: { ranges: rs, offset } } }] : [];
+  return [withRanges(yes), withRanges(no)];
+}
+
+function branches(node, state) {
+  const [kind, next, value, extra] = node;
+  switch (kind) {
+    case "e": return [];
+    case "?": case "x":
+      return [[next, assume(state, extra, true)], [value, assume(state, extra, false)]].filter(([, s]) => s);
+    case "&": case "%": {
+      let candidates = [state];
+      const results = [];
+      for (const [expression, edges] of next) {
+        const remaining = [];
+        for (const candidate of candidates) {
+          if (expression === "false") { results.push([edges, candidate]); continue; }
+          const [yes, no] = kind === "&" ? boolCases(expression.split(",").map(key => key.trim()), candidate) :
+            counterCases(expression, value, candidate);
+          for (const result of yes) results.push([edges, result]);
+          remaining.push(...no);
+        }
+        candidates = remaining;
+      }
+      return results;
+    }
+    case "=": case "!":
+      return [[next, { ...state, flags: { ...state.flags, [value]: kind === "=" }, effects: [...state.effects, [kind, value]] }]];
+    case "#": {
+      const old = state.counters[value] ?? { ranges: [[-Infinity, Infinity]], offset: 0 };
+      return [[next, { ...state, counters: { ...state.counters, [value]: { ...old, offset: old.offset + extra } },
+        effects: [...state.effects, [kind, value, extra]] }]];
+    }
+    case "+": return [[next, value == null ? { ...state, uncertain: true } : { ...state, gain: state.gain + value }]];
+    case "q": return [[next, { ...state, effects: [...state.effects, [kind, value, extra]] }]];
+    case "u": return [[next, { ...state, effects: [...state.effects, [kind, value]] }]];
+    default: return [[next, state]];
+  }
+}
+
+function scan(graph, start, base, mode, wanted = new Set()) {
+  let budget = 30000;
+  let incomplete = false;
+  const results = [];
+  const accept = result => { results.push(result); };
+  const visit = (edges, state) => {
+    if (--budget < 0) { incomplete = true; return; }
+    if (!edges.length) { if (mode !== "locate") accept({ options: [], state }); return; }
+    if (mode === "next" && (edges.length > 1 || graph.nodes[edges[0]][0] === "r")) {
+      accept({ options: edges, state });
+      return;
+    }
+    for (const [index, id] of edges.entries()) {
+      if (state.visited.includes(id)) { incomplete = true; continue; }
+      if (mode === "locate" && !wanted.reachable.has(id)) continue;
+      const node = graph.nodes[id];
+      const choice = node[0] === "r" || edges.length > 1;
+      const current = { ...state, visited: [...state.visited, id],
+        choices: choice ? [...state.choices, { id, number: index + 1 }] : state.choices };
+      if (mode === "locate" && wanted.targets.has(id)) accept({ id, options: edges, state: current, before: state });
+      const next = branches(node, current);
+      if (!next.length && mode !== "locate") accept({ options: [], state: current });
+      for (const [children, following] of next) visit(children, following);
+    }
+  };
+  visit(start, base);
+  return { results, incomplete };
+}
+
+export function nextStep(graph, start, state = emptyState()) {
+  return scan(graph, start, state, "next");
+}
+
+export function takeReply(graph, options, index, state) {
+  const id = options[index];
+  const node = graph.nodes[id];
+  const selected = { ...state, choices: [...state.choices, { id, number: index + 1 }], visited: [...state.visited, id] };
+  return branches(node, selected).map(([edges, next]) => nextStep(graph, edges, next));
+}
+
+export function requirements(state) {
+  const counterLabel = ([a, b]) => a === b ? String(a) : a === -Infinity ? "at most " + b : b === Infinity ? "at least " + a : a + " to " + b;
+  return [
+    ...Object.entries(state.tests).map(([key, value]) => ({ key, label: value ? "True" : "False", value })),
+    ...Object.entries(state.counters).filter(([, { ranges }]) => ranges.some(([a, b]) => a !== -Infinity || b !== Infinity))
+      .map(([key, { ranges }]) => ({ key, label: ranges.map(counterLabel).join(" or "), value: "counter" }))
+  ].sort((a, b) => a.key.localeCompare(b.key));
+}
+
+export function rankReplies(graph, options, state) {
+  const alreadyKnown = new Map(requirements(state).map(({ key, label }) => [key, label]));
+  return options.map((id, index) => {
+    const start = { ...state, choices: [...state.choices, { id, number: index + 1 }], visited: [...state.visited, id] };
+    const best = new Map();
+    let incomplete = false;
+    for (const [edges, next] of branches(graph.nodes[id], start)) {
+      const explored = scan(graph, edges, next, "score");
+      incomplete ||= explored.incomplete;
+      for (const { state: outcome } of explored.results) {
+        incomplete ||= Boolean(outcome.uncertain);
+        const conditions = requirements(outcome);
+        const effects = outcome.effects.slice(state.effects.length);
+        const gain = outcome.gain - state.gain;
+        const signature = JSON.stringify([conditions, effects]);
+        const previous = best.get(signature);
+        if (!previous || gain > previous.gain)
+          best.set(signature, { gain, conditions, effects, steps: outcome.choices.slice(state.choices.length + 1) });
+      }
+    }
+    const outcomes = [...best.values()].sort((a, b) => b.gain - a.gain || a.conditions.length - b.conditions.length ||
+      a.steps.length - b.steps.length);
+    return { id, outcomes, best: outcomes[0]?.gain, incomplete,
+      conditional: outcomes.some(outcome => outcome.conditions.some(({ key, label }) => alreadyKnown.get(key) !== label)) };
+  });
+}
+
+function locate(graph, ids) {
+  const targets = new Set(ids);
+  const reachable = new Set(targets);
+  for (const id of reachable) for (const previous of graph.incoming[id]) reachable.add(previous);
+  const matches = [];
+  for (const [start, tag] of graph.starts) {
+    if (!reachable.has(start)) continue;
+    const { results } = scan(graph, [start], emptyState(), "locate", { reachable, targets });
+    const distinct = new Map();
+    for (const match of results) {
+      const key = JSON.stringify([match.id, match.options, requirements(match.state)]);
+      const previous = distinct.get(key);
+      if (!previous || previous.state.choices.length > match.state.choices.length) distinct.set(key, match);
+    }
+    for (const match of distinct.values()) matches.push({ ...match, start, tag });
+  }
+  return matches;
+}
+
+export function flagRoutes(graph, flag, wanted = "true") {
+  const ids = graph.nodes.flatMap(([kind, , key], id) => key === flag &&
+    (wanted === "counter" ? kind === "#" : wanted === "false" ? kind === "!" : kind === "=") ? [id] : []);
+  return locate(graph, ids).map(match => ({ ...match, effect: graph.nodes[match.id] }));
+}
+
+export function normalizeLine(line) {
+  return line.toLowerCase().normalize("NFKD").replace(/[\u0300-\u036f'\u2019\uFFFD]/g, "").match(/[a-z0-9]+/g) ?? [];
+}
+
+async function digest(tokens) {
+  const bytes = await globalThis.crypto.subtle.digest("SHA-256", new TextEncoder().encode(tokens.join(" ")));
+  return Array.from(new Uint8Array(bytes, 0, 10), x => x.toString(16).padStart(2, "0")).join("");
+}
+
+export async function matchLine(graph, input) {
+  const tokens = normalizeLine(input);
+  if (tokens.join("").length < 3) return { matches: [], exact: false };
+  const full = await digest(tokens);
+  let ids = Object.entries(graph.lookup).filter(([, hashes]) => hashes[0] === full).map(([id]) => Number(id));
+  const exact = ids.length > 0;
+  if (!exact && tokens.length >= 4) {
+    const prefix = await digest(tokens.slice(0, 4));
+    ids = Object.entries(graph.lookup).filter(([, hashes]) => hashes.includes(prefix)).map(([id]) => Number(id));
+  }
+  return { matches: locate(graph, ids), exact, ids };
+}
+
+export function giftOrder(gifts, order) {
+  const value = ([, cost, , gain]) => cost == null ? Infinity : cost / gain;
+  return gifts.slice().sort((a, b) => (order === "value" ? value(a) - value(b) : b[3] - a[3]) ||
+    (a[1] ?? Infinity) - (b[1] ?? Infinity) || a[0].localeCompare(b[0]));
+}

@@ -74,7 +74,7 @@ def sample(executable, temporary):
                 if bridge == "photino":
                     resources[f"/fixture-overlay-{theme}.html"] = (mime, themed.replace(b"<head>", shim, 1))
         for asset in web.rglob("*"):
-            if asset.is_file() and asset.suffix in {".js", ".mjs", ".css", ".woff2", ".ttf", ".png"}:
+            if asset.is_file() and asset.suffix in {".js", ".mjs", ".css", ".woff2", ".ttf", ".png", ".json"}:
                 path = asset.relative_to(web).as_posix()
                 resources["/" + path] = get(path)
         return fixtures, resources
@@ -89,7 +89,7 @@ def main():
     parser.add_argument("--browser", type=Path, default=Path(os.environ.get("ProgramFiles(x86)", "")) /
                         "Microsoft/Edge/Application/msedge.exe")
     parser.add_argument("--screenshots", type=Path, help="Optional output directory for offscreen fixture screenshots")
-    parser.add_argument("--preview", choices=["overlays", "relic-planner"], default="overlays")
+    parser.add_argument("--preview", choices=["overlays", "relic-planner", "kim"], default="overlays")
     args = parser.parse_args()
     with tempfile.TemporaryDirectory(prefix="wfc-navigation-") as tmp:
         work = Path(tmp)

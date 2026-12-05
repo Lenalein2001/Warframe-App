@@ -44,7 +44,9 @@ function holdNext(route) {
   hold = route;
   requested = new Promise(resolve => { holdNext.started = resolve; });
 }
+const requestPage = window.fetch.bind(window);
 window.fetch = async (path, options = {}) => {
+  if (path.startsWith("/data/kim/")) return requestPage(path, options);
   const route = path.replace(/^\/api\//, "").split("?")[0];
   const key = owner;
   if (hold === (options.method === "POST" ? "POST " + route : route)) {
@@ -204,7 +206,7 @@ window.fetch = async (path, options = {}) => {
 async function run() {
   const views = { home: "#hero", mastery: "#results", primes: "[data-sets]", relics: "[data-list]", fissures: "#list",
     world: "[aria-label='World activities']", standing: "[aria-label='Standing views']", foundry: "#jobs", market: "[data-filter]",
-    rivens: "[data-riven]", farming: "#board", inventory: "#grid", settings: "#accounts" };
+    rivens: "[data-riven]", farming: "#board", inventory: "#grid", kim: ".kim-page", settings: "#accounts" };
   const ready = id => $("#nav [aria-current=page]")?.dataset.page === id && $("#view").getAttribute("aria-busy") === "false" && $("#view " + views[id]);
   async function visit(id) {
     $("#nav [data-page=" + id + "]").click();
@@ -778,6 +780,35 @@ async function run() {
   if (new URLSearchParams(location.search).get("preview") === "relic-planner") {
     location.hash = "#farming?plan=relics&squad=4";
     await until(() => $(".run-chance b")?.textContent === "34.39%", "Planner preview missing");
+  }
+  const kim = "#kim?contact=Eleanor&tab=";
+  location.hash = kim + "gifts";
+  await until(() => $(".kim-grid tbody")?.textContent.includes("Hanging Planter"), "Eleanor's gifts did not load");
+  check($(".kim-grid tbody tr")?.textContent.includes("Hanging Planter") &&
+    $(".kim-grid tbody tr").textContent.includes("+20"), "Chemistry sort did not suggest the planter");
+  const sort = $("[data-gift-sort]");
+  sort.value = "value";
+  sort.dispatchEvent(new Event("change"));
+  check($(".kim-grid tbody tr")?.textContent.includes("Hanging Planter"), "Gift value sort lost the planter");
+  location.hash = kim + "unlocks&flag=EleanorChristopher2&value=true";
+  await until(() => $("[data-unlock-results]")?.textContent.includes("Saying goodbye to Christopher"), "Missing second Christopher unlock");
+  check($("[data-unlock-results]").textContent.includes("What happened to Christopher"), "Missing earlier Christopher unlock");
+  location.hash = kim + "dialogue";
+  await until(() => $("[data-line]"), "KIM line lookup missing");
+  $("[data-line]").value = "Always here for you. What's on your mind?\nCan't chat right now, sorry. [End.]";
+  $("[data-line]").form.requestSubmit();
+  await until(() => $("[data-match]"), "English KIM line not found");
+  $("[data-match]").click();
+  check($(".kim-matched")?.textContent.includes("Matched reply"), "Matched reply not highlighted");
+  check($("[data-dialogue-step]").textContent.includes("Can't chat right now"), "A second pasted reply was omitted from the comparison");
+  $(".kim-matched [data-follow]").click();
+  check($("[data-back]") && $("[data-dialogue-step]").textContent.includes("EleanorChristopher2"), "Following a reply lost its conditions");
+  $("[data-back]").click();
+  check($(".kim-matched")?.textContent.includes("Matched reply"), "Previous choice was not restored");
+  check($("#view").scrollWidth <= $("#view").clientWidth + 1, "KIM overflowed");
+  if (innerWidth < 1000 && new URLSearchParams(location.search).get("preview") === "kim") {
+    location.hash = kim + "unlocks&flag=EleanorChristopher2&value=true";
+    await until(() => $("[data-unlock-results]")?.textContent.includes("Saying goodbye to Christopher"), "KIM preview missing");
   }
   check(issues.length === 0, issues.join("; "));
 }
