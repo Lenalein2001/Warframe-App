@@ -798,7 +798,17 @@ button.item-link:hover { color: var(--gold); text-decoration: underline; }
 .kim-transcript button { text-align: start; white-space: normal; }
 .kim-transcript .pill { margin-top: 3px; }
 .kim-transcript [data-path-transcript]:not(:empty) { border-top: 1px solid var(--line); padding-top: 12px; }
-.kim-transcript [data-transcript-reply] { display: block; margin-bottom: 3px; }
+.kim-prompt { list-style: none; margin: 0 0 14px; padding: 0 0 12px; border-bottom: 1px solid var(--line); }
+.kim-prompt li { margin-top: 5px; white-space: pre-line; }
+.kim-prompt strong { color: var(--muted); font-size: .9em; }
+.kim-step-actions, .kim-overlay-status { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 12px; }
+.kim-step-actions { margin-bottom: 12px; }
+.kim-reply-filter { display: inline-flex; gap: 6px; align-items: center; margin-top: 6px; }
+.kim-top-path[data-replies-only=true]:has([data-replies-only]) .kim-ending li:not(.kim-player-line) { display: none; }
+.kim-step-actions [data-guide-next] { border-color: var(--good); }
+.kim-overlay-status { margin-bottom: 14px; color: var(--text-2); }
+.kim-explore { margin-top: 12px; }
+.kim-explore[open] > summary { margin-bottom: 12px; }
 .kim-top-path { margin-top: 12px; padding: 14px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--bg-2); }
 .kim-top-path .kim-first-reply { margin: 8px 0 12px; font-size: 1.1em; font-weight: 650; white-space: pre-line; overflow-wrap: anywhere; }
 .kim-top-path select { max-width: 100%; }

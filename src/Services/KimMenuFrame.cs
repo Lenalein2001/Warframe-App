@@ -51,14 +51,34 @@ internal static class KimMenuFrame
 
     internal static ulong Signature(SKBitmap frame, SKRectI pane)
     {
-        // Only fingerprint the bottom of the pane. Incoming messages and the
-        // background can change independently of the visible reply choices.
+        // Find the recessed edges of the actual reply box. The title bar
+        // gives us approximate bounds that include the blinking transcript
+        // prompt above and a strip of the animated game below the window.
         ulong hash = 14695981039346656037;
         int step = Math.Max(2, pane.Width / 380);
-        for (int y = pane.Top + pane.Height * 3 / 5; y < pane.Bottom - step * 2; y += step)
-            for (int x = pane.Left; x < pane.Right; x += step)
+        int top = FindEdge(53, 74) ?? pane.Top + pane.Height * 64 / 100;
+        int bottom = FindEdge(90, 100) ?? pane.Top + pane.Height * 97 / 100;
+        for (int y = top + step; y < bottom; y += step)
+            for (int x = pane.Left + pane.Width / 50; x < pane.Right - pane.Width / 50; x += step)
                 hash = (hash ^ (frame.GetPixel(x, y).Red < 100 ? 1UL : 0UL)) * 1099511628211;
         return hash;
+
+        int? FindEdge(int from, int to)
+        {
+            for (int y = pane.Top + pane.Height * from / 100; y < pane.Top + pane.Height * to / 100; y++)
+            {
+                int votes = 0;
+                for (int i = 1; i <= 9; i++)
+                {
+                    int x = pane.Left + pane.Width * i / 10;
+                    var above = frame.GetPixel(x, y - step);
+                    var edge = frame.GetPixel(x, y);
+                    if (GuiGray(above) && edge.Red < 155 && above.Red - edge.Red > 42) votes++;
+                }
+                if (votes >= 8) return y;
+            }
+            return null;
+        }
     }
 
     internal static async Task<KimScreenshot.Line[]> ReadChat(SKBitmap frame, SKRectI pane, string executable, CancellationToken cancellation)

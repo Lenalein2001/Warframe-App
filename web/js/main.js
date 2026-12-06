@@ -412,8 +412,10 @@ window.external?.receiveMessage?.(async message => {
     const replies = liveReplyAdvice(graph, match, profile ? (outcome, state) => romanceOutcome(profile, outcome, state).priority : undefined);
     const openings = await matchVisibleOpeners(graph, [match.start], lines);
     if (version !== kimReadVersion) return;
-    kim.acceptLiveMenu(menu, openings, replies);
-    if (!replies.length) return;
+    if (!replies.length) {
+      kim.acceptLiveMenu(menu, openings, replies);
+      return;
+    }
     const checks = replies[0].checks;
     const visible = replies.filter(reply => JSON.stringify(reply.checks) === JSON.stringify(checks))
       .map(({ number, text }) => ({ number, text }));
@@ -426,7 +428,11 @@ window.external?.receiveMessage?.(async message => {
       r.checks.length === 1 && r.checks[0].key === checks[0].key && r.checks[0].value === !checks[0].value);
     const otherwise = opposite ? `Otherwise, reply ${opposite.number}: ${opposite.text}` : "";
     const hint = { id, contact: contact.name, romance: !!profile, replies: visible, rule, otherwise };
-    await api("kim/hint", hint);
+    // The foreground player can use the hint while the companion redraws a
+    // long conversation. A guide rendering failure must not suppress the HUD.
+    const presenting = api("kim/hint", hint);
+    try { kim.acceptLiveMenu(menu, openings, replies); }
+    finally { await presenting; }
     if (!checks.length || version !== kimReadVersion) return;
     const earlier = await earlierPicks(contact.key, match.tag, opposite ? [...checks, ...opposite.checks] : checks, () => version === kimReadVersion);
     if (!earlier.length || version !== kimReadVersion) return;

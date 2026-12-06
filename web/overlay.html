@@ -23,7 +23,10 @@
   window.render = (kind, result, unit, boxes, style = "detailed") => {
     document.documentElement.style.setProperty("--u", `${unit || 1}px`);
     if (kind === "farming") root.innerHTML = renderFarming(result);
-    else if (kind === "kim") root.innerHTML = renderKim(result);
+    else if (kind === "kim") {
+      root.innerHTML = renderKim(result);
+      if (root.firstElementChild) window.ipc.postMessage("kim-rendered");
+    }
     else if (kind === "riven") root.innerHTML = renderRiven(result);
     else root.innerHTML = renderRewards(result, boxes || [], style);
   };

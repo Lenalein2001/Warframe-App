@@ -30,9 +30,9 @@ public sealed partial class CompanionRuntime
         rivenGeneration++;
         ScanContextChanged?.Invoke();
     }
-    public bool IsScanOverlayCurrent(string kind, JsonNode result)
+    public bool IsScanOverlayCurrent(string kind, JsonNode result, bool requireLatestContent = true)
     {
-        if (kind == "kim") return KimScanCurrent(J.S(result, "id"), J.S(result, "earlier") is { Length: > 0 });
+        if (kind == "kim") return KimScanCurrent(J.S(result, "id"), requireLatestContent ? J.S(result, "earlier") is { Length: > 0 } : null);
         // Settings samples and farming frames have their own presentation lifecycle.
         if (result["scanSession"] == null) return true;
         lock (sync) return J.N(result, "scanSession") == gameSession && J.S(result, "accountKey") == (playingKey ?? registry.Active)

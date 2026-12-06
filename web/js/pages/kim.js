@@ -132,8 +132,11 @@ function chatName(tag, graph, entered) {
 }
 
 function conditions(list, contact) {
-  return list.length ? `<ul class="kim-conditions">${list.map(({ key, label, value }) =>
-    `<li><a href="${href(contact, "unlocks", { flag: key, value: String(value) })}" title="See how this condition changes">${esc(key)}</a><span>${esc(label)}</span></li>`).join("")}</ul>` : "";
+  return list.length ? `<ul class="kim-conditions">${list.map(({ key, label, value }) => {
+    const dating = /^(Amir|Aoi|Arthur|Eleanor|Lettie|Quincy|Lyon|Marie|Roathe)Dating$/.exec(key);
+    const name = dating ? (value ? "Already dating " : "Not dating ") + dating[1] : key;
+    return `<li><a href="${href(contact, "unlocks", { flag: key, value: String(value) })}" title="See how this condition changes">${esc(name)}</a>${dating ? "" : `<span>${esc(label)}</span>`}</li>`;
+  }).join("")}</ul>` : "";
 }
 
 function effectLine([kind, key, value], contact, graph, entered) {
@@ -205,7 +208,7 @@ function renderRouteList(container, routes, graph, contact, entered, relationshi
   draw();
 }
 
-function renderTopPath(panel, { replies, ranked, graph, contact, entered, goal, relationship, transcript, incomplete, historyLength }) {
+function renderTopPath(panel, { replies, ranked, graph, contact, entered, goal, relationship, transcript, incomplete, history, advance, back }) {
   if (!replies.size || !graph.transcript) { panel.hidden = true; panel.replaceChildren(); return; }
   panel.hidden = false;
   const replyLabel = index => replyName(graph, ranked[index].id, index + 1, entered);
@@ -225,10 +228,15 @@ function renderTopPath(panel, { replies, ranked, graph, contact, entered, goal, 
     const result = relationship?.(outcome);
     const id = ranked[reply].id;
     const isReply = graph.nodes[id][0] === "r";
-    const remaining = transcript(trace.slice(historyLength + (isReply || graph.nodes[id][0] === "m" ? 1 : 0)));
-    const label = goal === "romance" && isReply ? "Recommended romance reply" : isReply ? "Recommended reply" : "Recommended path";
-    panel.innerHTML = `<div class="kim-section-head"><h2>${label}</h2><span>${esc(gain(outcome.gain))}${result?.label ? " / " + esc(result.label) : ""}</span></div>
+    const remainingIds = trace.slice(history.length + (isReply || graph.nodes[id][0] === "m" ? 1 : 0));
+    const remaining = transcript(remainingIds);
+    const prompt = [];
+    for (let i = history.length - 1; i >= 0 && graph.nodes[history[i]][0] === "m"; i--) prompt.unshift(history[i]);
+    const label = goal === "romance" && isReply && result?.priority > 0 ? "Recommended romance reply" : isReply ? "Recommended reply" : "Recommended path";
+    panel.innerHTML = `${prompt.length ? `<ol class="kim-prompt">${transcript(prompt).join("")}</ol>` : ""}
+      <div class="kim-section-head"><h2>${label}</h2><span>${esc(gain(outcome.gain))}${result?.label ? " / " + esc(result.label) : ""}</span></div>
       <p class="kim-first-reply" data-top-reply>${esc(replyLabel(reply))}</p>
+      <div class="kim-step-actions"><button type="button" data-guide-next>Follow this reply in guide</button>${back ? '<button type="button" data-guide-back>Previous choice</button>' : ""}</div>
       ${incomplete ? '<p class="muted">Some branches could not be fully compared.</p>' : ""}
       ${replies.size > 1 || situations.length > 1 ? `<div class="kim-controls">
         ${replies.size > 1 ? `<label>Equally good replies <select data-tied-reply>${[...replies.keys()].map(index =>
@@ -236,12 +244,15 @@ function renderTopPath(panel, { replies, ranked, graph, contact, entered, goal, 
         ${situations.length > 1 ? `<label>Requirements <select data-tied-situation>${situations.map((row, i) =>
           `<option value="${i}"${i === situation ? " selected" : ""}>${esc(row.conditions.filter(c => !shared.has(c.key)).map(c => c.key + " " + c.label).join(", ") || "No extra requirements")}</option>`).join("")}</select></label>` : ""}</div>` : ""}
       ${checks.length ? `<details class="kim-top-checks"${checks.length <= 2 ? " open" : ""}><summary>What unlocks this path? (${checks.length})</summary>${conditions(checks, contact.key)}</details>` : ""}
-      <div class="kim-section-head"><h3>Through the ending</h3>${paths.length > 1 ? `<label>Equally good paths <select data-tied-path>${paths.map((row, i) => {
+      <div class="kim-section-head"><h3>What comes next</h3>${paths.length > 1 ? `<label>Equally good paths <select data-tied-path>${paths.map((row, i) => {
         const next = row.steps[fork];
         const clue = next ? replyName(graph, next.id, next.number, entered) : "Final exchange";
         return `<option value="${i}"${i === path ? " selected" : ""}>${i + 1}. ${esc(clue)}</option>`;
       }).join("")}</select></label>` : ""}</div>
-      ${remaining.length ? `<ol class="kim-ending" tabindex="0" aria-label="Conversation after the recommended reply" data-top-ending>${remaining.join("")}</ol>` : '<p data-top-ending>This choice ends the conversation.</p>'}`;
+      ${remaining.length ? `${remainingIds.some(id => graph.nodes[id][0] === "r") ? `<label class="kim-reply-filter"><input type="checkbox" data-replies-only${panel.dataset.repliesOnly === "true" ? " checked" : ""}> Show only my next replies</label>` : ""}
+        <ol class="kim-ending" tabindex="0" aria-label="Conversation after the recommended reply" data-top-ending>${remaining.join("")}</ol>` : '<p data-top-ending>This choice ends the conversation.</p>'}`;
+    const filter = $("[data-replies-only]", panel);
+    if (filter) filter.onchange = () => { panel.dataset.repliesOnly = String(filter.checked); };
     const bind = (selector, change) => {
       const field = $(selector, panel);
       if (field) field.onchange = () => { change(Number(field.value)); draw(); $(selector, panel)?.focus({ preventScroll: true }); };
@@ -249,6 +260,8 @@ function renderTopPath(panel, { replies, ranked, graph, contact, entered, goal, 
     bind("[data-tied-reply]", value => { reply = value; situation = 0; path = 0; });
     bind("[data-tied-situation]", value => { situation = value; path = 0; });
     bind("[data-tied-path]", value => { path = value; });
+    $("[data-guide-next]", panel).onclick = () => advance(reply);
+    if (back) $("[data-guide-back]", panel).onclick = back;
   }
   draw();
 }
@@ -370,7 +383,7 @@ function renderDialogue(body, index, graph, contact, params, app) {
     <div data-line-results aria-live="polite"></div></details>
     <details data-assumptions hidden><summary>Your conditions</summary><div data-assumption-fields></div>
     <button type="button" data-apply-conditions>Compare from start</button></details></section>
-    <div data-dialogue-step></div>`;
+    <details class="card kim-explore"><summary>Conversation history and other replies</summary><div data-dialogue-step></div></details>`;
   const picker = $("[data-chat]", body);
   const search = $("[data-opening-search]", body);
   const matches = $("[data-opening-matches]", body);
@@ -493,6 +506,7 @@ function renderDialogue(body, index, graph, contact, params, app) {
   }
 
   function fromStart() {
+    current.parentElement.open = false;
     const state = emptyState();
     for (const [key, value] of assumptions) {
       if (typeof value === "boolean") state.flags[key] = value;
@@ -562,9 +576,6 @@ function renderDialogue(body, index, graph, contact, params, app) {
     });
     current.innerHTML = `<section class="card kim-transcript" aria-label="Conversation transcript"><h2>Transcript</h2>
       <ol>${transcript(frame?.state.visited ?? []).join("")}</ol>
-      ${ranked.length ? `<h3>Your replies</h3><ul>${ranked.map((reply, index) =>
-        `<li><button type="button" data-transcript-reply="${index}">${esc(replyName(graph, reply.id, index + 1, entered))}</button>
-        ${byReply.has(index) ? `<span class="pill good">Recommended</span> ${graph.transcript ? `<button type="button" data-preview-reply="${index}">Preview path</button>` : ""}` : ""}</li>`).join("")}</ul>` : ""}
       <div data-path-transcript></div></section>
       <section class="card"><div class="kim-section-head"><h2>${goal === "romance" ? "Romance paths" : "Recommended paths"}</h2>
       <div class="kim-path-actions">${previous.length ? '<button data-back type="button">Previous choice</button>' : ""}</div></div>
@@ -580,8 +591,10 @@ function renderDialogue(body, index, graph, contact, params, app) {
     renderTopPath(topPanel, {
       replies: graph.transcript ? topReplyPaths(recommended, priority) : new Map(),
       ranked, graph, contact, entered, goal, relationship, transcript, incomplete,
-      historyLength: frame?.state.visited.filter(id => ["m", "r"].includes(graph.nodes[id][0])).length ?? 0
+      history: frame?.state.visited.filter(id => ["m", "r"].includes(graph.nodes[id][0])) ?? [],
+      advance, back: previous.length ? goBack : null
     });
+    if (!ranked.length) current.parentElement.open = true;
     const readPath = (route, index, opener) => {
       const panel = $("[data-path-transcript]", current);
       const variant = route.variants[index];
@@ -595,8 +608,6 @@ function renderDialogue(body, index, graph, contact, params, app) {
     for (const [index, outcomes] of byReply) {
       const routes = groupRoutes(outcomes);
       renderRouteList($("[data-recommended='" + index + "']", current), routes, graph, contact.key, entered, relationship, readPath);
-      const preview = $("[data-preview-reply='" + index + "']", current);
-      if (preview) preview.onclick = () => readPath(routes[0], 0, preview);
     }
     for (const details of current.querySelectorAll("[data-all-outcomes]")) {
       details.ontoggle = () => {
@@ -610,7 +621,7 @@ function renderDialogue(body, index, graph, contact, params, app) {
     scenarioHost.innerHTML = `${frames.results.length > 1 ? `<label class="kim-picker">Starting situation <select data-scenario>
         ${frames.results.map(({ state }, n) => {
           const label = requirements(state).map(({ key, label, value }) => key === profile?.dating ?
-            (value ? "Already dating " : "No romance with ") + contact.name : key + " " + label).join(", ");
+            (value ? "Already dating " : "Not dating ") + contact.name : key + " " + label).join(", ");
           return `<option value="${n}"${n === scenario ? " selected" : ""}>${esc(label || `Situation ${n + 1}`)}</option>`;
         }).join("")}</select></label>` : ""}
       ${checks.length && frames.results.length > 1 ? `<details class="kim-situation-help"><summary>What unlocks this situation?</summary>${conditions(checks, contact.key)}</details>` : conditions(checks, contact.key)}`;
@@ -621,15 +632,20 @@ function renderDialogue(body, index, graph, contact, params, app) {
       $("[data-scenario]", scenarioHost)?.focus();
     };
     showAssumptions();
-    $("[data-back]", current)?.addEventListener("click", () => { step = previous.pop(); show(); $("[data-follow]", current)?.focus(); });
-    for (const button of current.querySelectorAll("[data-follow], [data-transcript-reply]")) button.onclick = () => {
-      const next = takeReply(graph, frame.options, Number(button.dataset.follow ?? button.dataset.transcriptReply), frame.state);
+    function focusStep() {
+      ($("[data-guide-next]", topPanel) ?? $("[data-back]", current))?.focus();
+    }
+    function goBack() { step = previous.pop(); show(); focusStep(); }
+    function advance(index) {
+      const next = takeReply(graph, frame.options, index, frame.state);
       if (followLive) rememberChat(tags.get(picker.value));
       previous.push(step);
       step = { frames: { results: next.flatMap(frame => frame.results), incomplete: next.some(frame => frame.incomplete) } };
       show();
-      ($("[data-follow]", current) ?? $("[data-back]", current))?.focus();
-    };
+      focusStep();
+    }
+    $("[data-back]", current)?.addEventListener("click", goBack);
+    for (const button of current.querySelectorAll("[data-follow]")) button.onclick = () => advance(Number(button.dataset.follow));
   }
 
   $("[data-kim-retry]", body).onclick = () => { transcriptStatus = "idle"; show(); };
@@ -685,6 +701,7 @@ function renderDialogue(body, index, graph, contact, params, app) {
         step = isReply ? { matched: match.id, frames: { results: [{ options: match.options, state: match.before }] } } :
           { frames: nextStep(graph, graph.nodes[match.id][1], match.state) };
         show();
+        current.parentElement.open = true;
         $("[data-follow]", current)?.focus();
       };
     } catch (error) {
@@ -693,11 +710,33 @@ function renderDialogue(body, index, graph, contact, params, app) {
   };
 }
 
+function overlayStatus(state) {
+  const overlay = state.sources?.kimOverlay;
+  if (!overlay) return "Status unavailable";
+  if (!overlay.enabled) return "Turn on KIM reply hints in Settings.";
+  if (!state.sources.tools?.tesseract) return "Install English OCR in Settings.";
+  if (!state.sources.eeLog?.active) return "Waiting for Warframe.";
+  if (overlay.readerReady === false) return "The desktop reader isn't connected. Reopen the companion if this persists.";
+  return ({
+    reading: "Reading a reply menu.",
+    changed: "The menu changed or left the foreground during the last scan.",
+    read: "Read a menu. Waiting for a confident reply match.",
+    "no-replies": "The last scan couldn't read the reply buttons.",
+    "ocr-error": "The last screen read failed.",
+    matched: "Menu matched. Waiting for the overlay window.",
+    rendered: "The overlay drew the last reply."
+  })[overlay.lastRead] ?? "Ready. Open a KIM chat with Warframe in front.";
+}
+
 export default {
   id: "kim",
   title: "KIM",
   icon: "chat",
   acceptLiveMenu,
+  onState(state) {
+    const status = $(".kim-page [data-overlay-status]");
+    if (status) status.textContent = overlayStatus(state);
+  },
   clearLiveMenu() {
     latestMenu = null;
     for (const lines of observedLines.values()) lines.clear();
@@ -712,6 +751,8 @@ export default {
     const groups = [...new Set(index.contacts.map(entry => entry.group))];
     view.innerHTML = `<div class="page kim-page"><div class="page-head"><h1>KIM</h1>
       <a href="${wiki}" target="_blank" rel="noopener">Warframe Wiki</a></div>
+      ${app.state.desktop && app.state.os === "windows" ? `<div class="kim-overlay-status"><strong>In-game hints</strong>
+        <span data-overlay-status>${esc(overlayStatus(app.state))}</span><a href="#settings?section=overlays">Overlay settings</a></div>` : ""}
       <div class="kim-layout"><aside class="card kim-contacts"><nav aria-label="KIM contacts">${groups.map(group =>
         `<h2>${esc(group)}</h2><ul>${index.contacts.filter(entry => entry.group === group).map(entry =>
           `<li><a href="${href(entry.key, tab)}"${entry === contact ? ' aria-current="true"' : ""}>${esc(entry.name)}</a></li>`).join("")}</ul>`).join("")}</nav></aside>

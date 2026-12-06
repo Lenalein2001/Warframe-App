@@ -121,6 +121,8 @@ window.fetch = async (path, options = {}) => {
     }
     if (route === "kim/menu") {
       const { id } = JSON.parse(options.body);
+      if (id === "marie-ending") return Response.json(["Bonjour ! I have to tell you the silliest thing.", "Oh? What happened?", "[End.]"]
+        .map((text, i) => ({ text, bullet: i === 1 ? 10 : null, x: 30, y: 40 + i * 36, height: 18 })));
       if (id.startsWith("court-")) return Response.json((id === "court-next" ? courtship.slice(2) : courtship.slice(0, 2)).toReversed()
         .map((text, i) => ({ text, bullet: 10, x: 30, y: 80 + i * 40, height: 20 })));
       if (id === "sample") return Response.json(replyMenu());
@@ -812,10 +814,27 @@ async function run() {
   filter.value = "review"; filter.dispatchEvent(new Event("change"));
   check($("#view tbody").textContent.includes("Lex Prime Receiver") && !$("#view tbody").textContent.includes("Paris Prime String"), "Unverified filter included confirmed holdings");
   filter.value = "all"; filter.dispatchEvent(new Event("change"));
+  const kimState = (await import("/js/main.js")).app;
+  const previousDesktop = fixtures.state.desktop, previousOS = fixtures.state.os;
+  fixtures.state.desktop = true;
+  fixtures.state.os = "windows";
+  window.dispatchEvent(new Event("wfp:changed"));
+  await until(() => kimState.state?.desktop && kimState.state.os === "windows", "Missing Windows KIM fixture");
   holdNext("POST kim/transcript");
   location.hash = "#kim?contact=Marie";
   await requested;
   const finishMarie = release;
+  check($("[data-overlay-status]").textContent.includes("Turn on KIM") && $('.kim-overlay-status a').hash.includes("section=overlays"),
+    "Disabled in-game hints had no setup action on the KIM page");
+  const kimPage = (await import("/js/pages/kim.js")).default;
+  const observed = active => ({ sources: { kimOverlay: { enabled: true, lastRead: "no-replies" }, tools: { tesseract: true }, eeLog: { active } } });
+  kimPage.onState(observed(false));
+  check($("[data-overlay-status]").textContent.includes("Waiting for Warframe"), "Missing game status");
+  kimPage.onState(observed(true));
+  check($("[data-overlay-status]").textContent.includes("reply buttons"), "Missing unreadable-replies status");
+  kimPage.onState({ sources: { kimOverlay: { enabled: true }, tools: { tesseract: false } } });
+  check($("[data-overlay-status]").textContent.includes("Install English OCR"), "Missing OCR setup status");
+  fixtures.state.desktop = previousDesktop; fixtures.state.os = previousOS;
   location.hash = "#kim?contact=Lyon";
   await until(() => $("[data-chat]")?.selectedOptions[0]?.textContent.startsWith("Lyon opening "), "Contact selection did not load the opening lines");
   check($("[data-kim-goal]").value === "romance", "Romance was not the default for Lyon");
@@ -848,23 +867,27 @@ async function run() {
   await until(() => $(".kim-transcript ol")?.textContent.includes("Fixture <opening>"), "Exact opening did not load");
   check($("[data-top-reply]").textContent.startsWith("Complete fixture reply") && $("[data-top-ending] li"),
     "The recommended reply and full exchange did not open automatically");
-  check(!$(".kim-transcript opening") && $("[data-transcript-reply]").textContent.startsWith("Complete fixture reply"),
+  check(!$(".kim-transcript opening") && $(".kim-prompt").textContent.includes("Fixture <opening>") && !$(".kim-explore").open,
     "Downloaded dialogue was interpreted as markup or lost its wording");
-  const selectedWording = $("[data-transcript-reply]").textContent;
+  const selectedWording = $("[data-top-reply]").textContent;
+  $("[data-replies-only]").click();
+  check(getComputedStyle($(".kim-ending li:not(.kim-player-line)")).display === "none" && $(".kim-ending .kim-player-line").getClientRects().length,
+    "Reply-only view lost the follow-up choices");
+  $("[data-replies-only]").click();
+  $(".kim-explore").open = true;
+  const previewReply = $("[data-read-path]");
   $("[data-read-path]").click();
   check($("[data-path-transcript] ol").textContent.includes("Fixture <opening>") &&
     $("[data-path-transcript] ol").textContent.includes("Complete fixture reply"), "Full path preview lost the dialogue");
-  $("[data-close-preview]").click();
-  const previewReply = $("[data-preview-reply]");
-  previewReply.click();
   check($("[data-path-transcript]").textContent.includes("Chemistry") && $("[data-path-transcript] ol li"),
     "Preview from a recommended reply lost its score or transcript");
   $("[data-close-preview]").click();
   check(!$("[data-path-transcript]").hasChildNodes() && document.activeElement === previewReply,
     "Closing the preview did not restore focus to the reply");
-  $("[data-transcript-reply]").click();
+  $(".kim-explore").open = false;
+  $("[data-guide-next]").click();
   check($(".kim-transcript ol").textContent.includes(selectedWording), "Chosen reply missing from the conversation");
-  $("[data-back]").click();
+  ($("[data-guide-back]") ?? $("[data-back]")).click();
   check(transcriptAttempts === 2, "Following a branch downloaded the same transcript again");
   check($("[data-kim-transcript]").hash.startsWith("#Rank_5_-_Close") && $("[data-kim-live]").hidden &&
     !$(".kim-page input[type=file]"), "Planning required a live reading or a dialogue reference");
@@ -893,7 +916,7 @@ async function run() {
   tied.dispatchEvent(new Event("change"));
   check(top.querySelector("[data-top-reply]").textContent === alternative && top.querySelector("[data-top-ending] li"),
     "Selecting an equally good reply failed to replace the automatic conversation");
-  check($("[data-scenario]").selectedOptions[0].textContent === "No romance with Eleanor",
+  check($("[data-scenario]").selectedOptions[0].textContent === "Not dating Eleanor",
     "Romance planning started in the already-dating situation");
   check(location.hash.includes("goal=romance") && $("[data-kim-route] .pill.good")?.textContent === "Starts dating",
     "Romance mode did not prefer a dating route with the chosen conditions");
@@ -952,7 +975,7 @@ async function run() {
   const advice = kimAdvice;
   check(advice.id === "sample" && advice.contact === "Eleanor" && advice.replies[0].number === 2, "KIM hint lost the matched contact or reply order");
   const kimHud = await hud(stage.querySelector("[data-secondary]"), "kim", 455, 106, advice, []);
-  check(kimHud.querySelector(".kim-hud li").textContent.includes("Reply 2") &&
+  check(kimHud.body.dataset.bridge === "kim-rendered" && kimHud.querySelector(".kim-hud li").textContent.includes("Reply 2") &&
     kimHud.querySelector(".kim-hud b").textContent === kimReplies[0] &&
     kimHud.querySelector(".kim-hud").scrollHeight <= 106, "KIM overlay clipped or changed the visible choice");
   await pause(200);
@@ -961,6 +984,9 @@ async function run() {
     await until(() => $(".run-chance b")?.textContent === "34.39%", "Planner preview missing");
   }
   const kim = "#kim?contact=Eleanor&tab=";
+  await receiveDesktop(JSON.stringify({ kind: "kim-menu", id: "marie-ending" }));
+  check(kimAdvice.id === "marie-ending" && kimAdvice.contact === "Marie" && kimAdvice.replies[0].number === 1 &&
+    kimAdvice.replies[0].text === "Oh? What happened?", "Marie's short end option suppressed the overlay hint");
   await receiveDesktop(JSON.stringify({ kind: "kim-menu", id: "court-start", sequence: 10 }));
   check(kimAdvice.id === "court-start" && kimAdvice.romance && kimAdvice.replies[0].number === 2 &&
     kimAdvice.replies[0].text === courtship[0] && kimAdvice.earlier.includes("I promise to come back.") &&

@@ -170,6 +170,7 @@ public sealed partial class CompanionRuntime : IAsyncDisposable
             var account = Active; var inv = view.Inventory; var profile = account?.Profile;
             var mastery = view.MasteryProgress();
             var sources = new {
+                kimOverlay = new { enabled = J.B(settings["kim_overlay_enabled"]), readerReady = kimWatcher is { IsCompleted: false } && KimMenuObserved != null, lastRead = kimLastRead },
                 eeLog = new { path = Log.Path, active = GameProcess != null, searching = Log.Path == null },
                 profile = new { fetched = profile?.Fetched, source = profile?.Source, error = account?.ProfileError, items = profile?.Xp.Count ?? 0 },
                 inventory = new { source = inv?.Provider, imported = inv?.ReadAt.ToUnixTimeMilliseconds() / 1000.0, synced = inv?.SourceTimestamp, baseline = view.Baseline, pending = view.Pending.Count, pendingSig = view.PendingSignature(), stacks = inv?.Counts.Count ?? 0 },

@@ -19,7 +19,7 @@ internal sealed class NativeOverlay(PhotinoWindow parent, string url, string dir
     public void RefreshScan() => _ = Task.Run(() =>
     {
         if (disposed) return;
-        try { parent.Invoke(() => { if (!disposed && current != null && !runtime.IsScanOverlayCurrent(current.Kind, current.Result)) HideOnUi(); }); }
+        try { parent.Invoke(() => { if (!disposed && current != null && !runtime.IsScanOverlayCurrent(current.Kind, current.Result, requireLatestContent: false)) HideOnUi(); }); }
         catch (Exception e) { if (!disposed) reportError("Overlay refresh failed: " + e.Message); }
     });
 
@@ -114,9 +114,16 @@ internal sealed class NativeOverlay(PhotinoWindow parent, string url, string dir
         });
         window.RegisterWebMessageReceivedHandler((_, message) =>
         {
+            if (message == "kim-rendered" && overlay == window && current?.Kind == "kim")
+            {
+                runtime.KimHintRendered(J.S(current.Result, "id"));
+                return;
+            }
             if (message != "ready" || overlay != window) return;
             if (OperatingSystem.IsWindows() && foreground != 0 && GetForegroundWindow() == window.WindowHandle) SetForegroundWindow(foreground);
-            if (!runtime.IsScanOverlayCurrent(request.Kind, current!.Result)) { HideOnUi(); return; }
+            // Earlier-chat details may already be queued for this menu while
+            // its webview is opening. Keep this window for the incoming update.
+            if (!runtime.IsScanOverlayCurrent(request.Kind, current!.Result, requireLatestContent: false)) { HideOnUi(); return; }
             if (request.Kind == "farming" && !runtime.IsFarmingHudCurrent(farmingRevision)) { HideOnUi(); return; }
             window.SendWebMessage(JsonSerializer.Serialize(new { kind = request.Kind, result = current!.Result, unit = request.Unit,
                 style = request.Kind == "rewards" ? request.RewardStyle : "detailed",

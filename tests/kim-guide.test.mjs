@@ -4,12 +4,28 @@ import { createHash } from "node:crypto";
 import test from "node:test";
 import { liveReplyAdvice, dialogueOpeners, emptyState, flagRoutes, giftOrder, groupRoutes, matchLine, matchScreenshot, matchVisibleOpeners, nextStep, normalizeLine, prepareGraph, rankReplies, recommendReplies, requirements, takeReply, topReplyPaths } from "../web/js/kim-guide.mjs";
 import { romanceChats, romanceOutcome, romanceProfile } from "../web/js/kim-romance.mjs";
-import { followVisibleMenu } from "../web/js/kim-guide.mjs";
+import { followVisibleMenu, visibleKimMenu } from "../web/js/kim-guide.mjs";
 
 const load = name => JSON.parse(readFileSync(new URL("../web/data/kim/" + name + ".json", import.meta.url), "utf8"));
 const data = load("index");
 const eleanor = prepareGraph(load("Eleanor"));
 const hash = line => createHash("sha256").update(normalizeLine(line).join(" ")).digest("hex").slice(0, 20);
+
+test("Marie gets the same hint when OCR drops the final diamond, only with her opening visible", async t => {
+  t.mock.method(globalThis, "fetch", async path => ({ ok: true, json: async () => load(path.split("/").pop().slice(0, -5)) }));
+  const rows = ["Bonjour ! I have to tell you the silliest thing.", "Oh? What happened?", "[End.]"].map((text, i) =>
+    ({ text, x: 40, y: 25 + i * 36, height: 18, bullet: i ? 20 : null }));
+  const exact = await visibleKimMenu(rows);
+  assert.equal(exact.match.tag, "MarieRank5Convo5");
+  rows[2].bullet = null;
+  const recovered = await visibleKimMenu(rows);
+  assert.deepEqual(recovered.match.captions, exact.match.captions);
+  const score = (outcome, state) => romanceOutcome(romanceProfile("Marie"), outcome, state).priority;
+  assert.equal(liveReplyAdvice(recovered.graph, recovered.match, score)[0].text, "Oh? What happened?");
+  assert.equal(await visibleKimMenu(rows.slice(1)), null);
+  rows[2].x = 200;
+  assert.equal(await visibleKimMenu(rows), null);
+});
 
 test("full transcript previews keep each condition's NPC ending with the chosen reply", () => {
   const graph = prepareGraph({ starts: [[0, "Test"]], lookup: {}, nodes: [

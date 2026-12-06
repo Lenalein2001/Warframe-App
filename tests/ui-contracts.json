@@ -78,7 +78,7 @@
     ]
   },
   "web": {
-    "web/css/app.css": "04d84121768fcc412fb81b9741072c2df1e93bbab94a002ce6c9072de800921d",
+    "web/css/app.css": "7b4c8f4368f3cf60b2669767d296bb25e1f198a6632a29d0b60ecbead234e6ae",
     "web/css/appearance.css": "6a16a63ac4298e498f0f9d8f5a936ea49c40c2a41ef58e4511925a3949b829c1",
     "web/css/farming-overlay.css": "5922b113a9938c9ae0d97859139e8e861ef4370a4747805dbeeecfdc9ff8d5fc",
     "web/css/overlay-preview.css": "c439bee568b4c69a0708682e812cbde193971a84c2cb070ed21442003c8cbbc2",
@@ -118,17 +118,17 @@
     "web/js/foundry-queue.js": "c30af92f2507008ec1f3ca07d24301f6613fe7c32baa5e8f29a13372bce062c7",
     "web/js/game.js": "e4b6bd63cada53b5052995f64c89589847373c09b03b533084655e8dfcd17824",
     "web/js/inventory-changes.js": "f943a702e68179142c956ad04f0373428dc577cf55c1f1011fcc43075855ab25",
-    "web/js/kim-guide.mjs": "5e989771d07f7622263a7d6918ea17bc61cb78a7b881541513a9696c830315e7",
+    "web/js/kim-guide.mjs": "9d311d48239627468a641c1d80c13efe7e7a2e106b96483d62f883d883a4474e",
     "web/js/kim-romance.mjs": "c47689d70283aea93e7151e7a34171b760db856712bacca6d85d5c96161ceedf",
     "web/js/lib.js": "190c006ad1968912a517ba77d107c185019fc6e815fd2b30151222de27228b9b",
-    "web/js/main.js": "2dcf370c96bcaae1c602fe268b5535f91a3597e3b2ff347dce6ceeb4bcefc28b",
+    "web/js/main.js": "2ec873ff2593f89ac192c7b00edf49dea3ace07106a92046214a568af35a5540",
     "web/js/overlay-render.mjs": "82932126be39569f32af99a77487ebf768bcedcf4797af5ec397ea22aa647bca",
     "web/js/pages/farming.js": "ae804bf5a2c1a3d9c81ccf51d185fc7b2893650872fc671bfc7f73dabce2c038",
     "web/js/pages/fissures.js": "75dc5060757358029b83ee6694d644caa22e7cfcbe1379ffea9fa428c0635af5",
     "web/js/pages/foundry.js": "60f1116edd160632df7754a69aad33fa913f75ae15688a9a96609bd130c43ff9",
     "web/js/pages/home.js": "25fc9bf487794aafda206fde6b6331da4efcb89885357f452bf1c7f1911fd677",
     "web/js/pages/inventory.js": "c251c0580107c3426499b2184859f14a82181ec310d750934fc1f680ecbebdd6",
-    "web/js/pages/kim.js": "c0a402792311fac725196c75ef3209bee2d1a7d7c24acfda1c6b271a64236cad",
+    "web/js/pages/kim.js": "aaece83aa40017cdd7bae8b8f5071aade23add2ff1464b1ca941c8717314030e",
     "web/js/pages/market.js": "520a426bd912b1bf31c202a876ad8e48a17e303aafdd60cae516aa8b588486bf",
     "web/js/pages/mastery.js": "728e6938970ea34fff4910cb7b949eafdaf374380129dbba0880c1ac0f9b1010",
     "web/js/pages/primes.js": "10ec93f5ed92d680e99bcceb224be4534da74d359dbe75c3d89b335e729838fc",
@@ -140,6 +140,6 @@
     "web/js/palette.js": "8a696245df58212777524ea7e61fd0981d4b8f0d898af0ff1dc1203b58dfcd24",
     "web/js/relic-locations.js": "d7585f6858ee6ad0f9c44c90a759cc10d83bd347adcb4875fa6c69e0dacb641a",
     "web/licenses.html": "5c97240bc3af5861101b1d384d43a634311dac4ee71ba67b968080f783a5c4be",
-    "web/overlay.html": "e2b08900a75bf25d86db401500be0f11cf279ee8a8277dbde2f4460384793c7a"
+    "web/overlay.html": "244c91c396f1857da8069c96e0a4701ce5989a6590693f1adb003b03febe11c7"
   }
 }

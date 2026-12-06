@@ -505,14 +505,31 @@ export async function visibleKimMenu(lines) {
   const menus = await fingerprintMenus(lines);
   if (!menus.length) return null;
   const { contacts } = await loadKimData("index");
-  const candidates = await Promise.all(contacts.map(async contact => {
-    const graph = await loadKimData(contact.key);
-    const matches = matchMenus(graph, menus);
-    return matches.map(match => ({ contact, graph, match }));
-  }));
-  const matches = candidates.flat();
-  if (matches.length !== 1) return null;
-  return matches[0];
+  async function candidates(menus) {
+    return (await Promise.all(contacts.map(async contact => {
+      const graph = await loadKimData(contact.key);
+      return matchMenus(graph, menus).map(match => ({ contact, graph, match }));
+    }))).flat();
+  }
+  const matches = await candidates(menus);
+  if (matches.length === 1) return matches[0];
+  // OCR sometimes keeps the short ending but drops its diamond. Consider it
+  // only at the same indent below a marked reply, with the opening as a witness.
+  if (!matches.length) {
+    const last = lines.at(-1), above = lines.at(-2);
+    if (!last || !above || last.bullet != null || !Number.isInteger(above.bullet) ||
+        !/^\[end\.?\]$/i.test(last.text.trim()) || Math.abs(last.x - above.x) > above.height / 2 ||
+        last.y <= above.y + above.height / 2 || last.y - above.y > 4 * Math.max(last.height, above.height)) return null;
+    matches.push(...await candidates(await fingerprintMenus([...lines.slice(0, -1), { ...last, bullet: above.bullet }])));
+  }
+  const witnessed = [];
+  const firstReply = lines.find(row => Number.isInteger(row.bullet));
+  const messages = lines.filter(row => row.y < firstReply.y);
+  for (const candidate of matches) {
+    if ((await matchVisibleOpeners(candidate.graph, [candidate.match.start], messages)).size)
+      witnessed.push(candidate);
+  }
+  return witnessed.length === 1 ? witnessed[0] : null;
 }
 
 export function giftOrder(gifts, order) {

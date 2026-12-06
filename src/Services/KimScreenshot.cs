@@ -71,7 +71,7 @@ internal static class KimScreenshot
             if (!lines.TryGetValue(key, out var words)) lines[key] = words = [];
             words.Add(new(columns[11].Trim(), x, y, height));
         }
-        return lines.Values.Where(words => words.Count > 0).Select(words =>
+        var rows = lines.Values.Where(words => words.Count > 0).Select(words =>
         {
             var first = words[0];
             // Tesseract reads KIM's diamond as a star, dot, or currency symbol.
@@ -81,5 +81,28 @@ internal static class KimScreenshot
             return new Line(string.Join(' ', content.Select(word => word.Text)), content[0].X,
                 content.Min(word => word.Y), content.Max(word => word.Height), bullet);
         }).OrderBy(line => line.Y).ThenBy(line => line.X).TakeLast(160).ToArray();
+        // Sparse OCR can place a small diamond in its own text block.
+        // Pair only a unique text row on the same baseline to its right.
+        var markers = new HashSet<int>();
+        for (int i = 0; i < rows.Length; i++)
+        {
+            var mark = rows[i];
+            if (mark.Bullet != null || mark.Text is not ("•" or "♦" or "◆" or "*" or ".")) continue;
+            int target = -1;
+            for (int j = 0; j < rows.Length; j++)
+            {
+                var row = rows[j];
+                int dx = row.X - mark.X;
+                if (row.Bullet != null || dx < 6 || dx > row.Height * 2.5 ||
+                    mark.Y + mark.Height / 2 < row.Y || mark.Y + mark.Height / 2 > row.Y + row.Height ||
+                    !row.Text.Any(char.IsLetterOrDigit)) continue;
+                if (target >= 0) { target = -1; break; }
+                target = j;
+            }
+            if (target < 0) continue;
+            rows[target] = rows[target] with { Bullet = mark.X };
+            markers.Add(i);
+        }
+        return markers.Count == 0 ? rows : rows.Where((_, i) => !markers.Contains(i)).ToArray();
     }
 }

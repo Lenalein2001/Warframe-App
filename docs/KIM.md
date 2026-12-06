@@ -4,13 +4,15 @@
 
 Choose a contact in **KIM**. For contacts you can date, the planner defaults to **Pursue romance**. It favors paths that open or advance a relationship, then ranks comparable outcomes by Chemistry. Switch to **Most Chemistry** to rank by points alone. Your choice carries over to other contacts for the session. **Chats that open romance** lists conversations that can change your chances.
 
-Type part of an opening line in **Search opening lines** to find the conversation. Opening a chat shows the recommended reply and its full exchange through the ending. When replies tie, switch between them or choose the requirements that match your history. Your follow-up replies are highlighted in the transcript.
+Type part of an opening line in **Search opening lines** to find the conversation. The guide puts the current message above the recommended reply. **Follow this reply in guide** advances one step. **Show only my next replies** lists the choices to make through the ending. When replies tie, switch between them or choose the requirements that match your history.
 
-**Browse all replies** includes lower-scoring follow-ups. When routes depend on earlier choices, use the linked **Unlocks** pages to find where those flags change. **Your conditions** lets you narrow the advice to your progress. **Gifts** sorts a contact's liked gifts by Chemistry or cost per point.
+Open **Conversation history and other replies** to compare paths, including lower-scoring follow-ups. When routes depend on earlier choices, use the linked **Unlocks** pages to find where those flags change. **Your conditions** lets you narrow the advice to your progress. **Gifts** sorts a contact's liked gifts by Chemistry or cost per point.
 
 Selecting a contact loads their conversations automatically and opens the first one. Each conversation is listed by its opening line, including chats you start. Choose a reply to read the next exchange, or select **Read through the ending** on a path to see the entire conversation for those choices and conditions. The first visit downloads the English dictionary and the contact's dialogue from the same revision as the bundled guide. Later visits can use the local cache offline. If the download fails, the guide still shows reply clues and offers a retry. **Read wiki transcript** opens the wiki's own notes.
 
 ## Follow a chat as you play
+
+On the Windows KIM page, **In-game hints** shows whether setup is complete and how far the most recent scan got, from reading the reply buttons to drawing the hint. **Overlay settings** opens the controls directly.
 
 On Windows, turn on **Settings > Overlays and hotkeys > Show KIM reply hints automatically** and use English dialogue in borderless or windowed mode. When a menu settles, KIM shows the opening if it is visible and the replies it can match. **Follow in guide** keeps the walkthrough on the menus read in Warframe. The overlay clears when the menu changes or Warframe loses focus. The overlay recommends the best romance outcome, using Chemistry to break ties. Contacts without a romance route use Chemistry. If a pick depends on an earlier chat, the overlay shows the requirement and an example reply when the guide can trace one. Open the last menu in KIM for the full sequence. Some conditions come from outside dialogue. You can also paste a line to find its conversation.
 
