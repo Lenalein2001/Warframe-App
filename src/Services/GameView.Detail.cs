@@ -12,18 +12,19 @@ public sealed partial class GameView
         var alternate = Catalog.Parts.GetValueOrDefault(uid)?.Alt;
         return checked(RecordedStack(uid) + (alternate == null ? 0L : RecordedStack(alternate)));
     }
+    private bool PartOwnershipKnown(GamePart? part) => part == null || part.Items.All(id =>
+        Catalog.Items.TryGetValue(id, out var item) && OwnershipKnown(item));
     internal (long? Have, long? Needed) RewardBalance(string uid, GamePart? part)
     {
         if (Pending.Count > 0) return (null, null);
         var have = IngredientCount(uid);
         if (Inventory?.Complete != true || !have.HasValue) return (have, null);
-        if (part?.Items.Count > 0 && (!Inventory.FoundryCaptured || part.Items.Any(id =>
-            !Catalog.Items.TryGetValue(id, out var item) || !OwnershipKnown(item)))) return (have, null);
+        if (part?.Items.Count > 0 && (!Inventory.FoundryCaptured || !PartOwnershipKnown(part))) return (have, null);
         var shortage = part?.Items.Select(id => Catalog.Items.GetValueOrDefault(id)).OfType<GameItem>()
             .Where(item => Status(item) is { Status: not "mastered", Owned: 0, Building: false })
             .SelectMany(item => item.Components).Where(c => c.Kind == "part" && c.Uid == uid)
             .Select(c => Math.Max(0, c.Count - have.Value)).DefaultIfEmpty().Max() ?? 0;
-        return (have, shortage);
+        return (have, (long)Math.Max(0m, shortage - FoundryOutput(uid)));
     }
     internal (long? Have, long? Needed) RewardCardBalance(string rewardUid, string componentUid, GamePart? part)
     {

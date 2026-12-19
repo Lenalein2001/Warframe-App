@@ -18,6 +18,7 @@ let uncoveredGoals;
 let accountWithoutMastery;
 let accountWithoutRelics;
 let pendingRelicPick = false;
+let missingFoundrySync = false;
 let accountWithoutTrade;
 const kimReplies = ["Always here for you. What's on your mind?", "Can't chat right now, sorry. [End.]"];
 const marieMenu = ["Bonjour ! I have to tell you the silliest thing.", "Oh? What happened?", "[End.]"];
@@ -216,9 +217,9 @@ window.fetch = async (path, options = {}) => {
     data.inventoryKnown = known;
     data.pending = pendingRelicPick ? 1 : 0;
     data.frames = [
-      { name: "Caliban Prime", parts: [{ uid: "chassis", missing: known ? 1 : null }, { uid: "main", missing: known ? 0 : null }] },
-      { name: "Lavos Prime", parts: [{ uid: "lavos", missing: known ? 1 : null }] },
-      { name: "Nova Prime", parts: [{ uid: "nova", missing: known ? 1 : null }] }
+      { name: "Caliban Prime", parts: [{ uid: "chassis", name: "Caliban Prime Chassis Blueprint", missing: known ? 1 : null }, { uid: "main", name: "Caliban Prime Blueprint", missing: known ? 0 : null }] },
+      { name: "Lavos Prime", parts: [{ uid: "lavos", name: "Lavos Prime Blueprint", missing: known ? 1 : null }] },
+      { name: "Nova Prime", parts: [{ uid: "nova", name: "Nova Prime Systems Blueprint", missing: known ? 1 : null }] }
     ];
     data.rotation = rotationFixture();
     data.coverage = { available: 2, total: 11 };
@@ -232,6 +233,10 @@ window.fetch = async (path, options = {}) => {
     rows[1].rewards.push({ name: "Caliban Prime Blueprint", uid: "main", rarity: "Rare", chance: { Intact: 2, Exceptional: 4, Flawless: 6, Radiant: 10 } });
     rows.push({ name: "Neo N1", era: "Neo", vaulted: true, ev: {}, counts: {}, rewards: [{ name: "Nova Prime Systems Blueprint", uid: "nova", rarity: "Rare" }] });
     data.relics = known && path.includes("owned=1") ? rows.slice(0,2) : rows;
+    if (missingFoundrySync) {
+      for (const frame of data.frames) for (const part of frame.parts) part.missing = null;
+      for (const row of data.relics) row.needsCount = null;
+    }
   }
   if (route === "fissures") {
     Object.assign(data, rotationFixture(), { inventoryKnown: key !== accountWithoutRelics, accountKey: key, watch: fixtures.settings.fissure_watch || [] });
@@ -290,7 +295,8 @@ window.fetch = async (path, options = {}) => {
       return { uid: name, name, category: "Primary", parts, have: 3 - i, need: 4, complete: false };
     });
     sets.push({ uid: "/Caliban", name: "Caliban Prime", category: "Warframes", parts: [{ name: "Caliban Prime Blueprint", uid: "main",
-      need: 1, have: 0, relics: [{ relic: "Meso B2" }] }], have: 0, need: 1, complete: false });
+      need: 1, have: 0, relics: [{ relic: "Meso B2" }] }, { name: "Caliban Prime Systems", uid: "systems",
+      need: 1, have: 0, relics: [{ relic: "Axi V1" }] }], have: 0, need: 2, complete: false, queued: known ? { systems: 1 } : undefined });
     Object.assign(data, { sets, synced: known ? Date.now() / 1000 - 90 : null, inventoryKnown: known, masteryKnown: known, pending: 0, tracked: ["Braton Prime"] });
   }
   if (route === "tasks") {
@@ -780,7 +786,28 @@ async function run() {
     list.scrollWidth <= list.clientWidth + 1, "Narrow run list cropped the chance or target");
   list.style.maxWidth = "";
   await visit("primes");
-  $(".prime-set a[href*='frame=Caliban']").click();
+  const queuedPart = $('.prime-missing [data-detail="systems"]').closest("li");
+  check(queuedPart.textContent.includes("1 in Foundry") && !queuedPart.querySelector("[data-relic], a"),
+    "A part in the Foundry sent the player back to farm it again");
+  $(".prime-set a[href*='frame=Caliban'][href*='part=main']").click();
+  await until(() => ready("relics") && $('[data-frame-part="main"][aria-pressed="true"]'), "The missing blueprint link lost its target");
+  check(document.querySelectorAll(".relic-entry").length === 1 && $(".relic-entry [data-relic]").dataset.relic === "Meso B2" &&
+    $("[data-sort]").value === "chance", "Comparing a blueprint included another component");
+  chooseRelicFilter("sort", "stock");
+  check($(".relic-total")?.textContent === "16.83% across 4 copies" && !$(".relic-odds").textContent.includes("Radiant"),
+    "Stack chance did not combine three Exceptional copies and one Flawless copy");
+  $('[data-frame-part="chassis"]').click();
+  check($('[data-frame-part="chassis"]').textContent.includes("Chassis (needed)") && $("#view").scrollWidth <= $("#view").clientWidth + 1 &&
+    document.querySelectorAll(".relic-entry").length === 1 && $(".relic-entry [data-relic]").dataset.relic === "Lith T1",
+    "Changing parts lost progress, matched another reward or overflowed");
+  $("[data-owned]").click();
+  await until(() => ready("relics") && $("[data-owned]").checked && $('[data-frame-part="chassis"][aria-pressed="true"]') &&
+    $("[data-sort]").value === "stock", "Switching scope lost the part or odds sort");
+  chooseRelicFilter("frame", "Lavos Prime");
+  check(!$('[data-frame-part="chassis"]') && !new URLSearchParams(location.hash.split("?")[1]).has("part") &&
+    $(".relic-targets")?.textContent.includes("Lavos"), "The next frame inherited the previous frame's part");
+  await visit("primes");
+  $(".prime-set a[href*='frame=Caliban']:not([href*='part='])").click();
   await until(() => ready("relics") && $("[data-frame]").value === "Caliban Prime", "Prime sets did not link to the frame's relics");
   check(!$("[data-owned]").checked && document.querySelectorAll(".relic-entry").length === 2, "Frame link did not open the full catalog");
   function chooseRelicFilter(key, value) {
@@ -807,10 +834,17 @@ async function run() {
   pendingRelicPick = true;
   window.dispatchEvent(new Event("wfp:changed"));
   await until(() => ready("relics") && $("[data-missing]").disabled, "An unsettled pick kept the missing filter active");
-  check(!$(".relic-odds") && !$('[data-sort] option[value="chance"]'), "Pending inventory still ranked owned odds");
+  check(!$(".relic-odds") && !$('[data-sort] option[value="chance"]') && !$('[data-sort] option[value="stock"]') &&
+    !$("[data-parts]").textContent.includes("(needed)"), "Pending inventory still ranked owned odds or suggested shortages");
   check(!$("[data-missing]").checked && !$(".relic-guide").textContent.includes("Needed") &&
     document.querySelectorAll(".relic-entry").length === 2, "Unconfirmed shortages hid frame parts");
   pendingRelicPick = false;
+  missingFoundrySync = true;
+  window.dispatchEvent(new Event("wfp:changed"));
+  await until(() => ready("relics") && bestOdds().length === 2, "Owned odds require inventory only");
+  check($("[data-missing]").disabled && !$('[data-sort] option[value="need"]') &&
+    !$(".relic-guide").textContent.includes("Needed"), "Missing Foundry data still suggested shortages");
+  missingFoundrySync = false;
   window.dispatchEvent(new Event("wfp:changed"));
   await until(() => ready("relics") && !$("[data-missing]").disabled, "Missing parts did not recover after sync");
   check(bestOdds().length === 2, "Owned odds did not recover after sync");
@@ -855,7 +889,7 @@ async function run() {
   for (const [page, endpoint] of [["relics","relics/guide"], ["fissures","fissures"]]) {
     await visit(page);
     if (page === "relics") {
-      chooseRelicFilter("sort", "chance");
+      chooseRelicFilter("sort", "stock");
       check(bestOdds().length === 2, "No owned odds before the account switch");
     }
     holdNext(endpoint); window.dispatchEvent(new Event("wfp:changed")); await requested;
@@ -868,7 +902,7 @@ async function run() {
     old(); await pause(20);
     check(unknown() && !$("#view").textContent.includes("compatible held") && !$("#view").textContent.includes("2 Intact"), "Old account ownership leaked into " + page);
     if (page === "relics") {
-      check(!$(".relic-odds") && !$('[data-sort] option[value="chance"]'), "A stale response restored old owned odds");
+      check(!$(".relic-odds") && !$('[data-sort] option[value="chance"]') && !$('[data-sort] option[value="stock"]'), "A stale response restored old owned odds");
       check($("[data-missing]").disabled && !$("[data-frame]").value, "A new account inherited frame progress");
       chooseRelicFilter("frame", "Caliban Prime");
       check(document.querySelectorAll(".relic-entry").length === 2 && !$(".relic-targets").textContent.includes("Needed"), "Unknown ownership hid frame locations or invented a shortage");

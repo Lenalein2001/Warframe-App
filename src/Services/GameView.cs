@@ -15,6 +15,26 @@ public sealed partial class GameView(Catalog catalog, InventorySnapshot? invento
     public ManualState Manual { get; } = manual;
     public MarketService Market { get; } = market;
     public HashSet<string> Foundry { get; } = inventory?.Foundry.Select(f => f.Recipe).ToHashSet() ?? [];
+    // Keep queued output separate from held inventory. A job can produce more
+    // than one part, and its result may use the component ID instead of the blueprint.
+    private Dictionary<string, decimal>? foundryOutput;
+    private decimal FoundryOutput(string uid)
+    {
+        if (Inventory?.Foundry.Length is not > 0) return 0;
+        if (foundryOutput == null)
+        {
+            var output = new Dictionary<string, decimal>(StringComparer.Ordinal);
+            foreach (var job in Inventory.Foundry)
+            {
+                var recipe = Catalog.Recipes.GetValueOrDefault(job.Recipe);
+                var result = recipe?.Result ?? job.Recipe;
+                var key = Catalog.Aliases.GetValueOrDefault(result) ?? result;
+                output[key] = output.GetValueOrDefault(key) + (recipe?.Quantity ?? 1);
+            }
+            foundryOutput = output;
+        }
+        return foundryOutput.GetValueOrDefault(uid);
+    }
     public long HeldStack(string uid) => Inventory?.Counts.GetValueOrDefault(uid) ?? 0;
     public long? HandCount(string uid) => Manual.Counts.TryGetValue(uid, out var c) && (Inventory == null || c.Time > (Inventory.SourceTimestamp ?? Inventory.ReadAt.ToUnixTimeMilliseconds() / 1000.0)) ? c.Count : null;
     public long Count(string uid)
@@ -34,7 +54,7 @@ public sealed partial class GameView(Catalog catalog, InventorySnapshot? invento
         var xp = Xp(it.Uid); var rank = RecordedRank(it, xp);
         return new(xp, rank, rank >= it.MaxRank ? "mastered" : xp > 0 ? "leveling" : MasteryKnown ? "missing" : "unknown",
             !MasteryKnown && xp == 0 && Manual.Mastered.ContainsKey(it.Uid), Owned(it.Uid),
-            it.Components.Any(c => c.Kind == "part" && Foundry.Contains(c.Uid) && c.Name.EndsWith(it.Name + " Blueprint", StringComparison.Ordinal)));
+            FoundryOutput(it.Uid) > 0 || it.Components.Any(c => c.Kind == "part" && Foundry.Contains(c.Uid) && c.Name.EndsWith(it.Name + " Blueprint", StringComparison.Ordinal)));
     }
     public PartRecipe? RecipeForPart(string uid)
     {
@@ -126,6 +146,17 @@ public sealed partial class GameView(Catalog catalog, InventorySnapshot? invento
                 owned = st.Owned, parts, have, need, complete = have >= need });
             if (primes)
             {
+                if (Inventory is { Complete: true, FoundryCaptured: true, Foundry.Length: > 0 } && Pending.Count == 0)
+                {
+                    if (st.Building) row["building"] = true;
+                    var queued = new JsonObject();
+                    foreach (var part in parts.Where(p => p.Have < p.Need))
+                    {
+                        var count = Math.Min(part.Need - part.Have, FoundryOutput(part.Uid));
+                        if (count > 0) queued[part.Uid] = (long)count;
+                    }
+                    if (queued.Count > 0) row["queued"] = queued;
+                }
                 var setSlug = Market.Slug(null, it.SetSlug, it.Name + " Set"); row["rank"] = st.Rank; row["setPrice"] = Market.Price(setSlug)?.Sell; row["setSlug"] = setSlug;
                 row["requires"] = J.Array(it.Components.Where(c => c.Kind == "item").Select(c => c.Name));
             }
@@ -188,16 +219,18 @@ public sealed partial class GameView(Catalog catalog, InventorySnapshot? invento
         {
             name = item.Name,
             parts = item.Components.Where(c => c.Kind == "part" && Catalog.Parts.GetValueOrDefault(c.Uid)?.Relics.Count > 0)
-                .Select(c => new { uid = c.Uid, missing = RewardBalance(c.Uid, Catalog.Parts[c.Uid]).Needed }).ToArray()
+                .Select(c => new { uid = c.Uid, name = c.Name, missing = RewardBalance(c.Uid, Catalog.Parts[c.Uid]).Needed }).ToArray()
         })
         .Where(frame => frame.parts.Length != 0).OrderBy(frame => frame.name, StringComparer.OrdinalIgnoreCase));
 
     public JsonObject RelicRow(GameRelic relic, Dictionary<string, long>? needed = null)
     {
         needed ??= NeededParts(); var counts = relic.Uids.ToDictionary(p => p.Key, p => Count(p.Value)); var total = counts.Values.Sum();
+        var known = Inventory is { Complete: true, FoundryCaptured: true } && Pending.Count == 0;
         var rewards = relic.Rewards.Values.OrderBy(r => r.Rarity switch { "Common" => 0, "Uncommon" => 1, "Rare" => 2, _ => 3 }).Select(r => {
             var part = Catalog.Parts.GetValueOrDefault(r.Uid); var slug = Market.Slug(r.Uid, r.Slug ?? part?.Slug, r.Name); var price = Market.Price(slug, total > 0)?.Sell;
-            return new { name = r.Name, uid = r.Uid, rarity = r.Rarity, chance = r.Chance, price, ducats = Market.Item(slug)?.Ducats, image = Market.Item(slug)?.Image, have = Count(r.Uid), held = Inventory?.Complete == true ? HeldStack(r.Uid) : (long?)null, needed = needed.GetValueOrDefault(r.Uid) }; }).ToArray();
+            var target = known && PartOwnershipKnown(part) ? (long?)Math.Max(0m, needed.GetValueOrDefault(r.Uid) - FoundryOutput(r.Uid)) : null;
+            return new { name = r.Name, uid = r.Uid, rarity = r.Rarity, chance = r.Chance, price, ducats = Market.Item(slug)?.Ducats, image = Market.Item(slug)?.Image, have = Count(r.Uid), held = Inventory?.Complete == true ? HeldStack(r.Uid) : (long?)null, needed = target }; }).ToArray();
         var relicSlug = Market.Slug(null, relic.Slug, relic.Name + " Relic");
         double? Value(string refinement)
         {
@@ -208,7 +241,7 @@ public sealed partial class GameView(Catalog catalog, InventorySnapshot? invento
             return value.HasValue ? Math.Round(value.Value, 1) : null;
         }
         return (JsonObject)J.Node(new { name = relic.Name, era = relic.Era, vaulted = relic.Vaulted, counts, image = Services.Catalog.ImageUrl(relic.Image), total, uids = relic.Uids,
-            rewards, needsCount = Inventory?.Complete == true ? rewards.Count(r => r.needed > r.have) : (int?)null, slug = relicSlug,
+            rewards, needsCount = known ? rewards.Count(r => r.needed > r.have) : (int?)null, slug = relicSlug,
             ev = new Dictionary<string, double?> { ["Intact"] = Value("Intact"), ["Radiant"] = Value("Radiant") }, price = Market.Price(relicSlug, total > 0)?.Sell });
     }
     public JsonArray Relics(bool ownedOnly, bool sources = false)

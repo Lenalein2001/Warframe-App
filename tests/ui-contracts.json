@@ -78,7 +78,7 @@
     ]
   },
   "web": {
-    "web/css/app.css": "28866b96facaebaf201dc67a707e40b9bade71c1ff1749b40a3c252930c60c24",
+    "web/css/app.css": "f2d185fc56fbf74354a65007bfb5beca2bcce55dcf751fb964fd33e46a378637",
     "web/css/appearance.css": "6a16a63ac4298e498f0f9d8f5a936ea49c40c2a41ef58e4511925a3949b829c1",
     "web/css/farming-overlay.css": "5922b113a9938c9ae0d97859139e8e861ef4370a4747805dbeeecfdc9ff8d5fc",
     "web/css/overlay-preview.css": "c439bee568b4c69a0708682e812cbde193971a84c2cb070ed21442003c8cbbc2",
@@ -114,7 +114,7 @@
     "web/js/clipboard.js": "d02f9d5d55c769a061536b8cd1888e0828d6b40e7ecd920b2b5cbd9e386f77b8",
     "web/js/drawer.js": "2bbc8ee7e794a1c11cc200215806353e731bb43b50d82dd653b470d76c834760",
     "web/js/farming-hud-settings.js": "3aa041b266af4985493a0432282abdd3ca0c51e8d9af734b1bb25f9fefcab39d",
-    "web/js/farming-relics.js": "6ab9ac06274064aac37fef6a059e9aea23810bdf7f4b25b76409f237603862fe",
+    "web/js/farming-relics.js": "dc4dc26eee726e8da300e1819d006e107231052ad110edbfef294c2b979b55f7",
     "web/js/foundry-queue.js": "c30af92f2507008ec1f3ca07d24301f6613fe7c32baa5e8f29a13372bce062c7",
     "web/js/game.js": "e4b6bd63cada53b5052995f64c89589847373c09b03b533084655e8dfcd17824",
     "web/js/inventory-changes.js": "f943a702e68179142c956ad04f0373428dc577cf55c1f1011fcc43075855ab25",
@@ -131,15 +131,16 @@
     "web/js/pages/kim.js": "c2a7dc7fd48275ed23a0ce7d18067a03d61f3f9aae8bb976200f36e43f4f9a55",
     "web/js/pages/market.js": "520a426bd912b1bf31c202a876ad8e48a17e303aafdd60cae516aa8b588486bf",
     "web/js/pages/mastery.js": "728e6938970ea34fff4910cb7b949eafdaf374380129dbba0880c1ac0f9b1010",
-    "web/js/pages/primes.js": "8cfa9939dbef622fe4ba63ea5eb1e59f4157ba94c2548ab0bd92360135935921",
-    "web/js/pages/relics.js": "046a903e5df0135ae29549ae6dfd94d8bfacebb2548a80416ac91e89199c813e",
+    "web/js/pages/primes.js": "3eccac3b5e97268934fe3763b87c83f2e5291b44b8750c4ee537c9c18c8382f1",
+    "web/js/pages/relics.js": "7125b3e86b69e3404dd5e6ea4263c2743fe3c7a9eb3419dca3b04ddafc814665",
     "web/js/pages/rivens.js": "dfddf0e94b6c252b7baad7f5b637085929c62425aff8931a059d35c9e63cd46b",
     "web/js/pages/settings.js": "48966a9821199a11939abcada2065a54e70e65f6908265f8e4da6ce4039845ba",
     "web/js/pages/standing.js": "9753b4af081f03ef82f37127d089011867bd3afb346e4208beb2d46c837f07a2",
     "web/js/pages/world.js": "e936b302f447bf7fc475a6881b0cf7d51162c253782a98c233abb89a6d1385eb",
     "web/js/palette.js": "8a696245df58212777524ea7e61fd0981d4b8f0d898af0ff1dc1203b58dfcd24",
-    "web/js/relic-filters.js": "8f2996f11b6decd392b29a4a44a273ec8f487a4fc10782d8529672f4466a761b",
+    "web/js/relic-filters.js": "f66efe5bd1764839e1f782878f478c5a16d0991039ab5646a20c8f3d60603386",
     "web/js/relic-locations.js": "d7585f6858ee6ad0f9c44c90a759cc10d83bd347adcb4875fa6c69e0dacb641a",
+    "web/js/relic-odds.js": "00d5a7336450a674054ee6ecda481f158effec513ebe24d6a02df36e1911e30c",
     "web/licenses.html": "5c97240bc3af5861101b1d384d43a634311dac4ee71ba67b968080f783a5c4be",
     "web/overlay.html": "244c91c396f1857da8069c96e0a4701ce5989a6590693f1adb003b03febe11c7"
   }

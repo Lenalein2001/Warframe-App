@@ -1,3 +1,5 @@
+import { stockOdds } from "./relic-odds.js";
+
 const names = new Intl.Collator("en", { numeric: true });
 export const tiers = ["Common", "Uncommon", "Rare"];
 const frameSorts = new Set(["frame", "rare", "common"]);
@@ -30,9 +32,9 @@ function tierOrder(rarity, sort) {
 export function filterRelics(relics, frames, filters, byEra) {
   const { era, frame, rarity, missing, sort, open, unvaulted } = filters;
   const q = filters.q.trim().toLowerCase();
-  const requireFrame = frame || missing;
+  const requireFrame = frame || filters.part || missing;
   const orderFrames = frameSorts.has(sort);
-  const rankOdds = sort === "chance";
+  const rankOdds = sort === "chance" || sort === "stock";
   const compareTargets = (a, b) => {
     const frameOrder = names.compare(a.frame, b.frame);
     if (sort === "frame") return frameOrder;
@@ -41,7 +43,9 @@ export function filterRelics(relics, frames, filters, byEra) {
   const parts = new Map();
   for (const target of frames) {
     if (frame && frame !== "*" && target.name !== frame) continue;
-    for (const part of target.parts) parts.set(part.uid, { frame: target.name, missing: part.missing });
+    for (const part of target.parts) {
+      if (!filters.part || part.uid === filters.part) parts.set(part.uid, { frame: target.name, missing: part.missing });
+    }
   }
   const rows = [];
   for (const relic of relics) {
@@ -71,12 +75,17 @@ export function filterRelics(relics, frames, filters, byEra) {
     if (rankOdds) {
       row.odds = ownedOdds(relic, spotlight);
       row.chance = row.odds.length && row.odds.every(o => o.chance != null) ? row.odds[0].chance : null;
+      if (sort === "stock") row.stock = stockOdds(relic.counts, row.odds);
     }
     rows.push(row);
   }
   rows.sort((a, b) => {
     let order = 0;
     if (sort === "need") order = (b.needed ?? 0) - (a.needed ?? 0);
+    if (sort === "stock" && a.stock?.miss !== b.stock?.miss) {
+      if (!a.stock || !b.stock) return a.stock ? -1 : 1;
+      return a.stock.miss - b.stock.miss;
+    }
     if (rankOdds) order = (b.chance ?? -1) - (a.chance ?? -1) || Number(b.odds.length > 0) - Number(a.odds.length > 0);
     if (sort === "ev") order = (b.relic.ev.Radiant ?? -1) - (a.relic.ev.Radiant ?? -1);
     if (orderFrames) {

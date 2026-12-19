@@ -27,15 +27,12 @@ public sealed partial class GameView
         if (status != "ready" || inventory == null) return J.Node(new { accountKey = Owner, status });
 
         string Canonical(string uid) => Catalog.Aliases.GetValueOrDefault(uid) ?? uid;
-        var building = inventory.Foundry.Select(job => Catalog.Recipes.GetValueOrDefault(job.Recipe)?.Result)
-            .OfType<string>().ToHashSet(StringComparer.Ordinal);
-        var inFoundry = inventory.Foundry.ToLookup(job => Canonical(job.Recipe));
         var demand = new Dictionary<string, long>();
         var skipped = new List<string>();
         var goals = new Dictionary<string, List<string>>();
         foreach (var task in Manual.Tasks.DistinctBy(t => t.Uid))
         {
-            if (!Catalog.Items.TryGetValue(task.Uid, out var item) || Owned(item.Uid) > 0 || building.Contains(item.Uid) || Status(item).Building) continue;
+            if (!Catalog.Items.TryGetValue(task.Uid, out var item) || Owned(item.Uid) > 0 || Status(item).Building) continue;
             if (EquipmentSection(item.Category) is { } section && inventory.OptionalQuantitySections?.ContainsKey(section) != true)
             {
                 skipped.Add(item.Name);
@@ -57,8 +54,7 @@ public sealed partial class GameView
         {
             var alt = Catalog.Parts[uid].Alt;
             var stock = HeldStack(uid) + (alt != null && alt != uid ? HeldStack(alt) : 0m);
-            foreach (var job in inFoundry[uid])
-                stock += Catalog.Recipes.GetValueOrDefault(job.Recipe)?.Quantity ?? 1;
+            stock += FoundryOutput(uid);
             if (stock < need) missing[uid] = (long)(need - stock);
         }
         var runs = new List<RelicRun>();

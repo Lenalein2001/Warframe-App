@@ -7,9 +7,13 @@ const options = [["all","All sets"],["near","One copy away"],["started","In prog
 const left = r => Math.max(0, r.need - r.have);
 function missingPart(set, part) {
   const name = part.name.startsWith(set.name + " ") ? part.name.slice(set.name.length + 1) : part.name;
-  const source = part.relics?.find(r => !r.vaulted) || part.relics?.[0];
+  const queued = set.queued?.[part.uid] || 0;
+  const source = queued < part.need - part.have && (part.relics?.find(r => !r.vaulted) || part.relics?.[0]);
+  const compare = source && set.category === "Warframes"
+    ? `<a class="route-link" href="#relics?frame=${encodeURIComponent(set.name)}&amp;part=${encodeURIComponent(part.uid)}&amp;scope=all" aria-label="Compare relics for ${esc(part.name)}">Compare relics</a>` : "";
   return `<li><button class="chip" type="button" data-detail="${esc(part.uid)}">${esc(name)} &times;${fmt(part.need-part.have)}</button>
-    ${source ? `<button type="button" class="route-link" data-relic="${esc(source.relic)}">${esc(source.relic)}${source.vaulted ? " (vaulted)" : ""}</button>` : ""}</li>`;
+    ${queued ? `<span class="pill">${fmt(queued)} in Foundry</span>` : ""}
+    ${source ? `<button type="button" class="route-link" data-relic="${esc(source.relic)}">${esc(source.relic)}${source.vaulted ? " (vaulted)" : ""}</button>` : ""}${compare}</li>`;
 }
 const signature = s => JSON.stringify([s?.account?.key, s?.sources?.inventory?.baseline, s?.sources?.inventory?.pendingSig,
   s?.sources?.profile?.fetched, s?.tasks?.sig, s?.ready]);
@@ -61,11 +65,11 @@ export default {
         const missing = data.inventoryKnown ? r.parts.filter(p=>p.have < p.need) : [];
         return `<article class="card prime-set"><div class="prime-heading">${r.image ? art(r.image,"sm") : ""}<div class="grow">
           <button type="button" class="relic-name" data-detail="${esc(r.uid)}">${esc(r.name)}</button>
-          <div class="muted">${esc(r.category)}${r.owned ? " / Owned" : ""}${r.status === "mastered" ? " / Mastered" : r.status === "leveling" ? " / Leveling" : ""}</div></div>
+          <div class="muted">${esc(r.category)}${r.owned ? " / Owned" : ""}${r.building ? " / In Foundry" : ""}${r.status === "mastered" ? " / Mastered" : r.status === "leveling" ? " / Leveling" : ""}</div></div>
           ${r.vaulted ? '<span class="pill vaulted">Vaulted</span>' : ""}</div>
           <div class="row"><b class="grow">${!data.inventoryKnown ? "Awaiting inventory" : r.complete ? "All parts collected" : `${fmt(r.have)} of ${fmt(r.need)} parts held`}</b>${r.setPrice != null ? `<span title="Set price">${plat(r.setPrice)}</span>` : ""}</div>
           ${data.inventoryKnown ? `<div class="bar thin"><i style="width:${Math.min(100, Math.max(0, 100*r.have/Math.max(1,r.need)))}%"></i></div>` : ""}
-          ${missing.length ? `<div class="prime-missing"><span>Still needed</span><ul>${missing.map(p => missingPart(r, p)).join("")}</ul></div>` : ""}
+          ${missing.length ? `<div class="prime-missing"><span>Parts not held</span><ul>${missing.map(p => missingPart(r, p)).join("")}</ul></div>` : ""}
           ${r.category === "Warframes" && r.parts.some(p => p.relics?.length)
             ? `<a href="#relics?frame=${encodeURIComponent(r.name)}&amp;scope=all" aria-label="Find relics for ${esc(r.name)}">Find relics</a>` : ""}
           ${tracked.has(r.uid) ? `<a href="#farming?item=${encodeURIComponent("task:"+r.uid)}">View farming goal</a>` :

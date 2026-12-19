@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { filterRelics } from "../web/js/relic-filters.js";
+import { chanceText, logMiss, stockOdds } from "../web/js/relic-odds.js";
 
 const frames = [
   { name: "Ash Prime", parts: [{ uid: "ash-bp", missing: 1 }, { uid: "ash-sys", missing: 0 }] },
@@ -59,6 +60,39 @@ test("owned odds compare one opening of the same matching rewards at each held r
   assert.equal(rank({ q: "lith a1" })[0].chance, 27.33);
   assert.equal(rank({ q: "systems" })[0].chance, 25.33);
   assert.equal(rank({ rarity: "Rare" })[1].odds[1].chance, 8);
+});
+
+test("stock odds rank mixed refinements for exactly one part, preserving ties and very large stacks", () => {
+  const blueprint = { ...reward("ash-bp", "Ash Prime Blueprint", "Rare"), chance: { Intact: 2, Exceptional: 4, Flawless: 6, Radiant: 10 } };
+  const systems = { ...reward("ash-sys", "Ash Prime Systems Blueprint", "Common"), chance: { Intact: 25.33, Exceptional: 23.33, Flawless: 20, Radiant: 16.67 } };
+  const relic = (name, counts) => ({ name, counts, rewards: [blueprint, systems] });
+  const catalog = [relic("Lith A1", { Radiant: 1 }), relic("Lith A2", { Exceptional: 3, Flawless: 1 }),
+    relic("Lith A3", { Intact: 10 }), relic("Lith A4", {}), relic("Lith A5", { Radiant: 500 }), relic("Lith A6", { Radiant: 600 })];
+  const rank = filters => filterRelics(catalog, frames, { q: "", frame: "Ash Prime", part: "ash-bp", sort: "stock", ...filters }, new Map());
+  const ranked = rank({});
+  assert.deepEqual(ranked.map(r => r.relic.name), ["Lith A6", "Lith A5", "Lith A3", "Lith A2", "Lith A1", "Lith A4"]);
+  assert.equal(chanceText(ranked[0].stock.miss), ">99.99%");
+  assert.equal(chanceText(ranked[2].stock.miss), "18.29%");
+  assert.equal(chanceText(ranked[3].stock.miss), "16.83%");
+  assert.equal(ranked[3].stock.copies, 4);
+  assert.equal(ranked.at(-1).stock, null);
+  assert.equal(rank({ sort: "chance" })[0].relic.name, "Lith A1");
+  assert.equal(rank({ rarity: "Common" }).length, 0);
+  assert.equal(rank({ q: "systems" }).length, 0);
+  assert.equal(rank({ frame: "Nova Prime" }).length, 0);
+  assert.equal(rank({ part: "ash-sys", missing: true }).length, 0);
+  assert.equal(rank({ part: "ash-sys", sort: "name" })[0].spotlight[0].reward.uid, "ash-sys");
+});
+
+test("stock odds require complete counts and drop rates, never rounding a near certainty to 100%", () => {
+  const chances = [{ tier: "Intact", chance: 2 }];
+  for (const counts of [{ Intact: null }, { Intact: 1, Other: 2 }, { Intact: -2 }, { Intact: 1.5 }, { Intact: 1, Exceptional: null }])
+    assert.equal(stockOdds(counts, chances), null);
+  assert.equal(stockOdds({ Intact: 2 }, [{ tier: "Intact", chance: null }]), null);
+  assert.equal(chanceText(logMiss(100, 1)), "100%");
+  assert.equal(chanceText(logMiss(0, 3)), "0%");
+  assert.equal(chanceText(logMiss(0.001, 2)), "<0.01%");
+  assert.equal(chanceText(logMiss(10, 100000)), ">99.99%");
 });
 
 test("incomplete odds cannot outrank confirmed drops, even when a partial sum is high", () => {

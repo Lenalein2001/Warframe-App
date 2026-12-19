@@ -1,9 +1,10 @@
 import { api, art, countdown, era, esc, fmt, plat } from "../lib.js";
 import { activeMissions, missionKind, sourceLabel } from "../relic-locations.js";
 import { filterRelics, tiers } from "../relic-filters.js";
+import { chanceText } from "../relic-odds.js";
 import * as drawer from "../drawer.js";
 
-const defaults = { owned: true, era: "", q: "", sort: "need", unvaulted: false, open: false, frame: "", rarity: "", missing: false };
+const defaults = { owned: true, era: "", q: "", sort: "need", unvaulted: false, open: false, frame: "", part: "", rarity: "", missing: false };
 const catalogFilters = { ...defaults };
 let linkedFilters;
 const eras = ["Lith", "Meso", "Neo", "Axi", "Requiem"];
@@ -11,12 +12,27 @@ const option = (value, text, current) => `<option value="${esc(value)}"${value =
 let version = 0, last, refresh, filterAccount;
 const signature = s => JSON.stringify([s?.account?.key, s?.sources?.inventory?.baseline, s?.sources?.inventory?.pendingSig, s?.sources?.profile?.fetched, s?.ready]);
 
-function ownedChances(odds, chance) {
+function ownedChances(odds, chance, stock) {
   if (!odds?.length) return "";
-  return `<div class="relic-odds">${odds.map(o => {
-    const tag = chance != null && o.chance === chance ? "strong" : "span";
+  const total = stock ? `${esc(chanceText(stock.miss))} across ${fmt(stock.copies)} ${stock.copies === 1 ? "copy" : "copies"}` : "Total odds unknown";
+  return `<div class="relic-odds">${stock !== undefined ? `<strong class="relic-total">${total}</strong>` : ""}${odds.map(o => {
+    const tag = stock === undefined && chance != null && o.chance === chance ? "strong" : "span";
     return `<${tag}>${o.tier} ${o.chance == null ? "odds unknown" : fmt(o.chance) + "%"}</${tag}>`;
   }).join("")}</div>`;
+}
+
+function partButtons(frame, selected, needsKnown) {
+  if (!frame) return "";
+  const labels = new Map([["", "All parts"]]);
+  for (const part of frame.parts) {
+    const full = part.name || "Unnamed part";
+    const name = full.startsWith(frame.name + " ") ? full.slice(frame.name.length + 1) : full;
+    const label = name.replace(/ Blueprint$/, "");
+    labels.set(part.uid, label + (needsKnown && part.missing > 0 ? " (needed)" : ""));
+  }
+  if (!labels.has(selected)) labels.set(selected, "Part unavailable");
+  return [...labels].map(([uid, label]) => `<button type="button" data-frame-part="${esc(uid)}"
+    aria-pressed="${selected === uid}" class="${selected === uid ? "on" : ""}">${esc(label)}</button>`).join("");
 }
 
 function targetDrops(hits, needsKnown, owned) {
@@ -57,9 +73,11 @@ export default {
       Object.assign(catalogFilters, defaults); linkedFilters = null; filterAccount = account;
     }
     const linkedEra = params.get("fit"), linkedFrame = params.get("frame");
-    const link = linkedEra || linkedFrame || params.has("scope") ? JSON.stringify([linkedEra, linkedFrame]) : null;
+    const linkedPart = linkedFrame && linkedFrame !== "*" ? params.get("part") : null;
+    const link = linkedEra || linkedFrame || params.has("scope") ? JSON.stringify([linkedEra, linkedFrame, linkedPart]) : null;
     if (!link) linkedFilters = null;
     else if (linkedFilters?.link !== link) linkedFilters = { ...defaults, link, frame: linkedFrame || "",
+      part: linkedPart || "", sort: linkedPart ? "chance" : defaults.sort,
       era: [...eras, "Omnia"].includes(linkedEra) ? linkedEra : "" };
     const st = linkedFilters || catalogFilters;
     const live = () => app.active !== false && seq === version && route === location.hash && account === (app.state?.account?.key ?? null);
@@ -76,8 +94,10 @@ export default {
     if (!needsKnown) st.missing = false;
     const frameOptions = [["", "All rewards"], ["*", "Any Prime frame"], ...frames.map(frame => [frame.name, frame.name])];
     if (!frameOptions.some(([key]) => key === st.frame)) frameOptions.push([st.frame, st.frame + " (unavailable)"]);
-    const canRankNeeds = known && !data.pending;
-    const sorts = [...(canRankNeeds ? [["need","Needed drops"], ["chance","Best owned odds"]] : []), ["frame","Frame A-Z"], ["rare","Rare frame parts first"],
+    const canRankOdds = known && !data.pending;
+    const canRankNeeds = canRankOdds && data.relics.some(r => r.needsCount != null);
+    const sorts = [...(canRankNeeds ? [["need","Needed drops"]] : []),
+      ...(canRankOdds ? [["chance","Best owned odds"], ["stock","Odds across copies"]] : []), ["frame","Frame A-Z"], ["rare","Rare frame parts first"],
       ["common","Common frame parts first"], ["ev","Radiant value"], ["name","Relic name"]];
     const selectedSort = () => sorts.some(([value]) => value === st.sort) ? st.sort : "name";
     let rotation = data.rotation, limit = 48;
@@ -89,6 +109,7 @@ export default {
       <label>Drop rarity <select data-rarity>${["", ...tiers].map(v=>option(v,v || "All rarities",st.rarity)).join("")}</select></label>
       <label>Era <select data-era>${[["","All eras"], ...eras.map(e => [e,e]), ["Omnia","Omnia-compatible"]].map(([v,t])=>option(v,t,st.era)).join("")}</select></label>
       <label>Sort by <select data-sort>${sorts.map(([v,t])=>option(v,t,selectedSort())).join("")}</select></label></div>
+      <div class="seg relic-parts" role="group" aria-label="Frame part" data-parts hidden></div>
       <div class="toolbar"><label class="check"><input data-owned type="checkbox"${owned && known ? " checked" : ""}${known ? "" : " disabled"}>Only mine</label>
       <label class="check"><input data-missing type="checkbox"${st.missing ? " checked" : ""}${needsKnown ? "" : " disabled"}>Missing frame parts</label>
       <label class="check"><input data-open type="checkbox"${st.open ? " checked" : ""}>Active fissure</label>
@@ -99,6 +120,12 @@ export default {
       <p class="muted" data-odds-hint hidden></p>
       <p class="muted" data-feed></p><div class="relic-guide" data-list></div><button type="button" class="ghost" data-more>Show more</button></div>`;
     const el = s => view.querySelector(s);
+    const parts = el("[data-parts]");
+    const drawParts = () => {
+      parts.innerHTML = partButtons(frames.find(frame => frame.name === st.frame), st.part, needsKnown);
+      parts.hidden = !parts.innerHTML;
+    };
+    drawParts();
     let missionKey;
     const draw = (scheduleOnly = false) => {
       const missions = activeMissions(rotation);
@@ -116,21 +143,24 @@ export default {
       const q = st.q.trim().toLowerCase();
       const sort = selectedSort();
       const hint = el("[data-odds-hint]");
-      hint.hidden = sort !== "chance";
-      if (!hint.hidden) hint.textContent = st.frame || st.rarity || st.missing || q
-        ? "Chance of any highlighted reward in one opening, using the refinements you own."
-        : "Chance of any Prime frame part in one opening. Search for a reward or use the filters to narrow it down.";
+      hint.hidden = sort !== "chance" && sort !== "stock";
+      if (!hint.hidden) {
+        const target = st.frame || st.rarity || st.missing || q ? "a highlighted reward" : "a Prime frame part";
+        hint.textContent = sort === "stock"
+          ? `Chance of getting ${target} at least once from all your copies of that relic at their current refinements.`
+          : `Chance of getting ${target} in one opening, using the refinements you own.`;
+      }
       const rows = filterRelics(data.relics, frames, { ...st, sort }, byEra);
       el("[data-count]").textContent = `${fmt(rows.length)} ${rows.length === 1 ? "relic" : "relics"}`;
       el("[data-reset]").disabled = !owned && Object.keys(defaults).every(k => k === "owned" || st[k] === defaults[k]);
-      el("[data-list]").innerHTML = rows.slice(0, limit).map(({ relic: r, hits, spotlight, odds, chance }) => {
+      el("[data-list]").innerHTML = rows.slice(0, limit).map(({ relic: r, hits, spotlight, odds, chance, stock }) => {
         const matches = byEra.get(r.era) || [];
         const counts = Object.entries(r.counts).filter(([,n])=>n).map(([k,n])=>fmt(n)+" "+k).join(", ");
         const rewardHits = new Set((spotlight.length ? spotlight : hits).map(hit => hit.reward)
           .filter(x => spotlight.length || q && x.name.toLowerCase().includes(q)));
         return `<article class="card relic-entry"><div class="relic-title">${r.image ? art(r.image, "sm") : ""}<div class="grow"><button type="button" class="relic-name" data-relic="${esc(r.name)}">${esc(r.name)}</button>
           ${known ? `<div class="muted">${esc(counts || "None held")}</div>` : ""}</div>${era(r.era)}</div>
-          ${ownedChances(odds, chance)}
+          ${ownedChances(odds, chance, stock)}
           ${targetDrops(spotlight, needsKnown, odds)}
           <dl><dt>Farm this relic</dt><dd>${farmLocation(r, data.coverage)}</dd>
           <dt>Open this relic</dt><dd data-opening="${esc(r.era)}">${opening(r.era, matches, rotation?.available)}</dd></dl>
@@ -143,18 +173,33 @@ export default {
     };
     draw();
     const reset = () => { limit = 48; draw(); };
+    const updateLink = () => {
+      if (!link) return;
+      for (const [param, value] of [["frame", st.frame], ["part", st.part], ["fit", st.era]]) {
+        if (value) params.set(param, value); else params.delete(param);
+      }
+      st.link = JSON.stringify([params.get("fit"), params.get("frame"), params.get("part")]);
+      if (!params.has("scope")) params.set("scope", owned ? "owned" : "all");
+      history.replaceState(null, "", "#relics?" + params);
+      route = location.hash;
+    };
+    parts.onclick = e => {
+      const selected = e.target.closest("[data-frame-part]");
+      if (!selected) return;
+      st.part = selected.dataset.framePart;
+      for (const button of parts.querySelectorAll("button")) {
+        button.classList.toggle("on", button === selected);
+        button.setAttribute("aria-pressed", String(button === selected));
+      }
+      updateLink();
+      reset();
+    };
     el("[data-search]").oninput = e => { st.q = e.target.value; reset(); };
     for (const key of ["sort", "era", "frame", "rarity"])
       el(`[data-${key}]`).onchange = e => {
         st[key] = e.target.value;
-        if (link && (key === "frame" || key === "era")) {
-          const param = key === "frame" ? "frame" : "fit";
-          if (st[key]) params.set(param, st[key]); else params.delete(param);
-          st.link = JSON.stringify([params.get("fit"), params.get("frame")]);
-          if (!params.has("scope")) params.set("scope", owned ? "owned" : "all");
-          history.replaceState(null, "", "#relics?" + params);
-          route = location.hash;
-        }
+        if (key === "frame") { st.part = ""; drawParts(); }
+        if (key === "frame" || key === "era") updateLink();
         reset();
       };
     for (const key of ["open", "unvaulted", "missing"])

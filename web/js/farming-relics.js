@@ -1,15 +1,6 @@
 import { esc, fmt } from "./lib.js";
 import { open, openRelic } from "./drawer.js";
-
-function chanceLabel(percent, matching) {
-  if (!Number.isFinite(percent) || percent < 0 || percent > 100) return "Unknown";
-  if (percent === 0 || percent === 100) return percent + "%";
-  const chance = -100 * Math.expm1(matching * Math.log1p(-percent / 100));
-  const rounded = Number(chance.toFixed(2));
-  if (rounded === 0) return "&lt;0.01%";
-  if (rounded === 100) return "&gt;99.99%";
-  return rounded + "%";
-}
+import { chanceText, logMiss } from "./relic-odds.js";
 
 export function relicPlan(view, data, sources, target, squad) {
   const matching = [2, 3, 4].includes(Number(squad)) ? Number(squad) : 1;
@@ -66,7 +57,7 @@ export function relicPlan(view, data, sources, target, squad) {
         <small>${esc(r.refinement)} / ${sources ? (r.vaulted ? "Vaulted" : "Unvaulted") : fmt(r.owned) + " owned"}</small></div>
         <div class="run-targets">${r.parts.map(p => esc(p.name)).join(", ")}<div class="row wrap">
           <button class="route-link" type="button" data-acquire="${esc(r.name)}">Farm relic</button>${fissures}</div></div>
-        <div class="run-chance"><b>${chanceLabel(r.chance, matching)}</b><small>per run</small></div></li>`;
+        <div class="run-chance"><b>${esc(chanceText(logMiss(r.chance, matching)))}</b><small>per run</small></div></li>`;
     }).join(""));
     shown += batch.length;
     more.hidden = shown === rows.length;

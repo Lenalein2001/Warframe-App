@@ -78,6 +78,7 @@ public static class ServiceTests
             }
             var baseline = view.Inventory! with { Complete = true, FoundryCaptured = true };
             var confirmed = new GameView(catalog, baseline, null, manual, view.Market);
+            Equal(part.Name, J.S(Drop(confirmed), "name"));
             Equal(J.S(J.A(confirmed.RelicRow(catalog.Relics["Lith T1"]), "rewards").Single(), "uid"), J.S(Drop(confirmed), "uid"));
             Equal(0L, J.N(Drop(confirmed), "missing", -1));
             baseline.Counts.Clear();
@@ -269,8 +270,20 @@ public static class ServiceTests
             var confirmed = new GameView(view.Catalog, view.Inventory! with { Complete = true, FoundryCaptured = true }, null, manual, view.Market);
             Equal<(long?, long?)>((2, 1), confirmed.RewardBalance(component.Uid, part));
             Equal<(long?, long?)>((1, 1), confirmed.RewardCardBalance(part.Alt!, component.Uid, part));
+            var relic = view.Catalog.Relics["Lith T1"];
+            Equal(1L, J.N(confirmed.RelicRow(relic), "needsCount", -1));
+            var cooking = new GameView(view.Catalog, confirmed.Inventory! with { Foundry = [new(component.Uid, null)] }, null, manual, view.Market);
+            Equal<(long?, long?)>((1, 0), cooking.RewardCardBalance(part.Alt!, component.Uid, part));
+            Equal(0L, J.N(cooking.RelicRow(relic), "needsCount", -1));
+            Equal(0L, J.N(J.A(J.A(cooking.RelicFrames()).Single(), "parts").Single(), "missing", -1));
+            var set = J.A(cooking.Primes()).Single();
+            Equal(2L, J.N(set, "have"));
+            Equal(1L, J.N(set["queued"], component.Uid));
+            Equal(true, J.A(confirmed.Primes()).Single()["queued"] == null);
+            Equal(1L, J.N(confirmed.RelicRow(relic), "needsCount", -1));
             var noQueue = new GameView(view.Catalog, confirmed.Inventory! with { FoundryCaptured = false }, null, manual, view.Market);
             Equal<(long?, long?)>((1, null), noQueue.RewardCardBalance(part.Alt!, component.Uid, part));
+            Equal(true, noQueue.RelicRow(relic)["needsCount"] == null);
             var partial = new GameView(view.Catalog, view.Inventory! with { Complete = false }, null, manual, view.Market);
             Equal<(long?, long?)>((2, null), partial.RewardBalance(component.Uid, part));
             Equal<(long?, long?)>((null, null), partial.RewardCardBalance(part.Alt!, component.Uid, part));
@@ -279,6 +292,7 @@ public static class ServiceTests
             var pending = new GameView(view.Catalog, confirmed.Inventory, null, manual, view.Market)
                 { Pending = [new("pick", 105, component.Uid, [])] };
             Equal<(long?, long?)>((null, null), pending.RewardBalance(component.Uid, part));
+            Equal(true, pending.RelicRow(relic)["needsCount"] == null);
         }));
         test("Farming HUD names missing ingredients, caps pins and distinguishes missing equipment coverage", () => WithView((view, _) =>
         {
