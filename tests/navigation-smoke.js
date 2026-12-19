@@ -228,7 +228,7 @@ window.fetch = async (path, options = {}) => {
       needsCount: known && !i ? 1 : null, vaulted: i === 2, sourceCount: i === 2 ? 0 : 2,
       source: i === 2 ? null : { location: i ? "Jupiter / Io" : "Void / Hepit", mode: i ? "Defense" : "Capture", rotation: "A", chance: 12.5 },
       rewards: [{ name: "Paris Prime Grip", rarity: "Rare", held: known ? 1 : null }] }));
-    rows[0].rewards.push({ name: "Caliban Prime Chassis Blueprint", uid: "chassis", rarity: "Common", chance: { Intact: 25.33, Radiant: 16.67 } },
+    rows[0].rewards.push({ name: "Caliban Prime Chassis Blueprint", uid: "chassis", rarity: "Common", chance: { Intact: 25.33, Exceptional: 23.33, Flawless: 20, Radiant: 16.67 } },
       { name: "Lavos Prime Blueprint", uid: "lavos", rarity: "Rare", chance: { Intact: 2, Radiant: 10 } });
     rows[1].rewards.push({ name: "Caliban Prime Blueprint", uid: "main", rarity: "Rare", chance: { Intact: 2, Exceptional: 4, Flawless: 6, Radiant: 10 } });
     rows.push({ name: "Neo N1", era: "Neo", vaulted: true, ev: {}, counts: {}, rewards: [{ name: "Nova Prime Systems Blueprint", uid: "nova", rarity: "Rare" }] });
@@ -796,10 +796,14 @@ async function run() {
   chooseRelicFilter("sort", "stock");
   check($(".relic-total")?.textContent === "16.83% across 4 copies" && !$(".relic-odds").textContent.includes("Radiant"),
     "Stack chance did not combine three Exceptional copies and one Flawless copy");
+  check($(".relic-refinement.best")?.textContent.includes("Radiant") && document.querySelectorAll(".relic-refinement").length === 4,
+    "The full refinement comparison did not show the best tier for a rare reward");
   $('[data-frame-part="chassis"]').click();
   check($('[data-frame-part="chassis"]').textContent.includes("Chassis (needed)") && $("#view").scrollWidth <= $("#view").clientWidth + 1 &&
     document.querySelectorAll(".relic-entry").length === 1 && $(".relic-entry [data-relic]").dataset.relic === "Lith T1",
     "Changing parts lost progress, matched another reward or overflowed");
+  check($(".relic-refinement.best")?.textContent.includes("Intact") && document.querySelectorAll(".relic-refinement").length === 4,
+    "The full refinement comparison did not show the best tier for a common reward");
   $("[data-owned]").click();
   await until(() => ready("relics") && $("[data-owned]").checked && $('[data-frame-part="chassis"][aria-pressed="true"]') &&
     $("[data-sort]").value === "stock", "Switching scope lost the part or odds sort");
@@ -816,7 +820,7 @@ async function run() {
     filter.dispatchEvent(new Event("change"));
   }
   chooseRelicFilter("sort", "rare");
-  check($(".relic-entry [data-relic]").dataset.relic === "Meso B2" && $(".relic-targets").textContent.includes("Intact 2% / Radiant 10%"),
+  check($(".relic-entry [data-relic]").dataset.relic === "Meso B2" && $(".relic-refinement.best strong")?.textContent === "10%",
     "Rarest frame reward or per-refinement chances missing");
   chooseRelicFilter("sort", "chance");
   const bestOdds = () => [...document.querySelectorAll(".relic-odds strong")].map(e => e.textContent);
@@ -855,6 +859,7 @@ async function run() {
   $("[data-browse-all]").click();
   await until(() => ready("relics") && $(".relic-targets")?.textContent.includes("Nova Prime"), "Searching all relics lost the selected frame");
   check(!$(".relic-targets").textContent.includes("%") && $("#view").scrollWidth <= $("#view").clientWidth + 1, "Missing drop rates were invented or layout overflowed");
+  check($(".relic-targets").textContent.includes("Drop chances unavailable") && !$(".relic-refinement.best"), "Unknown odds incorrectly selected a best refinement");
   $("[data-reset]").click();
   await until(() => ready("relics") && !$("[data-frame]").value && !$("[data-owned]").checked, "Reset kept the linked frame");
   const searchRelics = $("[data-search]");
@@ -863,6 +868,7 @@ async function run() {
   searchRelics.value = ""; searchRelics.dispatchEvent(new Event("input"));
   check(!$(".relic-entry details").open && !$(".relic-entry mark"), "Clearing search kept old highlights");
   const first = $(".relic-entry");
+  check(first.querySelector("[data-copy-name]")?.textContent === "Copy name", "Copy name action is missing from the relic card");
   check(first.innerText.includes("12.5% per reward roll") && first.innerText.includes("Void / Hepit"), "Drop percentage lost its mission source");
   first.querySelector("[data-sources]").click();
   await until(() => document.activeElement?.matches("[data-acquisition]"), "All drop sources did not focus the acquisition section");

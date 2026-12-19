@@ -321,6 +321,16 @@ input[type=number] { width: 90px; }
 .relic-page .relic-targets { display: grid; gap: 8px; list-style: none; padding: 10px 12px; margin: 12px 0 0; background: var(--panel-2); border-radius: var(--radius); }
 .relic-targets strong { font-size: 14px; }
 .relic-targets li > div { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; margin-top: 4px; color: var(--text-2); font-size: 13px; font-variant-numeric: tabular-nums; }
+.relic-refinements { container-type: inline-size; margin-top: 10px; }
+.relic-refinements > small { color: var(--text-2); }
+.relic-refinement-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; margin-top: 4px; }
+@container (min-width: 430px) {
+  .relic-refinement-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+}
+.relic-refinement { display: flex; flex-direction: column; min-width: 0; gap: 2px; padding: 6px 8px; border: 1px solid var(--line-2); border-radius: var(--radius); background: var(--well); font-size: 12px; color: var(--text-2); font-variant-numeric: tabular-nums; }
+.relic-refinement strong { font-size: 14px; color: var(--text); }
+.relic-refinement.best { border-color: var(--gold-2); }
+.relic-refinement.best small { color: var(--gold-2); }
 .relic-tier { font-weight: 600; }
 .relic-tier[data-tier="Rare"] { color: var(--gold-2); }
 .relic-tier[data-tier="Uncommon"] { color: var(--text); }
@@ -333,6 +343,7 @@ input[type=number] { width: 90px; }
 .relic-entry dt { color: var(--muted); font-size: 12px; font-weight: 600; }
 .relic-entry dd { margin: 0 0 5px; }
 .relic-meta { flex-wrap: wrap; font-size: 13px; color: var(--muted); }
+.relic-meta .relic-copy { margin-left: auto; font-size: 13px; }
 .relic-entry details { border-top: 1px solid var(--line-2); padding-top: 8px; margin-top: 10px; }
 .relic-entry summary { width: fit-content; cursor: pointer; }
 .relic-entry ul { padding-left: 20px; }
@@ -361,6 +372,8 @@ input[type=number] { width: 90px; }
 .relic-entry .route-link { display: block; width: fit-content; margin-top: 3px; }
 button.route-link { background: transparent; border: 0; padding: 0; font: inherit; cursor: pointer; }
 .relic-page .toolbar, .fissure-page .toolbar { row-gap: 8px; }
+.relic-refinement-filter { flex-wrap: wrap; min-width: 0; }
+.relic-refinement-filter select { max-width: 100%; }
 .fis { display: grid; grid-template-columns: 112px minmax(0, 1.2fr) minmax(0, 1fr) 96px minmax(0, 1.3fr) 40px; gap: 12px; align-items: center; padding: 10px 14px; border-bottom: 1px solid var(--line); }
 .fis:last-child { border-bottom: none; }
 @media (max-width: 1040px) {

@@ -40,6 +40,19 @@ test("rarity order follows the selected frame and preserves one row per relic", 
   assert.equal(select({ frame: "*", sort: "rare", q: "A10" })[0].spotlight[0].frame, "Nova Prime");
 });
 
+test("owned refinement and stack size combine with reward and fissure filters", () => {
+  const catalog = rows.map((row, i) => ({ ...row, counts: [
+    { Radiant: 2, Intact: 25 }, { Radiant: 5 }, { Radiant: 7 },
+    { Intact: 30 }, { Radiant: null }, { Radiant: 0 }
+  ][i], total: [27, 5, 7, 30, null, 0][i] }));
+  const rank = filters => filterRelics(catalog, frames, { q: "", sort: "copies", ...filters }, new Map([["Lith", [{}]]])).map(row => row.relic.name);
+  assert.deepEqual(rank({}), ["Axi C1", "Lith A10", "Meso B1", "Lith A2", "Requiem I", "Neo D1"]);
+  assert.deepEqual(rank({ refinement: "Radiant" }), ["Meso B1", "Lith A2", "Lith A10"]);
+  assert.deepEqual(rank({ refinement: "Radiant", frame: "Ash Prime", open: true }), ["Lith A2", "Lith A10"]);
+  assert.deepEqual(rank({ refinement: "Radiant", q: "nova", open: true }), ["Lith A10"]);
+  assert.deepEqual(rank({ refinement: "Flawless" }), []);
+});
+
 test("owned odds compare one opening of the same matching rewards at each held refinement", () => {
   const common = { ...reward("ash-sys", "Ash Prime Systems", "Common"), chance: { Intact: 25.33, Exceptional: 23.33, Flawless: 20, Radiant: 16.67 } };
   const rare = { ...reward("ash-bp", "Ash Prime Blueprint", "Rare"), chance: { Intact: 2, Exceptional: 4, Flawless: 6, Radiant: 10 } };
@@ -82,6 +95,30 @@ test("stock odds rank mixed refinements for exactly one part, preserving ties an
   assert.equal(rank({ frame: "Nova Prime" }).length, 0);
   assert.equal(rank({ part: "ash-sys", missing: true }).length, 0);
   assert.equal(rank({ part: "ash-sys", sort: "name" })[0].spotlight[0].reward.uid, "ash-sys");
+});
+
+test("refinement selection scopes all odds and ignores unrelated incomplete tiers", () => {
+  const relic = (name, counts, chance) => ({ name, counts, rewards: [
+    { ...reward("ash-bp", "Ash Prime Blueprint", "Rare"), chance }
+  ] });
+  const catalog = [
+    relic("Lith A1", { Intact: 20, Radiant: 1 }, { Intact: 25.33, Radiant: 16.67 }),
+    relic("Lith A2", { Intact: null, Radiant: 5 }, { Intact: null, Radiant: 10 }),
+    relic("Lith A3", { Intact: 20, Radiant: 1 }, { Intact: 25.33, Radiant: null })
+  ];
+  const rank = (sort, refinement) => filterRelics(catalog, frames, { q: "", frame: "Ash Prime", sort, refinement }, new Map());
+  const chance = rank("chance", "Radiant");
+  assert.deepEqual(chance.map(row => row.chance), [16.67, 10, null]);
+  assert.deepEqual(chance.map(row => row.odds), [16.67, 10, null].map(rate => [{ tier: "Radiant", chance: rate }]));
+  const stock = rank("stock", "Radiant");
+  assert.deepEqual(stock.map(row => row.relic.name), ["Lith A2", "Lith A1", "Lith A3"]);
+  assert.equal(stock[0].stock.copies, 5);
+  assert.equal(chanceText(stock[0].stock.miss), "40.95%");
+  assert.equal(stock[1].stock.copies, 1);
+  assert.equal(chanceText(stock[1].stock.miss), "16.67%");
+  assert.equal(stock[2].stock, null);
+  assert.equal(rank("stock", "")[0].stock.copies, 21);
+  assert.equal(rank("stock", "Intact").length, 2);
 });
 
 test("stock odds require complete counts and drop rates, never rounding a near certainty to 100%", () => {
@@ -146,6 +183,137 @@ test("relic guide pairs sources with compatible nodes, expires missions, and mas
   app.state.account.key = "two";
   await relics.render(view, new URLSearchParams(), app);
   assert.match(view.innerHTML, /Updating selected account/);
+});
+
+test("targeted drop comparison covers all refinements and copies a relic name without a detail request", async t => {
+  const { view, element } = surface(t);
+  const { default: relics } = await import("../web/js/pages/relics.js");
+  const common = { name: "Common part", rarity: "Common", chance: { Intact: 25.33, Exceptional: 23.33, Flawless: 20, Radiant: 16.67 } };
+  const rare = { name: "Rare part", rarity: "Rare", chance: { Intact: 2, Exceptional: 4, Flawless: 6, Radiant: 10 } };
+  const incomplete = { name: "Unknown part", rarity: "Rare", chance: { Intact: 2, Exceptional: -1, Flawless: 101, Radiant: null } };
+  const data = { accountKey: "comparison", inventoryKnown: false, relics: [
+    { name: 'Lith A&1', era: "Lith", ev: {}, counts: {}, rewards: [common, rare, incomplete] }
+  ], rotation: { available: false } };
+  const calls = [];
+  globalThis.fetch = async path => { calls.push(path); return { ok: true, json: async () => data }; };
+  const toasts = [];
+  element("#toasts").append = node => toasts.push(node);
+  document.createElement = () => ({ remove() {} });
+  t.mock.method(globalThis, "setTimeout", () => 0);
+  const clipboardDescriptor = Object.getOwnPropertyDescriptor(globalThis, "navigator");
+  const written = [];
+  let reject = false;
+  const clipboard = { writeText: async name => {
+    if (reject) throw new Error("Clipboard denied");
+    written.push(name);
+  } };
+  Object.defineProperty(globalThis, "navigator", { configurable: true, value: { clipboard } });
+  t.after(() => clipboardDescriptor ? Object.defineProperty(globalThis, "navigator", clipboardDescriptor) : delete globalThis.navigator);
+  const app = { state: { account: { key: "comparison" } }, every() {}, refresh() {} };
+  await relics.render(view, new URLSearchParams("scope=all"), app);
+  const list = element("[data-list]");
+  const search = q => element("[data-search]").oninput({ target: { value: q } });
+  assert.doesNotMatch(list.innerHTML, /relic-refinement-grid/);
+  search("common");
+  assert.match(list.innerHTML, /relic-refinement best"><span>Intact<\/span><strong>25\.33%/);
+  assert.match(list.innerHTML, /Exceptional<\/span><strong>23\.33%/);
+  assert.match(list.innerHTML, /Flawless<\/span><strong>20%/);
+  assert.match(list.innerHTML, /Radiant<\/span><strong>16\.67%/);
+  assert.doesNotMatch(list.innerHTML, /None held|relic-odds/);
+  search("rare");
+  assert.match(list.innerHTML, /relic-refinement best"><span>Radiant<\/span><strong>10%/);
+  search("unknown");
+  assert.equal((list.innerHTML.match(/<strong>Unknown<\/strong>/g) ?? []).length, 3);
+  assert.doesNotMatch(list.innerHTML, /relic-refinement best/);
+  incomplete.chance = { Intact: 5, Exceptional: 5, Flawless: 5, Radiant: 5 };
+  search("unknown");
+  assert.match(list.innerHTML, /5% at every refinement/);
+  assert.doesNotMatch(list.innerHTML, /relic-refinement best/);
+  search("part");
+  assert.doesNotMatch(list.innerHTML, /relic-refinement-grid/);
+  assert.match(list.innerHTML, /data-copy-name="Lith A&amp;1"/);
+  const button = { dataset: { copyName: "Lith A&1" } };
+  const click = () => list.onclick({ target: { closest: s => s === "[data-copy-name]" ? button : null } });
+  const pending = click();
+  assert.deepEqual(written, ["Lith A&1"], "Clipboard write starts in the click handler");
+  await pending;
+  assert.equal(toasts.at(-1).textContent, "Copied Lith A&1");
+  reject = true;
+  await click();
+  assert.match(toasts.at(-1).textContent, /Couldn't copy the relic name/);
+  assert.deepEqual(calls, ["/api/relics/guide"]);
+});
+
+test("refinement controls show held copies, recover from no matching stacks and reset on account changes", async t => {
+  const { view, element } = surface(t);
+  const { default: relics } = await import("../web/js/pages/relics.js");
+  const catalog = [
+    { name: "Lith T1", counts: { Intact: 12, Radiant: 1 }, total: 13 },
+    { name: "Lith T2", counts: { Intact: 2, Radiant: 6 }, total: 8 },
+    { name: "Lith T3", counts: { Intact: 0 }, total: 0 }
+  ].map(r => ({ ...r, era: "Lith", ev: {}, rewards: [] }));
+  let data = { accountKey: "refinement", inventoryKnown: true, relics: catalog, pending: 1, rotation: { available: false } };
+  globalThis.fetch = async () => ({ ok: true, json: async () => data });
+  const app = { state: { account: { key: "refinement" } }, every() {}, refresh() {} };
+  await relics.render(view, new URLSearchParams("scope=all"), app);
+  const count = element("[data-count]"), list = element("[data-list]"), refinement = element("[data-refinement]");
+  assert.match(view.innerHTML, /Owned refinement <select data-refinement>/);
+  assert.match(view.innerHTML, /Most copies/);
+  assert.match(view.innerHTML, /Relic counts are from your last inventory sync/);
+  assert.equal(count.textContent, "3 relics / 21 copies held");
+  const change = (el, value) => el.onchange({ target: { value } });
+  change(element("[data-sort]"), "copies");
+  change(refinement, "Radiant");
+  assert.equal(count.textContent, "2 relics / 7 Radiant copies held");
+  assert.ok(list.innerHTML.indexOf("Lith T2") < list.innerHTML.indexOf("Lith T1"));
+  assert.doesNotMatch(list.innerHTML, /Lith T3/);
+  change(refinement, "Flawless");
+  assert.match(list.innerHTML, /No Flawless relics match these filters/);
+  assert.match(list.innerHTML, /data-any-refinement/);
+  let focused = false;
+  refinement.focus = () => { focused = true; };
+  list.onclick({ target: { closest: s => s === "[data-any-refinement]" ? {} : null } });
+  assert.equal(count.textContent, "3 relics / 21 copies held");
+  assert.equal(refinement.value, "");
+  assert.equal(focused, true);
+  change(refinement, "Radiant");
+  data = { ...data, accountKey: "no-inventory", inventoryKnown: false, pending: 0 };
+  app.state.account.key = data.accountKey;
+  await relics.render(view, new URLSearchParams("scope=all"), app);
+  assert.match(view.innerHTML, /data-refinement disabled><option value="" selected>Any refinement/);
+  assert.doesNotMatch(view.innerHTML, /Most copies/);
+  assert.equal(count.textContent, "3 relics");
+  assert.doesNotMatch(list.innerHTML, /None held|12 Intact|6 Radiant/);
+});
+
+test("selected refinement scopes displayed chances, stack size and odds hints", async t => {
+  const { view, element } = surface(t);
+  const { default: relics } = await import("../web/js/pages/relics.js");
+  const make = (name, radiant) => ({ name, era: "Lith", counts: { Intact: 4, Radiant: 3 }, total: 7, ev: {}, rewards: [
+    { ...reward("ash-bp", "Ash Prime Blueprint", "Rare"), chance: { Intact: 2, Radiant: radiant } }
+  ] });
+  const data = { accountKey: "refinement-odds", inventoryKnown: true, relics: [make("Lith T1", 10), make("Lith T2", null)], rotation: { available: false } };
+  globalThis.fetch = async () => ({ ok: true, json: async () => data });
+  const app = { state: { account: { key: data.accountKey } }, every() {}, refresh() {} };
+  await relics.render(view, new URLSearchParams("scope=all"), app);
+  const list = element("[data-list]"), hint = element("[data-odds-hint]");
+  element("[data-search]").oninput({ target: { value: "ash" } });
+  element("[data-refinement]").onchange({ target: { value: "Radiant" } });
+  element("[data-sort]").onchange({ target: { value: "chance" } });
+  assert.match(hint.textContent, /using one Radiant copy/);
+  assert.match(list.innerHTML, /Radiant 10%/);
+  assert.match(list.innerHTML, /Radiant odds unknown/);
+  assert.doesNotMatch(list.innerHTML, /Intact 2%|4 Intact|relic-refinement-grid/);
+  element("[data-sort]").onchange({ target: { value: "stock" } });
+  assert.match(hint.textContent, /all your Radiant copies/);
+  assert.match(list.innerHTML, /27.1% across 3 Radiant copies/);
+  assert.match(list.innerHTML, /Total odds unknown/);
+  assert.doesNotMatch(list.innerHTML, /across 7 copies/);
+  element("[data-refinement]").onchange({ target: { value: "" } });
+  assert.match(hint.textContent, /at their current refinements/);
+  assert.match(list.innerHTML, /across 7 copies/);
+  assert.match(list.innerHTML, /Intact 2%/);
+  assert.match(list.innerHTML, /relic-refinement-grid/);
 });
 
 test("fissures link to the full compatible catalog across modes, including Void Storms", async t => {
