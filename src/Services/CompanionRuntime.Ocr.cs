@@ -198,27 +198,28 @@ public sealed partial class CompanionRuntime
                 var left = screen.Bitmap.Width / 2.0 - cards * width / 2 + slot * width;
                 rectangles[slot] = new SKRectI((int)left, (int)(layout == null ? screen.Bitmap.Height * .27 : screen.Bitmap.Height / 2.0 - 150 * unit), (int)(left + width), (int)(layout == null ? screen.Bitmap.Height * .56 : screen.Bitmap.Height / 2.0 - 78 * unit));
             }
-            var labels = layout != null && OperatingSystem.IsWindows()
+            var fast = layout != null && OperatingSystem.IsWindows()
                 ? await RewardOcr.TryFastLabels(screen.Bitmap, rectangles, matcher, cancellation) : null;
-            var engine = labels == null ? "Tesseract" : "Windows OCR";
+            var engine = fast == null ? "Tesseract" : "Windows OCR";
+            var labels = fast?.Select(name => new[] { name }).ToArray();
             if (generation != Interlocked.Read(ref rewardGeneration)) return new JsonObject();
             if (labels == null && layout != null && cards > 1)
                 labels = await RewardOcr.ReadLabels(screen.Bitmap, rectangles, ocrExecutable, cancellation);
             // A non-gold theme may have no contrast in the first pass. Try
             // luminance on the entire row before falling back to single cards.
-            if (labels != null && labels.All(string.IsNullOrWhiteSpace) && generation == Interlocked.Read(ref rewardGeneration))
+            if (labels != null && labels.All(row => row.All(string.IsNullOrWhiteSpace)) && generation == Interlocked.Read(ref rewardGeneration))
                 labels = await RewardOcr.ReadLabels(screen.Bitmap, rectangles, ocrExecutable, cancellation, luminance: true);
             // During the reveal, another read of the same blank crop cannot
             // recover a late label. Release the scanner and request a new frame.
-            if (labels != null && labels.Any(string.IsNullOrWhiteSpace) && RetryLabels()) return new JsonObject();
+            if (labels != null && labels.Any(row => row.All(string.IsNullOrWhiteSpace)) && RetryLabels()) return new JsonObject();
             for (var slot = 0; slot < cards; slot++)
             {
                 (string? Name, double Score) best = (null, 0);
+                var needsCrop = true;
                 if (labels != null)
                 {
-                    text.Add(labels[slot]);
-                    var grouped = matcher.Match(labels[slot]);
-                    if (grouped.Score >= .98) best = grouped;
+                    text.AddRange(labels[slot]);
+                    (best, needsCrop) = matcher.MatchRow(labels[slot]);
                 }
                 if (generation != Interlocked.Read(ref rewardGeneration)) return new JsonObject();
                 if (layout == null)
@@ -235,11 +236,11 @@ public sealed partial class CompanionRuntime
                         if (best.Score >= .98) break;
                     }
                 }
-                else if (best.Score < .98)
+                else if (needsCrop)
                 {
                     var reads = await RewardOcr.ReadVariants(screen.Bitmap, rectangles[slot], ocrExecutable, cancellation);
                     text.AddRange(reads);
-                    best = matcher.MatchVariants(reads);
+                    best = matcher.MatchVariants(reads, best);
                 }
                 if (best.Name == null || best.Score < .9 && items.Any(i => J.S(i, "name") == best.Name)) continue;
                 var reward = names[best.Name]; var uid = view.Catalog.Aliases.GetValueOrDefault(reward.Uid) ?? reward.Uid; var part = view.Catalog.Parts.GetValueOrDefault(uid); var slug = market.Slug(uid, reward.Slug, reward.Name);

@@ -101,9 +101,35 @@ int main(int argc, char** argv) {
         }
         check(wfc_reward_layout(pixels.data(), 1920, 1080, 7680, 1, &scale) == cards); check(scale == 1);
     }
+    // At 1536x864 the rail can span four rows including its antialiased
+    // edges. A continuous HUD bar with the same outer bounds is not a row.
+    constexpr int width = 1536, height = 864;
+    std::vector<std::uint8_t> smallFrame(width * height * 4);
+    auto rails = [&](int cards, int gap, int omit) {
+        std::fill(smallFrame.begin(), smallFrame.end(), 0);
+        const double unit = .8 * .85, pitch = 242 * unit, left = width / 2 - cards * pitch / 2;
+        for (int y=388; y<=391; ++y) for (int x=int(left)+4; x<int(left+cards*pitch)-4; ++x) {
+            int level = (y == 388 || y == 391) ? 92 : 108;
+            for (int i=1; i<cards; ++i)
+                if (i != omit && std::abs(x-left-i*pitch)<4) level = gap;
+            auto p = smallFrame.data() + (y*width+x)*4;
+            p[0]=p[1]=p[2]=static_cast<std::uint8_t>(level); p[3]=255;
+        }
+        return wfc_reward_layout(smallFrame.data(), width, height, width*4, .85, &scale);
+    };
+    for (int cards : {3, 4}) {
+        check(rails(cards, 0, 0)==cards);
+        check(rails(cards, 76, 0)==cards);
+        check(rails(cards, 76, 1)==0);
+        check(rails(cards, 108, 0)==0);
+    }
     std::uint8_t gray[]{40,100,200,0, 20,30,40,0};
     check(wfc_prepare_bgra(gray, 2, 1, 8, 1)==1 && gray[0]==0 && gray[4]==255 && gray[3]==255);
     check(wfc_prepare_bgra(gray, 2, 1, 7, 0)==0);
+    std::uint8_t strokes[]{92,169,196,0, 32,109,136,0, 155,155,155,0, 0,0,255,0, 23};
+    check(wfc_prepare_bgra(strokes, 4, 1, 17, 7)==1);
+    check(strokes[0]==0 && strokes[3]==255 && strokes[4]==0 && strokes[8]==255 && strokes[12]==255 && strokes[16]==23);
+    check(wfc_prepare_bgra(strokes, 4, 1, 17, 8)==0);
     for (int variant : {5, 6}) {
         std::uint8_t gold[]{92,169,196,0, 102,179,206,0, 255,255,255,0};
         check(wfc_prepare_bgra(gold, 3, 1, 12, variant)==1);

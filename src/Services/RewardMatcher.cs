@@ -9,6 +9,8 @@ internal sealed class RewardMatcher
     private sealed record Entry(string Name, string Label, int WordCount, string? Component);
     private readonly Dictionary<string, string?> exact = new(StringComparer.Ordinal);
     private readonly Dictionary<string, List<Entry>> byHead = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, List<Entry>> byPrimeName = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, HashSet<string>> partSuffixes = new(StringComparer.Ordinal);
 
     // Narrow lettering can merge "Prime" with the adjacent name or part.
     // Restore the word boundary before checking the component, even for "PrimeB".
@@ -26,15 +28,30 @@ internal sealed class RewardMatcher
             if (!exact.TryAdd(label, name)) exact[label] = null;
             var prime = Array.IndexOf(words, "prime");
             var component = prime >= 0 && prime + 1 < words.Length ? words[prime + 1] : null;
+            var entry = new Entry(name, label, words.Length, component);
             if (!byHead.TryGetValue(words[0], out var entries)) byHead[words[0]] = entries = [];
-            entries.Add(new(name, label, words.Length, component));
+            entries.Add(entry);
+            if (prime > 0)
+            {
+                var nameKey = prime == 1 ? words[0] : string.Concat(words.AsSpan(0, prime));
+                if (!byPrimeName.TryGetValue(nameKey, out var parts)) byPrimeName[nameKey] = parts = [];
+                parts.Add(prime == 1 ? entry : new(name, nameKey + " " + string.Join(' ', words, prime, words.Length - prime),
+                    words.Length - prime + 1, component));
+            }
+            if (component != null)
+            {
+                if (!partSuffixes.TryGetValue(component, out var suffixes)) partSuffixes[component] = suffixes = [];
+                for (var i = prime + 2; i < words.Length; i++) suffixes.Add(words[i]);
+            }
         }
     }
 
     // The shortcut must match the complete label. A prefix, noisy substring
     // or ambiguous catalog key needs the normal OCR and matching pipeline.
-    internal bool IsExact(string text) => text.Length is > 0 and <= 512 &&
-        exact.GetValueOrDefault(string.Join(' ', Tokens(text))) != null;
+    internal string? ExactName(string text) => text.Length is > 0 and <= 512
+        ? exact.GetValueOrDefault(string.Join(' ', Tokens(text))) : null;
+
+    internal bool IsExact(string text) => ExactName(text) != null;
 
     public (string? Name, double Score) Match(string text)
     {
@@ -42,18 +59,24 @@ internal sealed class RewardMatcher
         var words = Tokens(text);
         if (words.Length is 0 or > 32) return (null, 0);
         if (exact.TryGetValue(string.Join(' ', words), out var match)) return (match, match == null ? 0 : 1);
-        var hasPrime = words.Contains("prime");
-        var candidates = new HashSet<string>();
-        foreach (var word in words.Distinct())
+        var marker = Array.LastIndexOf(words, "prime");
+        var hasPrime = marker >= 0;
+        // A space or hyphen in "Ak Bronco" must not turn the shorter suffix
+        // into a perfect match. Only join fragments that form a catalog name.
+        List<Entry>? known = null;
+        for (var start = 0; start < marker; start++)
         {
-            var heads = byHead.Keys.Where(h => CouldMatch(h, word, .7))
-                .Select(h => (Head: h, Score: NativeEngine.Similarity(h, word))).Where(h => h.Score >= .7)
-                .OrderByDescending(h => h.Score).ThenByDescending(h => h.Head, StringComparer.Ordinal).Take(3);
-            foreach (var head in heads) candidates.Add(head.Head);
+            var joined = string.Concat(words.AsSpan(start, marker - start));
+            if (!byPrimeName.TryGetValue(joined, out known)) continue;
+            words = [joined, .. words[marker..]];
+            marker = 1;
+            break;
         }
         var hits = new List<(string Name, double Score)>();
-        foreach (var entry in candidates.SelectMany(head => byHead[head]))
+        // A missing part is not evidence for a different weapon with a similar name.
+        foreach (var entry in known ?? FuzzyCandidates(words))
         {
+            if (hasPrime && entry.Component != null && ConflictingPart(words, marker, entry.Component)) continue;
             var need = entry.Name.Length <= 6 ? .95 : .72;
             var best = 0.0;
             for (var width = Math.Max(1, entry.WordCount - 1); width <= entry.WordCount + 1; width++)
@@ -78,9 +101,62 @@ internal sealed class RewardMatcher
         return BestDistinct(hits);
     }
 
-    internal (string? Name, double Score) MatchVariants(IEnumerable<string> reads) =>
-        BestDistinct(reads.Distinct().Select(Match).Where(m => m.Name != null)
-            .GroupBy(m => m.Name!).Select(g => (g.Key, g.Max(m => m.Score))));
+    private IEnumerable<Entry> FuzzyCandidates(string[] words)
+    {
+        var candidates = new HashSet<string>();
+        foreach (var word in words.Distinct())
+        {
+            var heads = byHead.Keys.Where(h => CouldMatch(h, word, .7))
+                .Select(h => (Head: h, Score: NativeEngine.Similarity(h, word))).Where(h => h.Score >= .7)
+                .OrderByDescending(h => h.Score).ThenByDescending(h => h.Head, StringComparer.Ordinal).Take(3);
+            foreach (var head in heads) candidates.Add(head.Head);
+        }
+        return candidates.SelectMany(head => byHead[head]);
+    }
+
+    private bool ConflictingPart(string[] words, int marker, string part)
+    {
+        // Reject "Barrel Receiver" but keep real combinations like "Chassis Blueprint".
+        for (var i = marker + 2; i < words.Length; i++)
+            if (partSuffixes.ContainsKey(words[i]) && !partSuffixes[part].Contains(words[i])) return true;
+        return false;
+    }
+
+    internal ((string? Name, double Score) Best, bool NeedsCrop) MatchRow(string[] reads)
+    {
+        if (reads.Length == 1)
+        {
+            var only = Match(reads[0]);
+            return (only, only.Score < .98);
+        }
+        // The row may contain several contrast passes for this same slot.
+        // Confirm fuzzy matches with a distinct reading. On conflicting
+        // strong names leave this slot blank until a new frame is available.
+        (string? Name, double Score) best = default;
+        var support = 0;
+        foreach (var read in reads.Distinct())
+        {
+            var match = Match(read);
+            if (match.Score < .9) continue;
+            if (best.Name != null && best.Name != match.Name) return (default, false);
+            if (match.Score > best.Score) best = match;
+            support++;
+        }
+        return (best, best.Score < .98 && support < 2);
+    }
+
+    internal (string? Name, double Score) MatchVariants(IEnumerable<string> reads, (string? Name, double Score) grouped = default)
+    {
+        // On small frames the scaled row can be clearer than any individual
+        // crop. Recover a strong row reading only if the crops don't dispute it.
+        var matches = reads.Distinct().Select(Match).Where(m => m.Name != null)
+            .GroupBy(m => m.Name!).Select(g => (g.Key, g.Max(m => m.Score))).ToArray();
+        var best = BestDistinct(matches);
+        if (grouped.Score < .9 || best.Score == 1) return best;
+        if (matches.Length == 0) return grouped;
+        if (best.Name != grouped.Name) return (null, 0);
+        return best.Score >= grouped.Score ? best : grouped;
+    }
 
     private static (string? Name, double Score) BestDistinct(IEnumerable<(string Name, double Score)> hits)
     {

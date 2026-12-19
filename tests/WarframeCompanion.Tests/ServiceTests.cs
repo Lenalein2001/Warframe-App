@@ -17,6 +17,33 @@ public static class ServiceTests
             Equal("||Lavos Prime Blueprint|", string.Join('|', RewardOcr.SplitLabels(tsv + Word(93, 18, "noise"), 4, 100)));
             Equal("|||", string.Join('|', RewardOcr.SplitLabels(tsv + Word(-5, 1, "bad"), 4, 100)));
         });
+        test("Reward OCR merges complete names only within the same slot and frame", () =>
+        {
+            const string barrel = "Bronco Prime Barrel", receiver = "Bronco Prime Receiver";
+            var matcher = new RewardMatcher([barrel, receiver]);
+            var slots = new string[3];
+            Equal(true, RewardOcr.MergeExact(slots, [barrel, "", "Bronco Prime Barrei"], matcher));
+            Equal(barrel + "||", string.Join('|', slots));
+            Equal(true, RewardOcr.MergeExact(slots, ["BroncoPrimeBarrel", receiver, barrel], matcher));
+            Equal($"{barrel}|{receiver}|{barrel}", string.Join('|', slots));
+            Equal(false, RewardOcr.MergeExact(slots, [receiver, "", ""], matcher));
+            Equal(false, RewardOcr.MergeExact(slots, [barrel], matcher));
+        });
+        test("Reward OCR batches contrast passes without pooling separate cards or guessing on conflicts", () =>
+        {
+            const string barrel = "Bronco Prime Barrel", receiver = "Bronco Prime Receiver";
+            var matcher = new RewardMatcher([barrel, receiver]);
+            var rows = RewardOcr.GroupBySlot(["Bronco Prime Barrei", "", receiver,
+                "Bronco Prime Barret", "", barrel, "", "", receiver], 3);
+            Equal(barrel, matcher.MatchRow(rows[0]).Best.Name);
+            Equal(false, matcher.MatchRow(rows[0]).NeedsCrop);
+            Equal(true, matcher.MatchRow(["Bronco Prime Barrei", "Bronco Prime Barrei", ""]).NeedsCrop);
+            Equal<string?>(null, matcher.MatchRow(rows[1]).Best.Name);
+            Equal<string?>(null, matcher.MatchRow(rows[2]).Best.Name);
+            Equal(false, matcher.MatchRow(rows[2]).NeedsCrop);
+            Equal(true, matcher.MatchRow(["Bronco Prime Barrei"]).NeedsCrop);
+            Equal(false, matcher.MatchRow([barrel]).NeedsCrop);
+        });
         test("Reward OCR leaves ambiguous labels blank instead of choosing the longest name", () =>
         {
             string[] names = ["Bronco Prime Barrel", "Akbronco Prime Barrel", "Bronco Prime Receiver", "Bronco Prime Blueprint"];
@@ -29,6 +56,29 @@ public static class ServiceTests
             Equal("Bronco Prime Barrel", OcrReader.Match("Prime X Bronco Prime Barrel", names).Name);
             Equal<string?>(null, OcrReader.Match(new string('x', 5000), names).Name);
             Equal("Akbronco Prime Barrel", OcrReader.Match("Akbronco Prime\nBarrel", names).Name);
+        });
+        test("Reward OCR keeps split weapon prefixes and rejects conflicting parts", () =>
+        {
+            var matcher = new RewardMatcher(["Bronco Prime Barrel", "Bronco Prime Receiver", "Akbronco Prime Barrel",
+                "Caliban Prime Chassis Blueprint", "Caliban Prime Systems Blueprint", "Caliban Prime Blueprint"]);
+            foreach (var name in new[] { "Ak Bronco", "AK-BRONCO", "A kbronco", "Ak bro nco" })
+            {
+                Equal(false, matcher.IsExact(name + " Prime Barrel"));
+                Equal("Akbronco Prime Barrel", matcher.Match(name + " Prime Barrel").Name);
+            }
+            Equal("Akbronco Prime Barrel", matcher.Match("Ak Bronco Prime Barrei").Name);
+            Equal("Akbronco Prime Barrel", matcher.Match("art Ak Bronco Prime Barrel").Name);
+            Equal<string?>(null, matcher.Match("Akbronco Prime Receiver").Name);
+            Equal<string?>(null, matcher.Match("Ak Bronco Prime Receiver").Name);
+            Equal<string?>(null, matcher.MatchVariants(["Ak Bronco Prime Barrel", "Bronco Prime Barrel"]).Name);
+            Equal<string?>(null, matcher.Match("Bronco Prime Barrel Receiver").Name);
+            Equal<string?>(null, matcher.Match("Bronco Prime Barrei Receiver").Name);
+            Equal<string?>(null, matcher.Match("Caliban Prime Chassis Systems Blueprint").Name);
+            Equal<string?>(null, matcher.Match("Caliban Prime Blueprint Chassis").Name);
+            Equal("Caliban Prime Chassis Blueprint", matcher.Match("Calibah Prime Chassis Blueprint").Name);
+            var multi = new RewardMatcher(["Dual Kamas Prime Blade", "Kavasa Prime Blade"]);
+            Equal("Dual Kamas Prime Blade", multi.Match("Du al Kamas Prime Blade").Name);
+            Equal("Dual Kamas Prime Blade", multi.Match("DualKamas Prime Blade").Name);
         });
         test("Reward OCR handles joined Prime labels and rejects conflicting contrast passes", () =>
         {
@@ -45,6 +95,10 @@ public static class ServiceTests
             Equal<string?>(null, matcher.Match("Bronco PrimeB").Name);
             Equal<string?>(null, matcher.MatchVariants(["Bronco Prime Barrel", "Bronco Prime Blueprint"]).Name);
             Equal("Bronco Prime Barrel", matcher.MatchVariants(["Bronco Prime Barrei", "Bronco Prime Barrel", "BroncoPrimeBarrel", ""]).Name);
+            var grouped = matcher.Match("Calibah Prime Chassis Blueprint");
+            Equal("Caliban Prime Chassis Blueprint", matcher.MatchVariants(["", "Blueprint"], grouped).Name);
+            Equal<string?>(null, matcher.MatchVariants([""], matcher.Match("Caliban Prime Chassis")).Name);
+            Equal<string?>(null, matcher.MatchVariants(["Bronco Prime Barrei"], grouped).Name);
         });
         test("Active fissures exclude expired and future missions and match held relics across modes", () => WithView((view, _) =>
         {

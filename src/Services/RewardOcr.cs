@@ -5,16 +5,25 @@ namespace WarframeCompanion.Services;
 
 internal static class RewardOcr
 {
-    internal static Task<string[]> ReadLabels(SKBitmap frame, SKRectI[] labels, string executable, CancellationToken cancellation,
+    internal static async Task<string[][]> ReadLabels(SKBitmap frame, SKRectI[] labels, string executable, CancellationToken cancellation,
         bool luminance = false)
     {
         // Keep lettering at a consistent size across game resolutions. Exclude
         // the bottom of the artwork, but keep both lines of wrapped names.
-        const int labelWidth = 448;
-        var scale = labelWidth / (double)labels.Max(r => r.Width);
-        var strips = labels.Select(label => (TextArea(label), luminance ? 0 : 4)).ToArray();
-        return ReadStrips(frame, strips, scale, executable, cancellation);
+        var sourceWidth = labels.Max(r => r.Width);
+        // Avoid enlarging compression artifacts on particularly small cards.
+        var scale = (sourceWidth < 160 ? 352 : 448) / (double)sourceWidth;
+        // Small labels often need several contrasts. Send them in one sheet
+        // to avoid a fresh Tesseract process for every wrapped name.
+        int[] variants = luminance ? [0] : sourceWidth < 242 ? [4, 5, 6] : [4];
+        var strips = variants.SelectMany(v => labels.Select(label => (TextArea(label), v))).ToArray();
+        var reads = await ReadStrips(frame, strips, scale, executable, cancellation);
+        return GroupBySlot(reads, labels.Length);
     }
+
+    internal static string[][] GroupBySlot(string[] reads, int cards) =>
+        Enumerable.Range(0, cards).Select(slot => Enumerable.Range(0, reads.Length / cards)
+            .Select(pass => reads[pass * cards + slot]).ToArray()).ToArray();
 
     private static SKRectI TextArea(SKRectI label)
     {
@@ -35,8 +44,11 @@ internal static class RewardOcr
         using var canvas = new SKCanvas(sheet);
         // Keep the entire row together, including blank slots. A softer
         // second pass helps when downsampling has changed the gold lettering.
-        for (var variant = 5; variant <= (small ? 6 : 5); variant++)
+        var exact = new string[labels.Length];
+        for (var variant = 5; variant <= (small ? 7 : 5); variant++)
         {
+            // Only try the brightness-independent filter for one missing name.
+            if (variant == 7 && exact.Count(string.IsNullOrEmpty) != 1) break;
             canvas.Clear(SKColors.White);
             for (var i = 0; i < labels.Length; i++)
             {
@@ -46,11 +58,25 @@ internal static class RewardOcr
             }
             var result = NativeEngine.ReadRewardLabels(sheet, labels.Length);
             cancellation.ThrowIfCancellationRequested();
-            if (result == null) break;
-            if (result.All(matcher.IsExact)) return result;
+            if (result == null || !MergeExact(exact, result, matcher)) break;
+            if (exact.All(s => s != null)) return exact;
         }
         return null;
     }, cancellation);
+
+    // Both passes describe the same frame and slot geometry. Never combine
+    // partial words or choose between two different complete catalog names.
+    internal static bool MergeExact(string[] exact, string[] reads, RewardMatcher matcher)
+    {
+        if (exact.Length != reads.Length) return false;
+        for (var i = 0; i < reads.Length; i++)
+        {
+            if (matcher.ExactName(reads[i]) is not { } name) continue;
+            if (exact[i] != null && exact[i] != name) return false;
+            exact[i] = name;
+        }
+        return true;
+    }
 
     // Keep each alternate contrast treatment of the same card separate in
     // the TSV. This costs one process even when a label needs all four.
@@ -79,7 +105,7 @@ internal static class RewardOcr
         var header = System.Text.Encoding.ASCII.GetBytes(FormattableString.Invariant($"P5\n{sheet.Width} {sheet.Height}\n255\n"));
         var tsv = await ScreenCapture.Run(executable,
             ["stdin", "stdout", ..ScreenCapture.EnglishDataArgs(executable), "--psm", "6", "-c", "tessedit_create_tsv=1"],
-            cancellation, input: [header, sheet.Bytes]);
+            cancellation, input: [header, sheet.Bytes], singleThread: true);
         return SplitLabels(tsv, strips.Length, height);
     }
 

@@ -36,7 +36,7 @@ public static class ScreenCapture
         !string.IsNullOrEmpty(Environment.GetEnvironmentVariable("WAYLAND_DISPLAY")), Environment.GetEnvironmentVariable("XDG_CURRENT_DESKTOP") ?? "",
         !string.IsNullOrEmpty(Environment.GetEnvironmentVariable("HYPRLAND_INSTANCE_SIGNATURE")) || !string.IsNullOrEmpty(Environment.GetEnvironmentVariable("SWAYSOCK")))
         .FirstOrDefault(t => Which(t) != null);
-    public static async Task<string> Run(string executable, IEnumerable<string> arguments, CancellationToken cancellation, int seconds = 20, IReadOnlyList<byte[]>? input = null)
+    public static async Task<string> Run(string executable, IEnumerable<string> arguments, CancellationToken cancellation, int seconds = 20, IReadOnlyList<byte[]>? input = null, bool singleThread = false)
     {
         var start = new ProcessStartInfo(executable)
         {
@@ -48,6 +48,8 @@ public static class ScreenCapture
             StandardOutputEncoding = System.Text.Encoding.UTF8,
             StandardErrorEncoding = System.Text.Encoding.UTF8
         };
+        // Thread scheduling costs more than it saves on small reward strips.
+        if (singleThread) start.Environment["OMP_THREAD_LIMIT"] = "1";
         foreach (var arg in arguments) start.ArgumentList.Add(arg);
         using var process = Process.Start(start) ?? throw new IOException("Could not start capture/OCR tool."); using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellation); timeout.CancelAfter(TimeSpan.FromSeconds(seconds));
         var output = process.StandardOutput.ReadToEndAsync(timeout.Token); var errors = process.StandardError.ReadToEndAsync(timeout.Token);

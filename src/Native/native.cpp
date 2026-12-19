@@ -49,7 +49,18 @@ static bool valid(const void* p, int w, int h, int stride) noexcept {
     return p && w > 0 && h > 0 && w <= 16384 && h <= 16384 && stride >= w * 4 && stride <= 262144 && std::int64_t(w) * h <= 40000000;
 }
 int wfc_prepare_bgra(std::uint8_t* pixels, int w, int h, int stride, int threshold) noexcept {
-    if (!valid(pixels, w, h, stride) || threshold<0 || threshold>6) return 0;
+    if (!valid(pixels, w, h, stride) || threshold<0 || threshold>7) return 0;
+    if (threshold == 7) {
+        // Isolate gold by its channel differences, independent of brightness.
+        // This keeps thin strokes visible over both pale and dark card art.
+        for (int y = 0; y < h; ++y) for (int x = 0; x < w; ++x) {
+            auto p = pixels + std::size_t(y) * stride + x * 4;
+            const int gold = p[1] - p[0] - std::abs(p[2] - p[1] - 25);
+            p[0] = p[1] = p[2] = static_cast<std::uint8_t>(std::clamp(255 - 4 * gold, 0, 255));
+            p[3] = 255;
+        }
+        return 1;
+    }
     if (threshold >= 5) {
         // Isolate the default gold lettering from similarly bright artwork.
         // A wider color range retains antialiased strokes at low resolutions.
@@ -116,11 +127,12 @@ double wfc_similarity(const char* a, std::size_t na, const char* b, std::size_t 
 namespace {
 struct Frame {
     const std::uint8_t* data; int w, h, stride;
+    int minimum_edge = 2;
     int luma(int x, int y) const { auto p = data + std::size_t(y) * stride + x * 4; return (p[2] * 299 + p[1] * 587 + p[0] * 114) / 1000; }
     std::pair<double, int> bar(double u, double x0, double x1) const {
         auto inset = (x1 - x0) * .1; auto a = std::max(0, int(x0 + inset)); auto b = std::min(w, int(x1 - inset));
         if (b <= a) return {0, -1};
-        auto edge = std::max(2, int(std::round(3.2 * u))); auto centre = h / 2.0 - 62.5 * u;
+        auto edge = std::max(minimum_edge, int(std::round(3.2 * u))); auto centre = h / 2.0 - 62.5 * u;
         std::pair<double, int> best{0, -1}; int previous = -1;
         for (int s = -8; s <= 8; ++s) {
             auto y = int(std::round(centre + s * .5 * u)); if (y == previous || y < edge || y + edge >= h) continue; previous = y;
@@ -130,7 +142,7 @@ struct Frame {
         return best;
     }
     bool edges(int y, double left, double c, int cards) const {
-        auto reach = std::max(4.0, c * .05); int judged = 0, breaks = 0, inner_judged = 0, inner_breaks = 0;
+        auto reach = std::max(4.0, c * .05); int judged = 0, breaks = 0, inner_judged = 0, inner_breaks = 0, faint_inner = 0;
         for (int j = 0; j <= cards; ++j) {
             auto edge = left + j * c; std::vector<int> beside;
             auto append = [&](double a, double b) { for (int x = std::max(0, int(a)); x < std::min(w, int(b)); ++x) beside.push_back(luma(x, y)); };
@@ -140,10 +152,22 @@ struct Frame {
             std::sort(beside.begin(), beside.end()); auto level = beside[beside.size() / 2];
             auto even = std::count_if(beside.begin(), beside.end(), [level](int v) { return v * 4 >= level * 3; });
             if (level < 50 || std::size_t(even) * 5 < beside.size() * 4) continue;
-            int dark = 0; for (int x = std::max(0, int(edge - reach)); x < std::min(w, int(edge + reach)); ++x) if (luma(x, y) * 20 < level * 13) ++dark;
+            int dark = 0, faint = 0;
+            for (int x = std::max(0, int(edge - reach)); x < std::min(w, int(edge + reach)); ++x) {
+                const int value = luma(x, y);
+                if (value * 20 < level * 13) ++dark;
+                if (level - value >= 25 && value * 4 <= level * 3) ++faint;
+            }
             ++judged; if (dark >= 2) ++breaks;
-            if (j > 0 && j < cards) { ++inner_judged; if (dark >= 2) ++inner_breaks; }
+            if (j > 0 && j < cards) {
+                ++inner_judged;
+                if (dark >= 2) ++inner_breaks;
+                else if (faint >= 2) ++faint_inner;
+            }
         }
+        // Glare lifts the black level. Accept softer internal gaps only
+        // with both outer edges strong and every predicted gap present.
+        if (judged == cards + 1 && breaks - inner_breaks == 2 && inner_breaks + faint_inner == cards - 1) return true;
         return judged >= 2 && breaks * 5 >= judged * 3 && (inner_judged == 0 || inner_breaks > 0);
     }
 };
@@ -153,8 +177,12 @@ int wfc_reward_layout(const std::uint8_t* pixels, int w, int h, int stride, doub
     try {
         Frame frame{pixels, w, h, stride}; std::vector<double> scales{1, .95, 1.05, .9, 1.1, .85, 1.15, .8, 1.2, .75, 1.25, .7, .65, .6, .55, .5};
         if (configured > 0) { if (configured < .3 || configured > 2) return -1; std::erase(scales, configured); scales.insert(scales.begin(), configured); }
-        for (auto s : scales) {
+        // Keep the original thin-rail check first. A downsampled four-pixel
+        // rail may bleed into both rows used for contrast at small scales.
+        for (int edge : {2, 3}) for (auto s : scales) {
             auto u = std::min(w / 1920.0, h / 1080.0) * s; auto c = 242 * u; auto mid = w / 2.0;
+            if (edge == 3 && std::round(3.2 * u) >= 3) continue;
+            frame.minimum_edge = edge;
             auto seen = [&](double from) { return frame.bar(u, mid + from * c, mid + (from + 1) * c).first >= .6; };
             int cards = seen(-2) || seen(1) ? 4 : seen(-1.5) || seen(.5) ? 3 : seen(-1) || seen(0) ? 2 : seen(-.5) ? 1 : 0;
             if (!cards) continue;
