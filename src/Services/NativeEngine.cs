@@ -63,6 +63,19 @@ public static class NativeEngine
         if (cards < 0) throw new IOException("Invalid reward pixel buffer.");
         return cards == 0 ? null : new(cards, found, Math.Min(frame.Width / 1920.0, frame.Height / 1080.0) * found);
     }
+    internal static string[]? ReadRewardLabels(SKBitmap sheet, int cards)
+    {
+        if (!OperatingSystem.IsWindows() || sheet.ColorType != SKColorType.Gray8 || sheet.RowBytes != sheet.Width ||
+            cards is < 1 or > 4 || sheet.Height % cards != 0) return null;
+        var buffer = new byte[2052];
+        var length = ReadLabelsNative(sheet.GetPixels(), (nuint)sheet.ByteCount, sheet.Width, sheet.Height / cards, cards, buffer, (nuint)buffer.Length);
+        GC.KeepAlive(sheet);
+        if (length <= 0 || length > buffer.Length) return null;
+        var labels = Encoding.UTF8.GetString(buffer, 0, length).Split('\n');
+        return labels.Length == cards ? labels : null;
+    }
+    [DllImport("warframe_native", EntryPoint = "wfc_read_reward_labels", CallingConvention = CallingConvention.Cdecl)]
+    private static extern int ReadLabelsNative(nint gray, nuint size, int width, int stripHeight, int cards, [Out] byte[] output, nuint capacity);
     [DllImport("warframe_native", EntryPoint = "wfc_abi_version", CallingConvention = CallingConvention.Cdecl)] private static extern int Version();
     [DllImport("warframe_native", EntryPoint = "wfc_unlzma", CallingConvention = CallingConvention.Cdecl)] private static extern long UnlzmaNative(byte[] data, nuint size, byte[] output, nuint capacity);
     [DllImport("warframe_native", EntryPoint = "wfc_find", CallingConvention = CallingConvention.Cdecl)] private static extern long FindNative(nint data, nuint size, byte[] needle, nuint count);

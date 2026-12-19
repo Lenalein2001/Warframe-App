@@ -31,6 +31,11 @@ internal sealed class RewardMatcher
         }
     }
 
+    // The shortcut must match the complete label. A prefix, noisy substring
+    // or ambiguous catalog key needs the normal OCR and matching pipeline.
+    internal bool IsExact(string text) => text.Length is > 0 and <= 512 &&
+        exact.GetValueOrDefault(string.Join(' ', Tokens(text))) != null;
+
     public (string? Name, double Score) Match(string text)
     {
         if (text.Length > 512) return (null, 0);

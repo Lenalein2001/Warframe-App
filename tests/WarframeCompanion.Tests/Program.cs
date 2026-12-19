@@ -248,7 +248,8 @@ if (Option("--verify-update-download") is { } updateVersion)
 if (Option("--reward-image") is { } rewardImage)
     IntegrationTests.RegisterRewardImage(Test, rewardImage, Option("--cache") ?? throw new ArgumentException("--cache is required"),
         Option("--expected-rewards")?.Split('|'), args.Contains("--open-only"),
-        Option("--reward-width") is { } width ? int.Parse(width) : null);
+        Option("--reward-width") is { } width ? int.Parse(width) : null,
+        Option("--reward-runs") is { } runs ? int.Parse(runs) : 1);
 if (Option("--live-memory-directory") is { } liveDirectory) IntegrationTests.RegisterLiveMemory(Test, liveDirectory);
 if (Option("--filter") is { } filter) tests.RemoveAll(test => !test.Item1.Contains(filter, StringComparison.OrdinalIgnoreCase));
 if (tests.Count == 0) throw new ArgumentException("No tests matched the filter.");

@@ -1472,6 +1472,34 @@ public static class IntegrationTests
             }
             finally { runtime.DisposeAsync().AsTask().GetAwaiter().GetResult(); }
         }));
+        foreach (var boundary in new[] { "close", "switch" })
+        test($"A delayed reward capture cannot outlive a screen {boundary}", () => InDirectory(directory =>
+        {
+            var frame = new TaskCompletionSource<CapturedScreen>(TaskCreationOptions.RunContinuationsAsynchronously);
+            int captures = 0, requests = 0;
+            var runtime = new CompanionRuntime(directory, offline: true)
+            {
+                CaptureRewardFrame = (_, _) =>
+                {
+                    if (Interlocked.Increment(ref captures) != 1) throw new Exception("Stale capture retried");
+                    return frame.Task;
+                }
+            };
+            try
+            {
+                runtime.OverlayRequested += _ => Interlocked.Increment(ref requests);
+                runtime.LogSignal(new("rewards", "open"));
+                var scan = runtime.ScanRewards(true, CancellationToken.None);
+                Check(captures == 1, "The test did not reach capture");
+                if (boundary == "close") runtime.LogSignal(new("rewards-closed"));
+                else runtime.LogSignal(new("login", "Second fixture", "1234567890abcdef12345678", Historical: true));
+                frame.SetResult(RewardFrame(null, showCards: false));
+                var result = scan.WaitAsync(TimeSpan.FromSeconds(3)).GetAwaiter().GetResult();
+                Check(result.AsObject().Count == 0 && requests == 0 && runtime.History.Entries.Count == 0,
+                    "A delayed frame reached a different screen or account");
+            }
+            finally { runtime.DisposeAsync().AsTask().GetAwaiter().GetResult(); }
+        }));
         test("A blank ready screen stops after one retry and writes no history", () => InDirectory(directory =>
         {
             var log = Path.Combine(directory, "EE.log");
@@ -1582,7 +1610,7 @@ public static class IntegrationTests
         }
     }
 
-    public static void RegisterRewardImage(Action<string, Action> test, string path, string cachePath, string[]? expected, bool openOnly, int? width)
+    public static void RegisterRewardImage(Action<string, Action> test, string path, string cachePath, string[]? expected, bool openOnly, int? width, int runs)
     {
         test("External reward screenshot through automatic log trigger, OCR, history and overlay", () => InDirectory(directory =>
         {
@@ -1614,24 +1642,27 @@ public static class IntegrationTests
             try
             {
                 foreach (var relic in catalog.Relics) runtime.Catalog.Relics.Add(relic.Key, relic.Value);
-                var shown = new TaskCompletionSource<OverlayRequest>(TaskCreationOptions.RunContinuationsAsynchronously);
-                runtime.OverlayRequested += request => shown.TrySetResult(request);
+                if (runs is < 1 or > 100) throw new ArgumentOutOfRangeException(nameof(runs));
+                using var shown = new System.Collections.Concurrent.BlockingCollection<OverlayRequest>();
+                runtime.OverlayRequested += shown.Add;
                 runtime.StartGameWatcher();
-                elapsed.Start();
-                File.AppendAllText(log, openOnly ? "OpenVoidProjectionRewardScreen\n" : "OpenVoidProjectionRewardScreen\nProjectionRewardChoice.lua: Got rewards\nProjectionRewardChoice.lua: Got rewards\n");
-                if (!shown.Task.Wait(TimeSpan.FromSeconds(20)))
+                for (var run = 1; run <= runs; run++)
                 {
-                    var result = runtime.Get("rewards", new Dictionary<string, string>());
-                    throw new TimeoutException($"No reward overlay after {frames} captures: {J.S(result, "error") ?? "scan pending"}");
-                }
-                var overlay = shown.Task.GetAwaiter().GetResult();
-                var recognized = J.A(overlay.Result, "items").Select(item => J.S(item, "name")).ToArray();
-                Console.WriteLine($"Overlay requested after {elapsed.ElapsedMilliseconds} ms: " + string.Join(" | ", recognized));
-                Console.WriteLine($"Capture started after {captureStarted} ms");
-                Check(overlay.Kind == "rewards" && overlay.Result["error"] == null, "Reward overlay requested with an error");
-                Check(runtime.History.Entries.Count == 1 && Volatile.Read(ref frames) == 1, "Duplicate capture or reward history entry");
-                if (expected != null)
-                {
+                    var signal = (run > 1 ? "Relic reward screen shut down\n" : "") + "OpenVoidProjectionRewardScreen\n";
+                    if (!openOnly) signal += "ProjectionRewardChoice.lua: Got rewards\nProjectionRewardChoice.lua: Got rewards\n";
+                    elapsed.Restart();
+                    File.AppendAllText(log, signal);
+                    if (!shown.TryTake(out var overlay, TimeSpan.FromSeconds(20)))
+                    {
+                        var result = runtime.Get("rewards", new Dictionary<string, string>());
+                        throw new TimeoutException($"No reward overlay after {frames} captures: {J.S(result, "error") ?? "scan pending"}");
+                    }
+                    var recognized = J.A(overlay.Result, "items").Select(item => J.S(item, "name")).ToArray();
+                    Console.WriteLine($"Overlay requested after {elapsed.ElapsedMilliseconds} ms: " + string.Join(" | ", recognized));
+                    Console.WriteLine($"Capture started after {captureStarted} ms, engine: {J.S(overlay.Result, "engine")}");
+                    Check(overlay.Kind == "rewards" && overlay.Result["error"] == null, "Reward overlay requested with an error");
+                    Check(runtime.History.Entries.Count == run && Volatile.Read(ref frames) == run, "Missed or duplicate capture or history entry");
+                    if (expected == null) continue;
                     Check(recognized.SequenceEqual(expected), "Recognized rewards do not match expected slot order");
                     Check(J.N(overlay.Result, "cards") == expected.Length &&
                         J.A(overlay.Result, "items").Select(item => J.N(item, "slot", -1)).SequenceEqual(Enumerable.Range(0, expected.Length).Select(i => (long)i)),

@@ -40,6 +40,7 @@ Get the x86-64 packages from [GitHub Releases](https://github.com/Lenalein2001/W
 - **Windows** uses WebView2 and the x64 .NET 10 and ASP.NET Core 10 runtimes. Setup links to missing runtimes. [Microsoft runtime downloads](https://dotnet.microsoft.com/en-us/download/dotnet/10.0)
 - **Linux** runs the companion natively alongside Steam/Proton. The Debian package declares its dependencies. The portable build requires shared runtimes and desktop libraries. Linux desktop startup, X11 overlays, and update/restart are checked in CI. Live Proton gameplay and Wayland coverage remain unverified. [Linux dependencies](docs/DEVELOPMENT.md#build-and-run)
 - **Screen reading** is optional. On Windows, **Settings > Overlays and hotkeys > Download and install OCR** installs the English OCR files in a one-time download of about 5 MB. On Linux, use your distribution's Tesseract and English language packages.
+- **Reward recognition** uses the built-in Windows English reader when available. It accepts a result only when every card matches the catalog exactly. Tesseract handles other screens, uncertain results and Linux scans. Recognition runs locally.
 
 SHA-256 lists accompany the release downloads. Build manifests record the source commit and hashes of the packaged files. [Package verification](docs/DEVELOPMENT.md#inspecting-the-application)
 

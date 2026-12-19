@@ -49,7 +49,19 @@ static bool valid(const void* p, int w, int h, int stride) noexcept {
     return p && w > 0 && h > 0 && w <= 16384 && h <= 16384 && stride >= w * 4 && stride <= 262144 && std::int64_t(w) * h <= 40000000;
 }
 int wfc_prepare_bgra(std::uint8_t* pixels, int w, int h, int stride, int threshold) noexcept {
-    if (!valid(pixels, w, h, stride) || threshold<0 || threshold>4) return 0;
+    if (!valid(pixels, w, h, stride) || threshold<0 || threshold>6) return 0;
+    if (threshold >= 5) {
+        // Isolate the default gold lettering from similarly bright artwork.
+        // A wider color range retains antialiased strokes at low resolutions.
+        const int contrast = threshold == 5 ? 2 : 1;
+        for (int y = 0; y < h; ++y) for (int x = 0; x < w; ++x) {
+            auto p = pixels + std::size_t(y) * stride + x * 4;
+            const auto distance = std::abs(p[2] - 196) + std::abs(p[1] - 169) + std::abs(p[0] - 92);
+            p[0] = p[1] = p[2] = static_cast<std::uint8_t>(std::min(255, distance * contrast));
+            p[3] = 255;
+        }
+        return 1;
+    }
     int low=255,high=0;
     for (int y = 0; y < h; ++y) for (int x = 0; x < w; ++x) {
         auto p = pixels + std::size_t(y) * stride + x * 4;

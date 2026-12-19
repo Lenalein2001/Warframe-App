@@ -104,6 +104,16 @@ int main(int argc, char** argv) {
     std::uint8_t gray[]{40,100,200,0, 20,30,40,0};
     check(wfc_prepare_bgra(gray, 2, 1, 8, 1)==1 && gray[0]==0 && gray[4]==255 && gray[3]==255);
     check(wfc_prepare_bgra(gray, 2, 1, 7, 0)==0);
+    for (int variant : {5, 6}) {
+        std::uint8_t gold[]{92,169,196,0, 102,179,206,0, 255,255,255,0};
+        check(wfc_prepare_bgra(gold, 3, 1, 12, variant)==1);
+        check(gold[0]==0 && gold[3]==255 && gold[4]==(variant==5 ? 60 : 30) && gold[8]==255);
+    }
+#ifdef _WIN32
+    char output[128]{};
+    check(wfc_read_reward_labels(gray, sizeof(gray), 400, 100, 4, output, sizeof(output))==0);
+    check(wfc_read_reward_labels(nullptr, 0, 16, 16, 1, output, sizeof(output))==0);
+#endif
     auto start=std::chrono::steady_clock::now();
     for (int i=0;i<100;++i) check(wfc_reward_layout(pixels.data(),1920,1080,7680,1,&scale)==4);
     std::cout << "Native regressions passed; 100 1080p layout reads: " << std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-start).count() << " ms\n";

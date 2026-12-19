@@ -35,6 +35,13 @@ public static class ServiceTests
             var matcher = new RewardMatcher(["Bronco Prime Barrel", "Bronco Prime Blueprint", "Caliban Prime Chassis Blueprint"]);
             Equal("Caliban Prime Chassis Blueprint", matcher.Match("Caliban'PrimeChassis\nBlueprint").Name);
             Equal("Bronco Prime Barrel", matcher.Match("BroncoPrimeBarrel").Name);
+            Equal(true, matcher.IsExact("Bronco Prime Barrel"));
+            Equal(true, matcher.IsExact("Caliban Prime Chassis\nBlueprint"));
+            Equal(false, matcher.IsExact("Bronco Prime Barrei"));
+            Equal(false, matcher.IsExact("Noise Bronco Prime Barrel"));
+            Equal(false, matcher.IsExact("Bronco Prime"));
+            Equal(false, matcher.IsExact(""));
+            Equal(false, new RewardMatcher(["Bronco Prime Barrel", "Bronco Prime-Barrel"]).IsExact("Bronco Prime Barrel"));
             Equal<string?>(null, matcher.Match("Bronco PrimeB").Name);
             Equal<string?>(null, matcher.MatchVariants(["Bronco Prime Barrel", "Bronco Prime Blueprint"]).Name);
             Equal("Bronco Prime Barrel", matcher.MatchVariants(["Bronco Prime Barrei", "Bronco Prime Barrel", "BroncoPrimeBarrel", ""]).Name);

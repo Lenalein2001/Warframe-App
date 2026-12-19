@@ -8,6 +8,11 @@
 #endif
 // All buffers are caller-owned. Functions never retain pointers or throw across the ABI.
 WFC_API int wfc_abi_version() noexcept;
+#ifdef _WIN32
+// One UTF-8 line per card. Zero requests the portable fallback.
+WFC_API int wfc_read_reward_labels(const std::uint8_t* pixels, std::size_t size, int width, int strip_height,
+    int cards, char* output, std::size_t capacity) noexcept;
+#endif
 // Candidate bytes remain valid only during the callback. Return zero to cancel.
 using wfc_memory_candidate = int (*)(const std::uint8_t*, std::size_t, std::size_t, void*);
 using wfc_memory_progress = int (*)(std::uint64_t, void*);

@@ -173,18 +173,23 @@ public sealed partial class CompanionRuntime
                     RefreshFarmingHud();
                     // The cards can already be visible even when the ready marker never arrives.
                     rewardScanDue = 0;
+                    rewardRevealUntil = Environment.TickCount64 + 2500;
+                    rewardReady?.TrySetResult();
+                    rewardReady = new(TaskCreationOptions.RunContinuationsAsynchronously);
                     rewardFallbackAt = Environment.TickCount64 + 6000;
                     rewardRetryUsed = false;
                     opened = true;
                 }
                 if (signal.Value == "ready")
                 {
+                    rewardReady?.TrySetResult();
                     rewardFallbackAt = 0;
                     if (rewardScanDue.HasValue) rewardScanDue = 0;
                 }
             }
             else if (signal.Kind == "rewards-closed")
             {
+                rewardReady?.TrySetResult();
                 rewardScreenId = null;
                 Interlocked.Increment(ref rewardGeneration);
             }
@@ -240,6 +245,7 @@ public sealed partial class CompanionRuntime
         string? lastPath = null;
         while (!stop.IsCancellationRequested)
         {
+            bool revealingRewards = false;
             try
             {
                 var config = GetSettings(); var detected = FindGameProcess();
@@ -267,6 +273,8 @@ public sealed partial class CompanionRuntime
                 if (!Log.ReadingRestartHistory) StartPendingMemoryRead();
                 var now = Environment.TickCount64;
                 StartPendingRewardScan(now, J.B(config["ocr_enabled"]), changes);
+                lock (sync) revealingRewards = rewardScreenId != null && now < rewardRevealUntil &&
+                    J.B(config["ocr_enabled"]) && automaticOcr is { IsCompleted: false };
                 var inspect = inventoryChanged || inventoryPath != lastPath || now >= nextInventoryPoll;
                 lastPath = inventoryPath;
                 if (inspect) nextInventoryPoll = now + (long)GamePollInterval.TotalMilliseconds;
@@ -304,7 +312,7 @@ public sealed partial class CompanionRuntime
             catch (OperationCanceledException) when (stop.IsCancellationRequested) { break; }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException or InventoryException or JsonException or HttpRequestException)
             { Event("Game integration: " + (e is InventoryException ? e.Message : e.GetType().Name), "error"); }
-            try { await changes.Wait(NextGamePollDelay(), stop.Token); } catch (OperationCanceledException) { break; }
+            try { await changes.Wait(NextGamePollDelay(), stop.Token, revealingRewards); } catch (OperationCanceledException) { break; }
         }
         Log.Signal -= LogSignal; Log.Reset -= ResetLogSession;
     }

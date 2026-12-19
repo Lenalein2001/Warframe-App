@@ -24,6 +24,7 @@ public sealed partial class CompanionRuntime
         var next = (gameSession, playingKey ?? registry.Active);
         if (overlayContext == next) return;
         overlayContext = next;
+        rewardReady?.TrySetResult();
         rewardScreenId = null;
         rewardScanDue = null;
         Interlocked.Increment(ref rewardGeneration);
@@ -70,6 +71,8 @@ public sealed partial class CompanionRuntime
     private double rewardOpenedAt;
     private long? rewardScanDue;
     private long rewardFallbackAt;
+    private long rewardRevealUntil;
+    private TaskCompletionSource? rewardReady;
     private bool rewardRetryUsed;
     private Task? automaticOcr;
     internal Func<string, CancellationToken, Task<CapturedScreen>> CaptureRewardFrame { get; set; } = ScreenCapture.Capture;
@@ -87,7 +90,8 @@ public sealed partial class CompanionRuntime
             if (rewardScreenId == null || rewardScanDue is not { } due) return GamePollInterval;
             // A busy scanner may become free between log writes.
             var remaining = due - Environment.TickCount64;
-            return TimeSpan.FromMilliseconds(Math.Min(GamePollInterval.TotalMilliseconds, remaining > 0 ? remaining : 200));
+            var busyDelay = Environment.TickCount64 < rewardRevealUntil ? 60 : 200;
+            return TimeSpan.FromMilliseconds(Math.Min(GamePollInterval.TotalMilliseconds, remaining > 0 ? remaining : busyDelay));
         }
     }
 
@@ -165,13 +169,21 @@ public sealed partial class CompanionRuntime
             do
             {
                 if (generation != Interlocked.Read(ref rewardGeneration)) return new JsonObject();
-                lock (sync) earlyFrame = automatic && Environment.TickCount64 < rewardFallbackAt;
+                Task? ready;
+                lock (sync)
+                {
+                    earlyFrame = automatic && Environment.TickCount64 < rewardFallbackAt;
+                    ready = earlyFrame ? rewardReady?.Task : null;
+                }
                 screen?.Dispose(); screen = savedImage == null ? await CaptureRewardFrame(J.S(config, "screenshot_tool") ?? "auto", cancellation) : ScreenCapture.ReadSaved(savedImage); layout = NativeEngine.Layout(screen.Bitmap, imageScale ?? Log.Scale);
                 if (partial != null && layout?.Cards != J.N(partial, "cards")) return partial;
                 if (layout != null || savedImage != null || !automatic || Environment.TickCount64 >= layoutDeadline) break;
-                // Probe quickly during the reveal, then back off if the game
-                // has yet to confirm that the choices are ready.
-                await Task.Delay(earlyFrame && ++emptyFrames > 2 ? 500 : 250, cancellation);
+                // Wake immediately on the ready marker, even if it arrived
+                // during capture. Back off when the game hasn't drawn cards.
+                var delay = Task.Delay(++emptyFrames <= 2 ? 90 : earlyFrame ? 500 : 250, cancellation);
+                if (ready != null) await Task.WhenAny(ready, delay);
+                else await delay;
+                cancellation.ThrowIfCancellationRequested();
             } while (true);
             if (generation != Interlocked.Read(ref rewardGeneration)) return new JsonObject();
             var view = PlayingView(); var names = view.Catalog.Relics.Values.SelectMany(r => r.Rewards.Values).GroupBy(r => r.Name).Select(g => g.First()).ToDictionary(r => r.Name);
@@ -186,7 +198,12 @@ public sealed partial class CompanionRuntime
                 var left = screen.Bitmap.Width / 2.0 - cards * width / 2 + slot * width;
                 rectangles[slot] = new SKRectI((int)left, (int)(layout == null ? screen.Bitmap.Height * .27 : screen.Bitmap.Height / 2.0 - 150 * unit), (int)(left + width), (int)(layout == null ? screen.Bitmap.Height * .56 : screen.Bitmap.Height / 2.0 - 78 * unit));
             }
-            var labels = layout != null && cards > 1 ? await RewardOcr.ReadLabels(screen.Bitmap, rectangles, ocrExecutable, cancellation) : null;
+            var labels = layout != null && OperatingSystem.IsWindows()
+                ? await RewardOcr.TryFastLabels(screen.Bitmap, rectangles, matcher, cancellation) : null;
+            var engine = labels == null ? "Tesseract" : "Windows OCR";
+            if (generation != Interlocked.Read(ref rewardGeneration)) return new JsonObject();
+            if (labels == null && layout != null && cards > 1)
+                labels = await RewardOcr.ReadLabels(screen.Bitmap, rectangles, ocrExecutable, cancellation);
             // A non-gold theme may have no contrast in the first pass. Try
             // luminance on the entire row before falling back to single cards.
             if (labels != null && labels.All(string.IsNullOrWhiteSpace) && generation == Interlocked.Read(ref rewardGeneration))
@@ -230,7 +247,7 @@ public sealed partial class CompanionRuntime
                 items.Add(J.Node(new { name = reward.Name, uid, inventoryUid = reward.Uid, score = best.Score, slug, have, needed, vaulted = part?.Vaulted, ducats = market.Item(slug)?.Ducats, price = market.Price(slug, maxMinutes: quoteMaxAgeMinutes)?.Sell, slot = layout == null ? (int?)null : slot }));
             }
             string? Best() => items.Where(i => J.N(i, "price") > 0).OrderByDescending(i => J.N(i, "price")).Select(i => J.S(i, "name")).FirstOrDefault();
-            var result = J.Node(new { accountKey, t = started, screenId, items, best = Best(), ocr = string.Join('\n', text), error = items.Count == 0 ? "No reward names could be read." : layout == null ? "Unconfirmed screen: these names are not recorded in history." : null, cards = layout?.Cards, scale = layout?.Scale });
+            var result = J.Node(new { accountKey, t = started, screenId, items, best = Best(), engine, ocr = string.Join('\n', text), error = items.Count == 0 ? "No reward names could be read." : layout == null ? "Unconfirmed screen: these names are not recorded in history." : null, cards = layout?.Cards, scale = layout?.Scale });
             var record = savedImage == null && layout != null && items.Count > 0;
             lock (sync)
             {

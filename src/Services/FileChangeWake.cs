@@ -10,7 +10,7 @@ internal sealed class FileChangeWake : IDisposable
     private FileSystemWatcher? inventory;
     private int failed;
     private int inventoryChanged;
-    private long nextLogWake;
+    private long lastLogWake = -200;
     private bool disposed;
 
     internal void Watch(string? logPath, string? inventoryPath)
@@ -63,16 +63,16 @@ internal sealed class FileChangeWake : IDisposable
 
     internal bool TakeInventoryChange() => Interlocked.Exchange(ref inventoryChanged, 0) != 0;
 
-    internal async Task Wait(TimeSpan timeout, CancellationToken token)
+    internal async Task Wait(TimeSpan timeout, CancellationToken token, bool revealingRewards = false)
     {
         if (!await wake.WaitAsync(timeout, token)) return;
         // Read the first log event after idle immediately. The log reader keeps
         // unfinished lines. Still give inventory writers time to finish a file.
-        // A busy log gets at most one notification wake per 200 ms.
-        const int interval = 200;
-        var delay = Volatile.Read(ref inventoryChanged) != 0 ? interval : nextLogWake - Environment.TickCount64;
+        // Briefly coalesce less during the reveal. This never polls an idle log.
+        var delay = Volatile.Read(ref inventoryChanged) != 0 ? 200 :
+            lastLogWake + (revealingRewards ? 60 : 200) - Environment.TickCount64;
         if (delay > 0) await Task.Delay(TimeSpan.FromMilliseconds(delay), token);
-        nextLogWake = Environment.TickCount64 + interval;
+        lastLogWake = Environment.TickCount64;
         wake.Wait(0);
     }
 

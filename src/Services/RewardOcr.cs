@@ -12,13 +12,45 @@ internal static class RewardOcr
         // the bottom of the artwork, but keep both lines of wrapped names.
         const int labelWidth = 448;
         var scale = labelWidth / (double)labels.Max(r => r.Width);
-        var strips = labels.Select(label =>
-        {
-            label.Top += label.Height / 4;
-            return (label, luminance ? 0 : 4);
-        }).ToArray();
+        var strips = labels.Select(label => (TextArea(label), luminance ? 0 : 4)).ToArray();
         return ReadStrips(frame, strips, scale, executable, cancellation);
     }
+
+    private static SKRectI TextArea(SKRectI label)
+    {
+        label.Top += label.Height / 4;
+        return label;
+    }
+
+    // Run WinRT off the log watcher so a login or screen-close event can
+    // invalidate this read even while Windows is recognizing the labels.
+    internal static Task<string[]?> TryFastLabels(SKBitmap frame, SKRectI[] labels, RewardMatcher matcher,
+        CancellationToken cancellation) => Task.Run(() =>
+    {
+        const int width = 640, padding = 16;
+        var small = labels[0].Width < 242;
+        var height = small ? 110 : 132;
+        var stride = height + 2 * padding;
+        using var sheet = new SKBitmap(width + 2 * padding, stride * labels.Length, SKColorType.Gray8, SKAlphaType.Opaque);
+        using var canvas = new SKCanvas(sheet);
+        // Keep the entire row together, including blank slots. A softer
+        // second pass helps when downsampling has changed the gold lettering.
+        for (var variant = 5; variant <= (small ? 6 : 5); variant++)
+        {
+            canvas.Clear(SKColors.White);
+            for (var i = 0; i < labels.Length; i++)
+            {
+                cancellation.ThrowIfCancellationRequested();
+                using var crop = ScreenCapture.PrepareCrop(frame, TextArea(labels[i]), variant, size: new SKSizeI(width, height));
+                canvas.DrawBitmap(crop, padding, i * stride + padding, new SKSamplingOptions());
+            }
+            var result = NativeEngine.ReadRewardLabels(sheet, labels.Length);
+            cancellation.ThrowIfCancellationRequested();
+            if (result == null) break;
+            if (result.All(matcher.IsExact)) return result;
+        }
+        return null;
+    }, cancellation);
 
     // Keep each alternate contrast treatment of the same card separate in
     // the TSV. This costs one process even when a label needs all four.
