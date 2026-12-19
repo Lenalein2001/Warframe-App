@@ -10,6 +10,7 @@ internal sealed class FileChangeWake : IDisposable
     private FileSystemWatcher? inventory;
     private int failed;
     private int inventoryChanged;
+    private long nextLogWake;
     private bool disposed;
 
     internal void Watch(string? logPath, string? inventoryPath)
@@ -49,6 +50,8 @@ internal sealed class FileChangeWake : IDisposable
         }
     }
 
+    internal void RequestPoll() => Signal(false);
+
     private void Signal(bool isInventory)
     {
         if (isInventory) Interlocked.Exchange(ref inventoryChanged, 1);
@@ -63,9 +66,13 @@ internal sealed class FileChangeWake : IDisposable
     internal async Task Wait(TimeSpan timeout, CancellationToken token)
     {
         if (!await wake.WaitAsync(timeout, token)) return;
-        // A busy log may be written many times per frame. Use a fixed batching
-        // interval so continuous writes cannot postpone reconciliation indefinitely.
-        await Task.Delay(200, token);
+        // Read the first log event after idle immediately. The log reader keeps
+        // unfinished lines. Still give inventory writers time to finish a file.
+        // A busy log gets at most one notification wake per 200 ms.
+        const int interval = 200;
+        var delay = Volatile.Read(ref inventoryChanged) != 0 ? interval : nextLogWake - Environment.TickCount64;
+        if (delay > 0) await Task.Delay(TimeSpan.FromMilliseconds(delay), token);
+        nextLogWake = Environment.TickCount64 + interval;
         wake.Wait(0);
     }
 

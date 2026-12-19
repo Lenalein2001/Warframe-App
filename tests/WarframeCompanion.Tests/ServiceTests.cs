@@ -9,6 +9,36 @@ public static class ServiceTests
     private static JsonNode Json(string value) => JsonNode.Parse(value)!;
     public static void Register(Action<string, Action> test)
     {
+        test("Reward OCR keeps empty slots, multiline text and duplicate rewards in screen order", () =>
+        {
+            static string Word(int y, int h, string text) => $"5\t1\t1\t1\t1\t1\t15\t{y}\t28\t{h}\t90\t{text}\n";
+            var tsv = Word(8, 24, "Lavos Prime") + Word(45, 24, "Blueprint") + Word(220, 22, "Lavos Prime Blueprint");
+            Equal("Lavos Prime Blueprint||Lavos Prime Blueprint|", string.Join('|', RewardOcr.SplitLabels(tsv, 4, 100)));
+            Equal("||Lavos Prime Blueprint|", string.Join('|', RewardOcr.SplitLabels(tsv + Word(93, 18, "noise"), 4, 100)));
+            Equal("|||", string.Join('|', RewardOcr.SplitLabels(tsv + Word(-5, 1, "bad"), 4, 100)));
+        });
+        test("Reward OCR leaves ambiguous labels blank instead of choosing the longest name", () =>
+        {
+            string[] names = ["Bronco Prime Barrel", "Akbronco Prime Barrel", "Bronco Prime Receiver", "Bronco Prime Blueprint"];
+            Equal<string?>(null, OcrReader.Match("Kbronco Prime Barrel", names).Name);
+            Equal<string?>(null, OcrReader.Match("Bronco Prime", names).Name);
+            Equal<string?>(null, OcrReader.Match("Bronco Prime B", names).Name);
+            Equal<string?>(null, OcrReader.Match("Bronco Prime R", names).Name);
+            Equal<string?>(null, OcrReader.Match("Bronco Prime Xyz", names).Name);
+            Equal("Bronco Prime Barrel", OcrReader.Match("Bronco Prime Barrei", names).Name);
+            Equal("Bronco Prime Barrel", OcrReader.Match("Prime X Bronco Prime Barrel", names).Name);
+            Equal<string?>(null, OcrReader.Match(new string('x', 5000), names).Name);
+            Equal("Akbronco Prime Barrel", OcrReader.Match("Akbronco Prime\nBarrel", names).Name);
+        });
+        test("Reward OCR handles joined Prime labels and rejects conflicting contrast passes", () =>
+        {
+            var matcher = new RewardMatcher(["Bronco Prime Barrel", "Bronco Prime Blueprint", "Caliban Prime Chassis Blueprint"]);
+            Equal("Caliban Prime Chassis Blueprint", matcher.Match("Caliban'PrimeChassis\nBlueprint").Name);
+            Equal("Bronco Prime Barrel", matcher.Match("BroncoPrimeBarrel").Name);
+            Equal<string?>(null, matcher.Match("Bronco PrimeB").Name);
+            Equal<string?>(null, matcher.MatchVariants(["Bronco Prime Barrel", "Bronco Prime Blueprint"]).Name);
+            Equal("Bronco Prime Barrel", matcher.MatchVariants(["Bronco Prime Barrei", "Bronco Prime Barrel", "BroncoPrimeBarrel", ""]).Name);
+        });
         test("Active fissures exclude expired and future missions and match held relics across modes", () => WithView((view, _) =>
         {
             const double now = 100;

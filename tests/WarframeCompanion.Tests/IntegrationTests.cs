@@ -1361,7 +1361,8 @@ public static class IntegrationTests
             Check(updates == 1 && notifications == 2 && runtime.History.Entries.Select(row => J.N(J.A(row, "drops").Single(), "price")).SequenceEqual(new long[] { 12, 25 }),
                 "A slow lookup rewrote an older screen or recorded a duplicate");
         }));
-        test("An early reward frame with missing labels retries after readiness without recording twice", () => InDirectory(directory =>
+        foreach (var ready in new[] { "later", "absent", "early" })
+        test($"An early reward frame with missing labels retries once (ready signal: {ready})", () => InDirectory(directory =>
         {
             var log = Path.Combine(directory, "EE.log");
             File.WriteAllText(log, "");
@@ -1379,16 +1380,124 @@ public static class IntegrationTests
                 runtime.CaptureRewardFrame = (_, _) =>
                 {
                     var number = Interlocked.Increment(ref frames);
-                    if (number == 2) File.AppendAllText(log, "ProjectionRewardChoice.lua: Got rewards\n");
+                    if (number == 2 && ready == "later") File.AppendAllText(log, "ProjectionRewardChoice.lua: Got rewards\n");
                     return Task.FromResult(RewardFrame(number >= 3 ? name : null, number >= 2));
                 };
                 var shown = new TaskCompletionSource<OverlayRequest>(TaskCreationOptions.RunContinuationsAsynchronously);
                 runtime.OverlayRequested += request => { Interlocked.Increment(ref requests); shown.TrySetResult(request); };
                 runtime.StartGameWatcher();
-                File.AppendAllText(log, "OpenVoidProjectionRewardScreen\n");
-                var overlay = shown.Task.WaitAsync(TimeSpan.FromSeconds(25)).GetAwaiter().GetResult();
+                File.AppendAllText(log, "OpenVoidProjectionRewardScreen\n" + (ready == "early" ? "ProjectionRewardChoice.lua: Got rewards\n" : ""));
+                var overlay = shown.Task.WaitAsync(TimeSpan.FromSeconds(5)).GetAwaiter().GetResult();
                 Check(frames == 3 && requests == 1 && J.S(J.A(overlay.Result, "items").Single(), "name") == name &&
                     runtime.History.Entries.Count == 1, "Early animation produced a missed or duplicate reward");
+            }
+            finally { runtime.DisposeAsync().AsTask().GetAwaiter().GetResult(); }
+        }));
+        foreach (var scenario in new[] { "solo gold", "two cards", "late label", "unreadable slot without ready event", "white text", "late ready event" })
+        test($"Reward cards preserve their slots and one history entry: {scenario}", () => InDirectory(directory =>
+        {
+            var log = Path.Combine(directory, "EE.log");
+            File.WriteAllText(log, "");
+            var settings = Settings.Defaults();
+            settings["ee_log_path"] = log;
+            new StateStore(Path.Combine(directory, "state.sqlite")).Write("settings", settings);
+            const string first = "Braton Prime Barrel", last = "Bronco Prime Barrel";
+            var frames = 0;
+            var runtime = new CompanionRuntime(directory, offline: true)
+            {
+                FindGameProcess = () => 123,
+                CaptureRewardFrame = (_, _) =>
+                {
+                    var number = Interlocked.Increment(ref frames);
+                    if (scenario == "solo gold") return Task.FromResult(RewardCards([first]));
+                    if (scenario == "two cards") return Task.FromResult(RewardCards([first, last]));
+                    var middle = scenario switch
+                    {
+                        "white text" => last,
+                        "late label" when number > 1 => last,
+                        "late ready event" when number > 2 => last,
+                        _ => null
+                    };
+                    return Task.FromResult(RewardCards([first, middle, first], gold: scenario != "white text"));
+                }
+            };
+            try
+            {
+                var relic = new GameRelic("Lith T1");
+                relic.Rewards["/A"] = new("/A", first, null, null);
+                relic.Rewards["/B"] = new("/B", last, null, null);
+                runtime.Catalog.Relics.Add(relic.Name, relic);
+                var shown = new TaskCompletionSource<OverlayRequest>(TaskCreationOptions.RunContinuationsAsynchronously);
+                var updated = new TaskCompletionSource<JsonNode>(TaskCreationOptions.RunContinuationsAsynchronously);
+                int requests = 0, hidden = 0;
+                runtime.OverlayRequested += request => { Interlocked.Increment(ref requests); shown.TrySetResult(request); };
+                runtime.OverlayUpdated += (_, result) => updated.TrySetResult(result);
+                runtime.OverlayHidden += () => Interlocked.Increment(ref hidden);
+                runtime.StartGameWatcher();
+                var elapsed = System.Diagnostics.Stopwatch.StartNew();
+                var partial = scenario is "unreadable slot without ready event" or "late ready event";
+                File.AppendAllText(log, partial ? "OpenVoidProjectionRewardScreen\n" : "ProjectionRewardChoice.lua: Got rewards\n");
+                var overlay = shown.Task.WaitAsync(TimeSpan.FromSeconds(5)).GetAwaiter().GetResult();
+                var items = J.A(overlay.Result, "items").ToArray();
+                Console.WriteLine($"Overlay requested after {elapsed.ElapsedMilliseconds} ms, {frames} captures, {items.Length} labels");
+                string[] expected = scenario switch
+                {
+                    "solo gold" => [first],
+                    "two cards" => [first, last],
+                    _ when partial => [first, first],
+                    _ => [first, last, first]
+                };
+                var slots = partial ? [0L, 2L] : Enumerable.Range(0, expected.Length).Select(i => (long)i);
+                Check(frames == (partial || scenario == "late label" ? 2 : 1) && runtime.History.Entries.Count == 1 &&
+                    items.Select(i => J.S(i, "name")).SequenceEqual(expected) &&
+                    items.Select(i => J.N(i, "slot", -1)).SequenceEqual(slots), "A reward was skipped, shifted, or recorded twice");
+                if (scenario == "late ready event")
+                {
+                    var hidesBefore = Volatile.Read(ref hidden);
+                    File.AppendAllText(log, "ProjectionRewardChoice.lua: Got rewards\nProjectionRewardChoice.lua: Got rewards\n");
+                    var result = updated.Task.WaitAsync(TimeSpan.FromSeconds(5)).GetAwaiter().GetResult();
+                    Check(frames == 3 && requests == 1 && hidden == hidesBefore &&
+                        J.D(result["t"]) == J.D(overlay.Result["t"]) && J.S(result, "screenId") == J.S(overlay.Result, "screenId") &&
+                        J.A(result, "items").Select(i => J.S(i, "name")).SequenceEqual([first, last, first]) &&
+                        J.A(runtime.History.Entries.Single(), "drops").Count() == 3,
+                        "A late ready event lost the middle reward, duplicated history or reopened the overlay");
+                }
+                else if (partial)
+                {
+                    runtime.LogSignal(new("login", "Other fixture", "1234567890abcdef12345678", Historical: true));
+                    using var scanner = new SemaphoreSlim(1);
+                    Check(!runtime.IsScanOverlayCurrent("rewards", overlay.Result) && !runtime.TryReserveRewardScan(long.MaxValue, scanner) &&
+                        !updated.Task.IsCompleted, "A pending completion crossed an account switch");
+                }
+            }
+            finally { runtime.DisposeAsync().AsTask().GetAwaiter().GetResult(); }
+        }));
+        test("A blank ready screen stops after one retry and writes no history", () => InDirectory(directory =>
+        {
+            var log = Path.Combine(directory, "EE.log");
+            File.WriteAllText(log, "");
+            var settings = Settings.Defaults();
+            settings["ee_log_path"] = log;
+            new StateStore(Path.Combine(directory, "state.sqlite")).Write("settings", settings);
+            int frames = 0, requests = 0;
+            var runtime = new CompanionRuntime(directory, offline: true)
+            {
+                FindGameProcess = () => 123,
+                CaptureRewardFrame = (_, _) =>
+                {
+                    Interlocked.Increment(ref frames);
+                    return Task.FromResult(RewardFrame(null));
+                }
+            };
+            try
+            {
+                runtime.OverlayRequested += _ => Interlocked.Increment(ref requests);
+                runtime.StartGameWatcher();
+                File.AppendAllText(log, "ProjectionRewardChoice.lua: Got rewards\n");
+                var query = new Dictionary<string, string>();
+                Check(SpinWait.SpinUntil(() => J.S(runtime.Get("rewards", query), "error") != null, TimeSpan.FromSeconds(15)),
+                    "Unrecognized labels kept retrying");
+                Check(frames == 2 && requests == 0 && runtime.History.Entries.Count == 0, "Blank screen was recorded or retried too often");
             }
             finally { runtime.DisposeAsync().AsTask().GetAwaiter().GetResult(); }
         }));
@@ -1436,19 +1545,26 @@ public static class IntegrationTests
             catch (InventoryException) { }
         });
     }
-    private static CapturedScreen RewardFrame(string? name, bool showCards = true)
+    private static CapturedScreen RewardFrame(string? name, bool showCards = true) => RewardCards([name], showCards, gold: false);
+
+    private static CapturedScreen RewardCards(string?[] labels, bool showCards = true, bool gold = true)
     {
         var bitmap = new SkiaSharp.SKBitmap(1920, 1080, SkiaSharp.SKColorType.Bgra8888, SkiaSharp.SKAlphaType.Opaque);
         using var canvas = new SkiaSharp.SKCanvas(bitmap);
         using var paint = new SkiaSharp.SKPaint { Color = SkiaSharp.SKColors.White };
         canvas.Clear(SkiaSharp.SKColors.Black);
-        if (showCards) canvas.DrawRect(844, 476, 232, 4, paint);
-        if (name != null)
+        var left = (1920 - 242 * labels.Length) / 2;
+        for (var i = 0; i < labels.Length; i++)
         {
+            var x = left + 242 * i;
+            paint.Color = SkiaSharp.SKColors.White;
+            if (showCards) canvas.DrawRect(x + 5, 476, 232, 4, paint);
+            if (labels[i] is not { } name) continue;
+            if (gold) paint.Color = new SkiaSharp.SKColor(220, 182, 78);
             using var stream = typeof(IntegrationTests).Assembly.GetManifestResourceStream("OcrTestFont.ttf")!;
             using var typeface = SkiaSharp.SKTypeface.FromStream(stream);
             using var font = new SkiaSharp.SKFont(typeface, 21);
-            canvas.DrawText(name, 855, 447, SkiaSharp.SKTextAlign.Left, font, paint);
+            canvas.DrawText(name, x + 16, 447, SkiaSharp.SKTextAlign.Left, font, paint);
         }
         return new(bitmap, 0, 0);
     }
@@ -1466,7 +1582,7 @@ public static class IntegrationTests
         }
     }
 
-    public static void RegisterRewardImage(Action<string, Action> test, string path, string cachePath, string[]? expected, bool openOnly)
+    public static void RegisterRewardImage(Action<string, Action> test, string path, string cachePath, string[]? expected, bool openOnly, int? width)
     {
         test("External reward screenshot through automatic log trigger, OCR, history and overlay", () => InDirectory(directory =>
         {
@@ -1477,10 +1593,23 @@ public static class IntegrationTests
             settings["ee_log_path"] = log;
             new StateStore(Path.Combine(directory, "state.sqlite")).Write("settings", settings);
             var frames = 0;
+            var elapsed = new System.Diagnostics.Stopwatch();
+            long captureStarted = 0;
             var runtime = new CompanionRuntime(directory, offline: true)
             {
                 FindGameProcess = () => 123,
-                CaptureRewardFrame = (_, _) => { Interlocked.Increment(ref frames); return Task.FromResult(ScreenCapture.ReadSaved(path)); }
+                CaptureRewardFrame = (_, _) =>
+                {
+                    Interlocked.Increment(ref frames);
+                    captureStarted = elapsed.ElapsedMilliseconds;
+                    if (width == null) return Task.FromResult(ScreenCapture.ReadSaved(path));
+                    using var original = ScreenCapture.ReadSaved(path);
+                    var bitmap = original.Bitmap;
+                    if (width < 640 || width > bitmap.Width) throw new ArgumentOutOfRangeException(nameof(width));
+                    var scaled = bitmap.Resize(bitmap.Info.WithSize(width.Value, bitmap.Height * width.Value / bitmap.Width),
+                        new SkiaSharp.SKSamplingOptions(SkiaSharp.SKCubicResampler.Mitchell));
+                    return Task.FromResult(new CapturedScreen(scaled, 0, 0));
+                }
             };
             try
             {
@@ -1488,7 +1617,7 @@ public static class IntegrationTests
                 var shown = new TaskCompletionSource<OverlayRequest>(TaskCreationOptions.RunContinuationsAsynchronously);
                 runtime.OverlayRequested += request => shown.TrySetResult(request);
                 runtime.StartGameWatcher();
-                var elapsed = System.Diagnostics.Stopwatch.StartNew();
+                elapsed.Start();
                 File.AppendAllText(log, openOnly ? "OpenVoidProjectionRewardScreen\n" : "OpenVoidProjectionRewardScreen\nProjectionRewardChoice.lua: Got rewards\nProjectionRewardChoice.lua: Got rewards\n");
                 if (!shown.Task.Wait(TimeSpan.FromSeconds(20)))
                 {
@@ -1498,9 +1627,16 @@ public static class IntegrationTests
                 var overlay = shown.Task.GetAwaiter().GetResult();
                 var recognized = J.A(overlay.Result, "items").Select(item => J.S(item, "name")).ToArray();
                 Console.WriteLine($"Overlay requested after {elapsed.ElapsedMilliseconds} ms: " + string.Join(" | ", recognized));
+                Console.WriteLine($"Capture started after {captureStarted} ms");
                 Check(overlay.Kind == "rewards" && overlay.Result["error"] == null, "Reward overlay requested with an error");
                 Check(runtime.History.Entries.Count == 1 && Volatile.Read(ref frames) == 1, "Duplicate capture or reward history entry");
-                if (expected != null) Check(recognized.SequenceEqual(expected), "Recognized rewards do not match expected slot order");
+                if (expected != null)
+                {
+                    Check(recognized.SequenceEqual(expected), "Recognized rewards do not match expected slot order");
+                    Check(J.N(overlay.Result, "cards") == expected.Length &&
+                        J.A(overlay.Result, "items").Select(item => J.N(item, "slot", -1)).SequenceEqual(Enumerable.Range(0, expected.Length).Select(i => (long)i)),
+                        "A recognized reward moved to the wrong card");
+                }
             }
             finally { runtime.DisposeAsync().AsTask().GetAwaiter().GetResult(); }
         }));

@@ -174,6 +174,7 @@ public sealed partial class CompanionRuntime
                     // The cards can already be visible even when the ready marker never arrives.
                     rewardScanDue = 0;
                     rewardFallbackAt = Environment.TickCount64 + 6000;
+                    rewardRetryUsed = false;
                     opened = true;
                 }
                 if (signal.Value == "ready")
@@ -265,7 +266,7 @@ public sealed partial class CompanionRuntime
                 Log.PollPath(logPath, deferReplacement: awaitingRestart);
                 if (!Log.ReadingRestartHistory) StartPendingMemoryRead();
                 var now = Environment.TickCount64;
-                StartPendingRewardScan(now, J.B(config["ocr_enabled"]));
+                StartPendingRewardScan(now, J.B(config["ocr_enabled"]), changes);
                 var inspect = inventoryChanged || inventoryPath != lastPath || now >= nextInventoryPoll;
                 lastPath = inventoryPath;
                 if (inspect) nextInventoryPoll = now + (long)GamePollInterval.TotalMilliseconds;

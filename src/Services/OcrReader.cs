@@ -13,23 +13,7 @@ public static class OcrReader
         return NativeEngine.Similarity(a, b);
     }
     public static string Normalize(string value) => Regex.Replace(value.ToLowerInvariant(), "[^a-z0-9]", "");
-    public static (string? Name, double Score) Match(string text, IEnumerable<string> names)
-    {
-        static string[] Tokens(string value) => Regex.Replace(value.ToLowerInvariant(), "[^a-z0-9 ]", " ").Split(' ', StringSplitOptions.RemoveEmptyEntries);
-        var words = Tokens(text); if (words.Length == 0) return (null, 0);
-        var entries = names.Select(name => (Name: name, Tokens: Tokens(name))).Where(n => n.Tokens.Length > 0).ToArray();
-        var heads = entries.Select(e => e.Tokens[0]).Distinct().ToArray(); var candidates = new HashSet<string>();
-        foreach (var word in words.Distinct()) foreach (var head in heads.Select(h => (Head: h, Score: Similarity(h, word))).Where(h => h.Score >= .7).OrderByDescending(h => h.Score).ThenByDescending(h => h.Head, StringComparer.Ordinal).Take(3)) candidates.Add(head.Head);
-        var hits = new List<(string Name, double Score)>();
-        foreach (var entry in entries.Where(e => candidates.Contains(e.Tokens[0])))
-        {
-            var wanted = string.Join(' ', entry.Tokens); var need = entry.Name.Length <= 6 ? .95 : .72; var best = 0.0;
-            foreach (var width in new[] { Math.Max(1, entry.Tokens.Length - 1), entry.Tokens.Length, entry.Tokens.Length + 1 }.Distinct())
-                for (var start = 0; start < Math.Max(1, words.Length - width + 1); start++) { var value = string.Join(' ', words.Skip(start).Take(width)); if (2.0 * Math.Min(value.Length, wanted.Length) / (value.Length + wanted.Length) < need) continue; best = Math.Max(best, Similarity(value, wanted)); }
-            if (best >= need) hits.Add((entry.Name, best));
-        }
-        var hit = hits.OrderByDescending(h => Math.Round(h.Score, 2)).ThenByDescending(h => h.Name.Length).ThenBy(h => h.Name, StringComparer.Ordinal).FirstOrDefault(); return hit.Name == null ? (null, 0) : hit;
-    }
+    public static (string? Name, double Score) Match(string text, IEnumerable<string> names) => new RewardMatcher(names).Match(text);
     public static ParsedRiven ParseRiven(string text, IEnumerable<string> weapons)
     {
         var list = weapons.ToArray(); var weapon = list.Where(w => Regex.IsMatch(text, @"(?<!\w)" + Regex.Escape(w) + @"(?!\w)", RegexOptions.IgnoreCase)).OrderByDescending(w => w.Length).FirstOrDefault();

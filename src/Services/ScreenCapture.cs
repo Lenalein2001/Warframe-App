@@ -79,23 +79,20 @@ public static class ScreenCapture
         }
         finally { if (File.Exists(path)) File.Delete(path); }
     }
-    public static async Task<string> Text(SKBitmap bitmap, SKRectI rectangle, int mode, int variant, CancellationToken cancellation, string? executable = null)
+    internal static SKBitmap PrepareCrop(SKBitmap bitmap, SKRectI rectangle, int variant, double scale = 2)
     {
-        var tesseract = executable ?? Which("tesseract") ?? throw new InventoryException("Install the optional OCR files in Settings to read the screen.");
         rectangle.Intersect(new SKRectI(0, 0, bitmap.Width, bitmap.Height)); if (rectangle.Width < 2 || rectangle.Height < 2) throw new InventoryException("OCR crop lies outside the screenshot.");
         using var crop = new SKBitmap(); if (!bitmap.ExtractSubset(crop, rectangle)) throw new InventoryException("OCR crop failed.");
         using var prepared = crop.Copy(SKColorType.Bgra8888); NativeEngine.Prepare(prepared, variant);
-        using var scaled = prepared.Resize(new SKImageInfo(crop.Width * 2, crop.Height * 2, SKColorType.Bgra8888), new SKSamplingOptions(SKCubicResampler.CatmullRom));
-        var path = Path.Combine(Path.GetTempPath(), "warframe-ocr-" + Guid.NewGuid().ToString("N") + ".ppm");
-        try {
-            // PPM preserves the exact RGB pixels without encoding and decoding PNG.
-            await using (var file = new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.None, 65536, true))
-            {
-                await file.WriteAsync(PpmHeader(scaled), cancellation);
-                await file.WriteAsync(NativeEngine.Rgb(scaled), cancellation);
-            }
-            return await Run(tesseract, [path, "stdout", ..EnglishDataArgs(tesseract), "--psm", mode.ToString(System.Globalization.CultureInfo.InvariantCulture)], cancellation); }
-        finally { if (File.Exists(path)) File.Delete(path); }
+        return prepared.Resize(new SKImageInfo((int)Math.Round(crop.Width * scale), (int)Math.Round(crop.Height * scale), SKColorType.Bgra8888), new SKSamplingOptions(SKCubicResampler.CatmullRom))
+            ?? throw new InventoryException("Could not resize the OCR crop.");
+    }
+    public static async Task<string> Text(SKBitmap bitmap, SKRectI rectangle, int mode, int variant, CancellationToken cancellation, string? executable = null)
+    {
+        var tesseract = executable ?? Which("tesseract") ?? throw new InventoryException("Install the optional OCR files in Settings to read the screen.");
+        using var scaled = PrepareCrop(bitmap, rectangle, variant);
+        return await Run(tesseract, ["stdin", "stdout", ..EnglishDataArgs(tesseract), "--psm", mode.ToString(System.Globalization.CultureInfo.InvariantCulture)],
+            cancellation, input: [PpmHeader(scaled), NativeEngine.Rgb(scaled)]);
     }
     internal static string[] EnglishDataArgs(string tesseract)
     {

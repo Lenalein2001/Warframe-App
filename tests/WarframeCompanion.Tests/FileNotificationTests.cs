@@ -101,6 +101,21 @@ internal static class FileNotificationTests
             Check(fixture.Snapshots.History(Account).Count == 2, "Reconciliation saved redundant observations");
         });
 
+        test("File notifications wake immediately after idle and throttle a burst", () =>
+        {
+            using var wake = new FileChangeWake();
+            wake.RequestPoll();
+            Check(wake.Wait(LongPoll, CancellationToken.None).IsCompletedSuccessfully, "The first event waited for another log write");
+            wake.RequestPoll();
+            var trailing = wake.Wait(LongPoll, CancellationToken.None);
+            Check(!trailing.IsCompleted, "A burst caused back-to-back polls");
+            for (var i = 0; i < 10; i++) wake.RequestPoll();
+            Check(trailing.Wait(NotificationDeadline), "The burst never reached the reader");
+            using var stop = new CancellationTokenSource();
+            var idle = wake.Wait(LongPoll, stop.Token);
+            Check(!idle.IsCompleted, "Batched events woke the reader again");
+            stop.Cancel();
+        });
         test("File notifications keep the timed fallback and cancellation without a watch", () =>
         {
             using var wake = new FileChangeWake();

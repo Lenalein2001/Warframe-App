@@ -245,7 +245,10 @@ if (Option("--verify-update-download") is { } updateVersion)
         });
         if (!opened) throw new Exception("Installer did not reach the verified handoff");
     });
-if (Option("--reward-image") is { } rewardImage) IntegrationTests.RegisterRewardImage(Test, rewardImage, Option("--cache") ?? throw new ArgumentException("--cache is required"), Option("--expected-rewards")?.Split('|'), args.Contains("--open-only"));
+if (Option("--reward-image") is { } rewardImage)
+    IntegrationTests.RegisterRewardImage(Test, rewardImage, Option("--cache") ?? throw new ArgumentException("--cache is required"),
+        Option("--expected-rewards")?.Split('|'), args.Contains("--open-only"),
+        Option("--reward-width") is { } width ? int.Parse(width) : null);
 if (Option("--live-memory-directory") is { } liveDirectory) IntegrationTests.RegisterLiveMemory(Test, liveDirectory);
 if (Option("--filter") is { } filter) tests.RemoveAll(test => !test.Item1.Contains(filter, StringComparison.OrdinalIgnoreCase));
 if (tests.Count == 0) throw new ArgumentException("No tests matched the filter.");
