@@ -1,5 +1,77 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { filterRelics } from "../web/js/relic-filters.js";
+
+const frames = [
+  { name: "Ash Prime", parts: [{ uid: "ash-bp", missing: 1 }, { uid: "ash-sys", missing: 0 }] },
+  { name: "Nova Prime", parts: [{ uid: "nova", missing: null }] }
+];
+const reward = (uid, name, rarity) => ({ uid, name, rarity });
+const rows = [
+  ["Lith A10", reward("ash-sys", "Ash Prime Systems Blueprint", "Common"), reward("nova", "Nova Prime Blueprint", "Rare")],
+  ["Lith A2", reward("ash-bp", "Ash Prime Blueprint", "Rare")],
+  ["Meso B1", reward("weapon", "Ash Prime Blade", "Rare")],
+  ["Axi C1", reward("nova", "Nova Prime Blueprint", "Uncommon")],
+  ["Neo D1", reward("ash-sys", "Ash Prime Systems Blueprint", "Uncommon"), reward("weapon", "Ash Prime Blade", "Rare")],
+  ["Requiem I"]
+].map(([name, ...rewards]) => ({ name, era: name.split(" ")[0], rewards, ev: {}, vaulted: name === "Lith A2" }));
+const select = filters => filterRelics(rows, frames, { q: "", sort: "name", ...filters }, new Map([["Lith", [{}]]]));
+const names = filters => select(filters).map(row => row.relic.name);
+
+test("frame and rarity must refer to the same reward, even on multi-frame relics", () => {
+  assert.deepEqual(names({ frame: "Ash Prime", rarity: "Rare" }), ["Lith A2"]);
+  assert.deepEqual(names({ frame: "*", rarity: "Rare" }), ["Lith A2", "Lith A10"]);
+  assert.deepEqual(names({ frame: "Ash Prime", q: "nova" }), []);
+  assert.deepEqual(names({ frame: "Nova Prime", q: "lith" }), ["Lith A10"]);
+  assert.deepEqual(names({ rarity: "Rare", q: "blade" }), ["Meso B1", "Neo D1"]);
+  assert.deepEqual(names({ frame: "*", open: true, unvaulted: true, era: "Omnia" }), ["Lith A10"]);
+  assert.deepEqual(names({ missing: true }), ["Lith A2"]);
+  assert.deepEqual(names({ missing: true, frame: "Nova Prime" }), []);
+});
+
+test("rarity order follows the selected frame and preserves one row per relic", () => {
+  assert.deepEqual(names({ frame: "Ash Prime", sort: "rare" }), ["Lith A2", "Neo D1", "Lith A10"]);
+  assert.deepEqual(names({ frame: "Ash Prime", sort: "common" }), ["Lith A10", "Neo D1", "Lith A2"]);
+  assert.deepEqual(names({ sort: "frame" }), ["Lith A2", "Lith A10", "Neo D1", "Axi C1", "Meso B1", "Requiem I"]);
+  assert.deepEqual(names({ frame: "*", sort: "rare" }), ["Lith A2", "Lith A10", "Neo D1", "Axi C1"]);
+  assert.deepEqual(names({ frame: "*", sort: "need" })[0], "Lith A2");
+  assert.equal(select({ frame: "*", q: "A10" })[0].spotlight.length, 2);
+  assert.equal(select({ frame: "*", sort: "rare", q: "A10" })[0].spotlight[0].frame, "Nova Prime");
+});
+
+test("owned odds compare one opening of the same matching rewards at each held refinement", () => {
+  const common = { ...reward("ash-sys", "Ash Prime Systems", "Common"), chance: { Intact: 25.33, Exceptional: 23.33, Flawless: 20, Radiant: 16.67 } };
+  const rare = { ...reward("ash-bp", "Ash Prime Blueprint", "Rare"), chance: { Intact: 2, Exceptional: 4, Flawless: 6, Radiant: 10 } };
+  const weapon = { ...rare, uid: "blade", name: "Prime Blade" };
+  const catalog = [
+    { name: "Lith A1", counts: { Intact: 18, Radiant: 1 }, rewards: [common, rare, weapon] },
+    { name: "Lith A2", counts: { Exceptional: 1, Flawless: 5, Radiant: 0 }, rewards: [rare, weapon] },
+    { name: "Lith A3", counts: {}, rewards: [rare] },
+    { name: "Lith A4", counts: { Intact: 999 }, rewards: [rare] }
+  ];
+  const rank = filters => filterRelics(catalog, frames, { q: "", sort: "chance", ...filters }, new Map());
+  const top = rank({})[0];
+  assert.equal(top.spotlight.length, 2);
+  assert.deepEqual(top.odds, [{ tier: "Intact", chance: 27.33 }, { tier: "Radiant", chance: 26.67 }]);
+  assert.deepEqual(rank({ frame: "Ash Prime", rarity: "Rare" }).map(r => r.chance), [10, 6, 2, null]);
+  assert.deepEqual(rank({ missing: true }).map(r => r.chance), [10, 6, 2, null]);
+  assert.deepEqual(rank({ q: "blade" }).map(r => r.chance), [10, 6]);
+  assert.equal(rank({ q: "lith a1" })[0].chance, 27.33);
+  assert.equal(rank({ q: "systems" })[0].chance, 25.33);
+  assert.equal(rank({ rarity: "Rare" })[1].odds[1].chance, 8);
+});
+
+test("incomplete odds cannot outrank confirmed drops, even when a partial sum is high", () => {
+  const relic = (name, a, b) => ({ name, counts: { Radiant: 1, Flawless: 2 }, rewards: [
+    { ...reward("ash-bp", "Ash Prime Blueprint", "Rare"), chance: { Radiant: a, Flawless: 6 } },
+    { ...reward("ash-sys", "Ash Prime Systems", "Common"), chance: { Radiant: b, Flawless: 20 } }
+  ] });
+  const catalog = [relic("Lith A1", 99, null), relic("Lith A2", 99, 2), relic("Lith A3", -2, 20),
+    relic("Lith A4", 10, 16), relic("Lith A5", 75, 25.01), relic("Lith A6", 10, undefined)];
+  const ranked = filterRelics(catalog, frames, { q: "", sort: "chance" }, new Map());
+  assert.deepEqual(ranked.map(r => r.chance), [100, 26, null, null, null, null]);
+  assert.deepEqual(ranked[1].odds.map(o => o.tier), ["Flawless", "Radiant"]);
+});
 
 function surface(t) {
   const nodes = new Map();

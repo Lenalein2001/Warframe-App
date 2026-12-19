@@ -297,6 +297,28 @@ input[type=number] { width: 90px; }
 .meta { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; font-size: 13px; color: var(--muted); }
 
 /* ------------------------------------------------------------------ fissures */
+.relic-page { container-type: inline-size; }
+.relic-filters { display: grid; grid-template-columns: 1.2fr 1.15fr .85fr 1fr 1.3fr; gap: 10px; margin-bottom: 12px; }
+@container (max-width: 930px) {
+  .relic-filters { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .relic-filters label:first-child { grid-column: 1 / -1; }
+}
+@container (max-width: 760px) {
+  .relic-filters { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@container (max-width: 410px) {
+  .relic-filters { grid-template-columns: minmax(0, 1fr); }
+}
+.relic-filters label { display: grid; gap: 4px; min-width: 0; color: var(--muted); font-size: 13px; }
+.relic-filters :is(input, select) { width: 100%; font-size: 14px; }
+.relic-odds { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; margin-top: 12px; color: var(--muted); font-size: 13px; font-variant-numeric: tabular-nums; }
+.relic-odds strong { font-size: 16px; color: var(--text); }
+.relic-page .relic-targets { display: grid; gap: 8px; list-style: none; padding: 10px 12px; margin: 12px 0 0; background: var(--panel-2); border-radius: var(--radius); }
+.relic-targets strong { font-size: 14px; }
+.relic-targets li > div { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; margin-top: 4px; color: var(--text-2); font-size: 13px; font-variant-numeric: tabular-nums; }
+.relic-tier { font-weight: 600; }
+.relic-tier[data-tier="Rare"] { color: var(--gold-2); }
+.relic-tier[data-tier="Uncommon"] { color: var(--text); }
 .relic-guide { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr)); gap: 12px; }
 .relic-entry { min-width: 0; padding: 16px; margin: 0; overflow-wrap: anywhere; }
 .relic-title, .relic-meta { display: flex; align-items: center; gap: 10px; }

@@ -78,7 +78,7 @@
     ]
   },
   "web": {
-    "web/css/app.css": "7b4c8f4368f3cf60b2669767d296bb25e1f198a6632a29d0b60ecbead234e6ae",
+    "web/css/app.css": "28866b96facaebaf201dc67a707e40b9bade71c1ff1749b40a3c252930c60c24",
     "web/css/appearance.css": "6a16a63ac4298e498f0f9d8f5a936ea49c40c2a41ef58e4511925a3949b829c1",
     "web/css/farming-overlay.css": "5922b113a9938c9ae0d97859139e8e861ef4370a4747805dbeeecfdc9ff8d5fc",
     "web/css/overlay-preview.css": "c439bee568b4c69a0708682e812cbde193971a84c2cb070ed21442003c8cbbc2",
@@ -131,13 +131,14 @@
     "web/js/pages/kim.js": "c2a7dc7fd48275ed23a0ce7d18067a03d61f3f9aae8bb976200f36e43f4f9a55",
     "web/js/pages/market.js": "520a426bd912b1bf31c202a876ad8e48a17e303aafdd60cae516aa8b588486bf",
     "web/js/pages/mastery.js": "728e6938970ea34fff4910cb7b949eafdaf374380129dbba0880c1ac0f9b1010",
-    "web/js/pages/primes.js": "10ec93f5ed92d680e99bcceb224be4534da74d359dbe75c3d89b335e729838fc",
-    "web/js/pages/relics.js": "670ef355b9210d2fa8a7e4790c1b6ba0e367a6474cb7eaa07022c67e2bce25b9",
+    "web/js/pages/primes.js": "8cfa9939dbef622fe4ba63ea5eb1e59f4157ba94c2548ab0bd92360135935921",
+    "web/js/pages/relics.js": "046a903e5df0135ae29549ae6dfd94d8bfacebb2548a80416ac91e89199c813e",
     "web/js/pages/rivens.js": "dfddf0e94b6c252b7baad7f5b637085929c62425aff8931a059d35c9e63cd46b",
     "web/js/pages/settings.js": "48966a9821199a11939abcada2065a54e70e65f6908265f8e4da6ce4039845ba",
     "web/js/pages/standing.js": "9753b4af081f03ef82f37127d089011867bd3afb346e4208beb2d46c837f07a2",
     "web/js/pages/world.js": "e936b302f447bf7fc475a6881b0cf7d51162c253782a98c233abb89a6d1385eb",
     "web/js/palette.js": "8a696245df58212777524ea7e61fd0981d4b8f0d898af0ff1dc1203b58dfcd24",
+    "web/js/relic-filters.js": "8f2996f11b6decd392b29a4a44a273ec8f487a4fc10782d8529672f4466a761b",
     "web/js/relic-locations.js": "d7585f6858ee6ad0f9c44c90a759cc10d83bd347adcb4875fa6c69e0dacb641a",
     "web/licenses.html": "5c97240bc3af5861101b1d384d43a634311dac4ee71ba67b968080f783a5c4be",
     "web/overlay.html": "244c91c396f1857da8069c96e0a4701ce5989a6590693f1adb003b03febe11c7"

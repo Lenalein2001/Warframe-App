@@ -180,6 +180,18 @@ public sealed partial class GameView(Catalog catalog, InventorySnapshot? invento
             : uid.Contains("/Weapons/", StringComparison.Ordinal) || uid.Contains("/Powersuits/", StringComparison.Ordinal) ? "Weapons"
             : new[] { "/Resources/", "/MiscItems/", "/Research/" }.Any(p => uid.Contains(p, StringComparison.Ordinal)) ? "Resources" : "Other", icon);
     }
+    // Send the frame index once, including parts from relics the player doesn't
+    // own. Component IDs have already been resolved to their blueprint aliases.
+    internal JsonArray RelicFrames() => J.Array(Catalog.Items.Values
+        .Where(item => item.IsPrime && item.Category == "Warframes")
+        .Select(item => new
+        {
+            name = item.Name,
+            parts = item.Components.Where(c => c.Kind == "part" && Catalog.Parts.GetValueOrDefault(c.Uid)?.Relics.Count > 0)
+                .Select(c => new { uid = c.Uid, missing = RewardBalance(c.Uid, Catalog.Parts[c.Uid]).Needed }).ToArray()
+        })
+        .Where(frame => frame.parts.Length != 0).OrderBy(frame => frame.name, StringComparer.OrdinalIgnoreCase));
+
     public JsonObject RelicRow(GameRelic relic, Dictionary<string, long>? needed = null)
     {
         needed ??= NeededParts(); var counts = relic.Uids.ToDictionary(p => p.Key, p => Count(p.Value)); var total = counts.Values.Sum();

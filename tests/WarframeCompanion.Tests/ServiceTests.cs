@@ -33,6 +33,30 @@ public static class ServiceTests
             Equal(false, J.B(WorldService.Fissures(view, null, null, null, now)["available"]));
             Equal(true, J.B(WorldService.Fissures(view, null, Json("""{"fissures":[]}"""), null, now)["available"]));
         }));
+        test("Relic frame filters follow blueprint aliases and wait for confirmed shortages", () => WithView((view, manual) =>
+        {
+            var catalog = view.Catalog;
+            var frame = catalog.Items["/Frame"];
+            var part = frame.Components.Single();
+            catalog.Items["/Weapon"] = new() { Uid = "/Weapon", Name = "Tool Prime", Category = "Primary",
+                Kind = "Rifle", IsPrime = true, Components = [part] };
+            JsonNode Drop(GameView v)
+            {
+                var target = J.A(v.RelicFrames()).Single();
+                Equal("Test Prime", J.S(target, "name"));
+                return J.A(target, "parts").Single();
+            }
+            var baseline = view.Inventory! with { Complete = true, FoundryCaptured = true };
+            var confirmed = new GameView(catalog, baseline, null, manual, view.Market);
+            Equal(J.S(J.A(confirmed.RelicRow(catalog.Relics["Lith T1"]), "rewards").Single(), "uid"), J.S(Drop(confirmed), "uid"));
+            Equal(0L, J.N(Drop(confirmed), "missing", -1));
+            baseline.Counts.Clear();
+            Equal(1L, J.N(Drop(confirmed), "missing", -1));
+            Equal(0, confirmed.Relics(true).Count);
+            Equal(true, Drop(new(catalog, null, null, manual, view.Market))["missing"] == null);
+            Equal(true, Drop(new(catalog, baseline with { FoundryCaptured = false }, null, manual, view.Market))["missing"] == null);
+            Equal(true, Drop(new(catalog, baseline, null, manual, view.Market) { Pending = [new("pick", 105, part.Uid, [])] })["missing"] == null);
+        }));
         test("Relic guide shows an obtainable location with the same rotation as the details", () => WithView((view, _) =>
         {
             view.Catalog.Drops = DropIndex.Build(new Dictionary<string,JsonNode> {
@@ -370,9 +394,17 @@ public static class ServiceTests
                 ["ExportRewards"] = Json("""{"/Table":[[{"type":"/Lotus/StoreItems/Recipes/FrameBlueprint","rarity":"RARE"}]]}"""),
                 ["drops_relics"] = Json("""{"relics":[{"tier":"Lith","relicName":"T1","state":"Intact","rewards":[{"itemName":"Test Prime Blueprint","chance":2}]}]}""")
             };
+            var mixed = raw.ToDictionary(entry => entry.Key, entry => entry.Value.DeepClone());
+            mixed["Relics"]!.AsArray().Add(Json("""{"uniqueName":"/Other","name":"Meso V1 Intact","vaulted":false,"rewards":[{"item":{"uniqueName":"/Weapon","name":"Saved Prime Barrel"},"rarity":"Common","chance":25.33}]}"""));
+            mixed["ExportRelics"]["/Other"] = Json("""{"era":"Meso","category":"V1","quality":"VPQ_BRONZE","rewardManifest":"/Table"}""");
             CatalogLoader.RepairRelics(raw); var cat = Catalog.Build(raw);
             Equal("Test Prime Blueprint", cat.Relics["Lith T1"].Rewards.Values.Single().Name);
             Equal(2.0, cat.Relics["Lith T1"].Rewards.Values.Single().Chance["Intact"]);
+            CatalogLoader.RepairRelics(mixed);
+            var repaired = Catalog.Build(mixed);
+            Equal(1, repaired.Relics["Lith T1"].Rewards.Count);
+            Equal("Saved Prime Barrel", repaired.Relics["Meso V1"].Rewards.Values.Single().Name);
+            Equal(false, repaired.Relics["Meso V1"].Vaulted);
         });
         test("Mastery thresholds include Legendary ranks and negative XP is clamped", () =>
         {

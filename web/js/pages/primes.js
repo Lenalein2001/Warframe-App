@@ -66,6 +66,8 @@ export default {
           <div class="row"><b class="grow">${!data.inventoryKnown ? "Awaiting inventory" : r.complete ? "All parts collected" : `${fmt(r.have)} of ${fmt(r.need)} parts held`}</b>${r.setPrice != null ? `<span title="Set price">${plat(r.setPrice)}</span>` : ""}</div>
           ${data.inventoryKnown ? `<div class="bar thin"><i style="width:${Math.min(100, Math.max(0, 100*r.have/Math.max(1,r.need)))}%"></i></div>` : ""}
           ${missing.length ? `<div class="prime-missing"><span>Still needed</span><ul>${missing.map(p => missingPart(r, p)).join("")}</ul></div>` : ""}
+          ${r.category === "Warframes" && r.parts.some(p => p.relics?.length)
+            ? `<a href="#relics?frame=${encodeURIComponent(r.name)}&amp;scope=all" aria-label="Find relics for ${esc(r.name)}">Find relics</a>` : ""}
           ${tracked.has(r.uid) ? `<a href="#farming?item=${encodeURIComponent("task:"+r.uid)}">View farming goal</a>` :
           data.accountKey ? `<button type="button" class="ghost" data-track="${esc(r.uid)}">Add to farming</button>` : ""}</article>`;
       }).join("") || '<p role="status">No matching Prime sets.</p>';

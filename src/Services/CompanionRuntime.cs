@@ -219,7 +219,7 @@ public sealed partial class CompanionRuntime : IAsyncDisposable
                 pending = view.PendingFoundry(Q("actions") != "0"), items = J.A(view.Craftable()).Concat(J.A(view.Crafts())) }),
             "relics" => view.Relics(Q("owned") == "1"), "trade" => view.TradeReview(onlyExtras: true),
             "trade/review" => view.TradeReview(),
-            "relics/guide" => J.Node(new { accountKey, inventoryKnown = view.Inventory?.Complete == true,
+            "relics/guide" => J.Node(new { accountKey, inventoryKnown = view.Inventory?.Complete == true, frames = view.RelicFrames(), pending = view.Pending.Count,
                 relics = view.Relics(Q("owned") == "1" && view.Inventory?.Complete == true, sources: true), coverage = view.Coverage, rotation = World.Rotation() }),
             "find" => view.Find(Q("q"), Q("kind")), "find-task" => farming.Find(Q("q")), "tasks" => farming.Board(),
             "tasks/relics" => view.FarmingRelics(),

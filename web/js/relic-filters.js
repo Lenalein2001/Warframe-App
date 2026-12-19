@@ -1,0 +1,88 @@
+const names = new Intl.Collator("en", { numeric: true });
+export const tiers = ["Common", "Uncommon", "Rare"];
+const frameSorts = new Set(["frame", "rare", "common"]);
+const refinements = ["Intact", "Exceptional", "Flawless", "Radiant"];
+
+// One opening can yield only one of the matching drops. Compare the same
+// targets at each held refinement, without multiplying by the stack size.
+function ownedOdds(relic, targets) {
+  if (!targets.length) return [];
+  return refinements.filter(tier => relic.counts?.[tier] > 0).map(tier => {
+    let total = 0;
+    for (const { reward } of targets) {
+      const chance = reward.chance?.[tier];
+      if (!Number.isFinite(chance) || chance < 0 || chance > 100) return { tier, chance: null };
+      total += chance;
+    }
+    // Match the farming planner's tolerance for rounded drop tables.
+    return { tier, chance: total <= 100.05 ? Math.min(100, +total.toFixed(6)) : null };
+  }).sort((a, b) => (b.chance ?? -1) - (a.chance ?? -1));
+}
+
+function tierOrder(rarity, sort) {
+  const tier = tiers.indexOf(rarity);
+  if (tier < 0) return tiers.length;
+  return sort === "common" ? tier : tiers.length - tier - 1;
+}
+
+// Each reward must satisfy the filters on its own. A rare weapon in another
+// slot says nothing about the rarity of the selected frame's blueprint.
+export function filterRelics(relics, frames, filters, byEra) {
+  const { era, frame, rarity, missing, sort, open, unvaulted } = filters;
+  const q = filters.q.trim().toLowerCase();
+  const requireFrame = frame || missing;
+  const orderFrames = frameSorts.has(sort);
+  const rankOdds = sort === "chance";
+  const compareTargets = (a, b) => {
+    const frameOrder = names.compare(a.frame, b.frame);
+    if (sort === "frame") return frameOrder;
+    return tierOrder(a.reward.rarity, sort) - tierOrder(b.reward.rarity, sort) || frameOrder;
+  };
+  const parts = new Map();
+  for (const target of frames) {
+    if (frame && frame !== "*" && target.name !== frame) continue;
+    for (const part of target.parts) parts.set(part.uid, { frame: target.name, missing: part.missing });
+  }
+  const rows = [];
+  for (const relic of relics) {
+    if (era && (era === "Omnia" ? !["Lith", "Meso", "Neo", "Axi"].includes(relic.era) : relic.era !== era)) continue;
+    if (unvaulted && relic.vaulted || open && !byEra.get(relic.era)?.length) continue;
+    if (!requireFrame && !orderFrames && !rankOdds && !rarity && !q) {
+      rows.push({ relic, spotlight: [], hits: [], needed: relic.needsCount });
+      continue;
+    }
+    const nameHit = !q || relic.name.toLowerCase().includes(q);
+    const hits = [];
+    for (const reward of relic.rewards) {
+      const owner = parts.get(reward.uid);
+      if (requireFrame && !owner || missing && !(owner?.missing > 0) || rarity && reward.rarity !== rarity) continue;
+      if (!nameHit && !reward.name.toLowerCase().includes(q)) continue;
+      hits.push({ reward, ...owner });
+    }
+    if (!hits.length && (requireFrame || rarity || !nameHit)) continue;
+    const targets = orderFrames ? hits.filter(hit => hit.frame).sort(compareTargets) : [];
+    // Ranking every reward together would put every full table at 100%.
+    // A relic-name search narrows the rows but still needs a drop target.
+    let spotlight = requireFrame || rarity ? hits : targets;
+    if (requireFrame && orderFrames) spotlight = targets;
+    if (rankOdds) spotlight = !requireFrame && !rarity && nameHit ? hits.filter(hit => hit.frame) : hits;
+    const needed = requireFrame ? hits.filter(hit => hit.missing > 0).length : relic.needsCount;
+    const row = { relic, hits, spotlight, first: targets[0], needed };
+    if (rankOdds) {
+      row.odds = ownedOdds(relic, spotlight);
+      row.chance = row.odds.length && row.odds.every(o => o.chance != null) ? row.odds[0].chance : null;
+    }
+    rows.push(row);
+  }
+  rows.sort((a, b) => {
+    let order = 0;
+    if (sort === "need") order = (b.needed ?? 0) - (a.needed ?? 0);
+    if (rankOdds) order = (b.chance ?? -1) - (a.chance ?? -1) || Number(b.odds.length > 0) - Number(a.odds.length > 0);
+    if (sort === "ev") order = (b.relic.ev.Radiant ?? -1) - (a.relic.ev.Radiant ?? -1);
+    if (orderFrames) {
+      order = a.first && b.first ? compareTargets(a.first, b.first) : Number(!a.first) - Number(!b.first);
+    }
+    return order || names.compare(a.relic.name, b.relic.name);
+  });
+  return rows;
+}

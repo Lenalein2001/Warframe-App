@@ -133,7 +133,14 @@ public sealed class CatalogLoader(CachedJson cache)
     }
     public static void RepairRelics(IReadOnlyDictionary<string, JsonNode> raw)
     {
-        if (raw.GetValueOrDefault("Relics") is not JsonArray relics || !relics.All(r => !J.A(r, "rewards").Any())) return;
+        if (raw.GetValueOrDefault("Relics") is not JsonArray relics || raw.GetValueOrDefault("ExportRelics") is not JsonObject exports) return;
+        // A catalog update can omit the drops of just one refinement.
+        // When the catalog is populated, repair only its existing empty entries.
+        var partial = relics.Any(r => J.A(r, "rewards").Any());
+        var byUid = new Dictionary<string, JsonObject>();
+        foreach (var row in relics.OfType<JsonObject>())
+            if (J.S(row, "uniqueName") is { } id && !J.A(row, "rewards").Any()) byUid.TryAdd(id, row);
+        if (partial && !byUid.Keys.Any(exports.ContainsKey)) return;
         var dropNames = J.A(raw.GetValueOrDefault("drops_relics"), "relics").Where(r => J.S(r, "state") == "Intact")
             .GroupBy(r => (J.S(r, "tier") ?? "") + " " + J.S(r, "relicName")).ToDictionary(g => g.Key, g => g.First());
         var dropping = new HashSet<string>();
@@ -146,9 +153,9 @@ public sealed class CatalogLoader(CachedJson cache)
         var bountyTables = DropTables.Skip(1).Take(8).ToArray();
         var fullDrops = bountyTables.All(n => raw.ContainsKey("drops_" + n));
         foreach (var n in bountyTables) Walk(raw.GetValueOrDefault("drops_" + n));
-        var byUid = relics.OfType<JsonObject>().Where(r => J.S(r, "uniqueName") != null).ToDictionary(r => J.S(r, "uniqueName")!);
-        foreach (var (uid, r) in J.O(raw.GetValueOrDefault("ExportRelics")))
+        foreach (var (uid, r) in exports)
         {
+            if (partial && !byUid.ContainsKey(uid)) continue;
             var refine = J.S(r, "quality") switch { "VPQ_BRONZE" => "Intact", "VPQ_SILVER" => "Exceptional", "VPQ_GOLD" => "Flawless", "VPQ_PLATINUM" => "Radiant", _ => null };
             if (refine == null || J.S(r, "era") is not { } era || J.S(r, "category") is not { } category) continue;
             var name = era + " " + category;
@@ -174,7 +181,8 @@ public sealed class CatalogLoader(CachedJson cache)
                 var image = relics.FirstOrDefault(x => J.S(x, "name")?.StartsWith(era + " ", StringComparison.Ordinal) == true)?["imageName"]?.DeepClone();
                 entry = new() { ["uniqueName"] = uid, ["name"] = name + " " + refine, ["imageName"] = image }; relics.Add(entry); byUid[uid] = entry;
             }
-            entry["rewards"] = J.Array(rows); entry["vaulted"] = vaulted;
+            entry["rewards"] = J.Array(rows);
+            if (!partial || entry["vaulted"] == null) entry["vaulted"] = vaulted;
         }
     }
     public static double? RelicChance(string refinement, string rarity)
