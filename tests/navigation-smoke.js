@@ -1229,3 +1229,10 @@ try {
 } catch (e) {
   document.body.dataset.result = e.stack || e.message;
 }
+const reportPath = new URLSearchParams(location.search).get("report");
+if (/^\/result-[a-f0-9]{32}$/.test(reportPath)) {
+  await requestPage(reportPath, { method: "POST", body: JSON.stringify({
+    "data-result": document.body.dataset.result,
+    "data-checks": document.body.dataset.checks
+  }) });
+}

@@ -4,6 +4,7 @@ from html.parser import HTMLParser
 import json
 import os
 from pathlib import Path
+import secrets
 import socket
 import subprocess
 import tempfile
@@ -98,10 +99,24 @@ def main():
         resources.update({"/": ("text/html", index),
                           "/test-shell.js": ("text/javascript", (ROOT / "tests/navigation-smoke.js").read_bytes()),
                           "/fixture.json": ("application/json", json.dumps(fixtures).encode())})
+        # Some Windows Edge launchers exit before the headless child produces
+        # stdout. Accept the same page assertions over the fixture server.
+        completed = threading.Event()
+        report = {}
 
         class Handler(BaseHTTPRequestHandler):
             def log_message(self, *args):
                 pass
+
+            def do_POST(self):
+                length = int(self.headers.get("Content-Length", "0"))
+                if self.path != report_path or not 0 < length <= 16384:
+                    self.send_error(400)
+                    return
+                report.update(json.loads(self.rfile.read(length)))
+                self.send_response(204)
+                self.end_headers()
+                completed.set()
 
             def do_GET(self):
                 path = self.path.split("?")[0]
@@ -122,22 +137,30 @@ def main():
             thread.start()
             try:
                 for width, height in [(1280, 900), (840, 630)]:
+                    completed.clear()
+                    report.clear()
+                    report_path = "/result-" + secrets.token_hex(16)
                     cmd = [str(args.browser), "--headless=new", "--disable-gpu", "--no-first-run", "--disable-sync",
                            "--disable-extensions", "--disable-background-networking", "--no-proxy-server",
                            "--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1",
-                           "--user-data-dir=" + str(work / "edge"), f"--window-size={width},{height}",
+                           "--user-data-dir=" + str(work / f"edge-{width}"), f"--window-size={width},{height}",
                            "--virtual-time-budget=15000", "--dump-dom"]
                     if width == 840:
                         cmd.append("--force-prefers-reduced-motion")
                     if args.screenshots:
                         args.screenshots.mkdir(exist_ok=True, parents=True)
                         cmd.append("--screenshot=" + str(args.screenshots.resolve() / f"navigation-{width}.png"))
-                    cmd.append(f"http://127.0.0.1:{server.server_port}/?preview={args.preview}")
+                    cmd.append(f"http://127.0.0.1:{server.server_port}/?preview={args.preview}&report={report_path}")
                     output = subprocess.run(cmd, capture_output=True, timeout=60, creationflags=subprocess.CREATE_NO_WINDOW,
                                             check=True).stdout.decode("utf8")
                     result = Result()
                     result.feed(output)
+                    if not output.strip():
+                        assert completed.wait(30), "Headless browser returned no navigation results"
+                        result.attrs = dict(report)
+                        time.sleep(.5)  # Let the detached browser release its temporary profile.
                     assert result.attrs.get("data-result") == "passed", result.attrs
+                    assert int(result.attrs["data-checks"]) > 0
                     print(f"{width}x{height}: {result.attrs['data-checks']} navigation checks passed")
             finally:
                 server.shutdown()
