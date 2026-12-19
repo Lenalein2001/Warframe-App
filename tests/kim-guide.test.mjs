@@ -17,12 +17,18 @@ test("Marie gets the same hint when OCR drops the final diamond, only with her o
     ({ text, x: 40, y: 25 + i * 36, height: 18, bullet: i ? 20 : null }));
   const exact = await visibleKimMenu(rows);
   assert.equal(exact.match.tag, "MarieRank5Convo5");
+  const extra = { ...rows[2], y: 240, text: "Another disconnected choice" };
+  assert.equal(!!await visibleKimMenu([...rows, extra]), false, "A fragment of the visible choices is unsafe");
   rows[2].bullet = null;
   const recovered = await visibleKimMenu(rows);
   assert.deepEqual(recovered.match.captions, exact.match.captions);
   const score = (outcome, state) => romanceOutcome(romanceProfile("Marie"), outcome, state).priority;
   assert.equal(liveReplyAdvice(recovered.graph, recovered.match, score)[0].text, "Oh? What happened?");
   assert.equal(await visibleKimMenu(rows.slice(1)), null);
+  const wrapped = [rows[0], { ...rows[1], text: "Oh? What" },
+    { ...rows[1], bullet: null, y: 85, text: "happened?" }, { ...rows[2], y: 121 }];
+  assert.deepEqual((await visibleKimMenu(wrapped))?.match.captions, exact.match.captions);
+  assert.equal(await visibleKimMenu(wrapped.slice(1)), null);
   rows[2].x = 200;
   assert.equal(await visibleKimMenu(rows), null);
 });
@@ -80,6 +86,14 @@ test("an opening or exact reply finds Eleanor's Christopher conversation", async
   assert.ok(exact.matches.some(match => match.tag === "EleanorRank5Convo8" &&
     match.options.includes(match.id) && eleanor.nodes[match.id][0] === "r"));
   assert.deepEqual((await matchLine(eleanor, "no such KIM line exists in this snapshot")).matches, []);
+});
+
+test("short KIM replies match exactly and punctuation yields a safe empty result", async () => {
+  const graph = prepareGraph({ starts: [[0, "Short"]], nodes: [
+    ["s", [1]], ["r", [2]], ["e"]
+  ], lookup: {1: [hash("No.")]} });
+  assert.deepEqual((await matchLine(graph, "No.")).ids, [1]);
+  assert.deepEqual(await matchLine(graph, "..."), { matches: [], exact: false, ids: [] });
 });
 
 test("the Christopher flag links to its earlier chat and the in-chat fallback", () => {
@@ -238,6 +252,19 @@ test("the screenshot matches a player-initiated menu in the actual screen order"
   assert.deepEqual(await matchScreenshot(graph, block.map(line => ({ ...line, bullet: null }))), []);
   graph.starts.push([0, "SameOptionsInAnotherChat"]);
   assert.equal((await matchScreenshot(graph, block)).length, 2);
+});
+
+test("a four-line reply stays with the next choice and keeps its screen number", async () => {
+  const parts = ["I had a question", "about what you", "told me when we", "met yesterday."];
+  const graph = prepareGraph({ starts: [[0, "LongReply"]], nodes: [
+    ["s", [1, 2]], ["r", [3]], ["r", [4]], ["+", [4], 20], ["e"]
+  ], lookup: {1: [hash(parts.join(" "))], 2: [hash("Maybe later.")]} });
+  const lines = parts.map((text, i) => ({ text, bullet: i ? null : 10, x: 30, y: 80 + i * 27, height: 20 }));
+  lines.push({ text: "Maybe later.", bullet: 10, x: 30, y: 201, height: 20 });
+  const [match] = await matchScreenshot(graph, lines);
+  assert.deepEqual(match?.captions, [[1, parts.join(" ")], [2, "Maybe later."]]);
+  assert.deepEqual(liveReplyAdvice(graph, match), [{ number: 1, checks: [], text: parts.join(" ") }]);
+  assert.deepEqual(await matchScreenshot(graph, lines.filter((_, i) => i !== 2)), []);
 });
 
 test("conversation titles use NPC or player openings across branches", async () => {

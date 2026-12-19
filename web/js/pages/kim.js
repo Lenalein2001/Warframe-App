@@ -93,14 +93,14 @@ function acceptLiveMenu({ contact, graph, match }, openings, recommendations, ea
   if (refreshLive && !refreshLive()) refreshLive = null;
 }
 
-function renderLastMenu() {
+function renderLastMenu(following) {
   const { contact, graph, match, recommendations, earlier } = latestMenu;
   const entered = contactLines(contact.key);
   const [opening] = openingLines(graph, match.start, entered);
   const first = dialogueOpeners(graph, match.start);
   const startsWithReply = first.length > 0 && first.every(id => graph.nodes[id][0] === "r");
   const intro = startsWithReply ? "You start the chat" : opening;
-  return `<a href="${esc(liveRoute(contact.key, match.tag))}">Follow in guide</a>
+  return `${following ? "" : `<a href="${esc(liveRoute(contact.key, match.tag))}">Follow in guide</a>`}
     <p class="kim-last-speaker"><strong>${esc(contact.name)}</strong>${intro ? " " + esc(intro) : ""}</p>
     <ul class="kim-last-replies">${match.captions.map(([id, text], index) =>
       `<li><span>${esc(lineText(graph, id, entered) ?? text)}</span>${recommendations.filter(reply => reply.number === index + 1)
@@ -356,7 +356,9 @@ function renderDialogue(body, index, graph, contact, params, app) {
   let goal = profile ? (["chemistry", "romance"].includes(requestedGoal) ? requestedGoal : preferredGoal) : "chemistry";
   let step = null, previous = [], lookupVersion = 0;
   let followLive = params.get("seen") === "last";
-  body.innerHTML = `<details class="card kim-last-menu" data-kim-live hidden${followLive ? " open" : ""}>
+  body.innerHTML = `<div class="card kim-section-head" data-follow-status hidden>
+    <strong role="status" data-follow-label></strong><button type="button" data-stop-following>Pause following</button></div>
+    <details class="card kim-last-menu" data-kim-live hidden>
     <summary>Last menu read in Warframe</summary><div data-kim-last></div></details>
     <section class="card kim-dialogue"><div class="kim-section-head"><h2>Plan a conversation</h2>
     <input type="search" class="kim-opening-search" data-opening-search aria-label="Search opening lines" placeholder="Search opening lines" disabled></div>
@@ -364,7 +366,7 @@ function renderDialogue(body, index, graph, contact, params, app) {
     <div class="kim-controls"><label>Conversation <select data-chat>
     ${rankedGroups.map(([rank, chats]) => `<optgroup label="${esc(ranks[rank] ?? "Other conversations")}">${chats.map(([id, tag]) =>
       `<option value="${id}">${esc(graph.transcript ? chatName(tag, graph, entered) : "Loading conversations...")}</option>`).join("")}</optgroup>`).join("")}</select></label>
-    ${profile ? `<label>Goal <select data-kim-goal><option value="romance">Pursue romance</option>
+    ${profile ? `<label>Guide goal <select data-kim-goal><option value="romance">Pursue romance</option>
       <option value="chemistry"${goal === "chemistry" ? " selected" : ""}>Most Chemistry</option></select></label>` : ""}</div>
     <span role="status" data-chat-status></span><button type="button" data-kim-retry hidden>Try again</button>
     <div data-kim-opening></div><div data-kim-scenario></div>
@@ -409,6 +411,7 @@ function renderDialogue(body, index, graph, contact, params, app) {
   };
   const romance = $("[data-kim-romance]", body);
   const live = $("[data-kim-live]", body);
+  const following = $("[data-follow-status]", body);
   const opening = $("[data-kim-opening]", body);
   const scenarioHost = $("[data-kim-scenario]", body);
   const topPanel = $("[data-top-path]", body);
@@ -450,10 +453,32 @@ function renderDialogue(body, index, graph, contact, params, app) {
   }
 
   function showLive() {
+    following.hidden = !followLive;
+    $("[data-follow-label]", following).textContent = latestMenu
+      ? "Following " + latestMenu.contact.name + " in Warframe" : "Waiting for a KIM conversation";
     live.hidden = !latestMenu;
-    $("[data-kim-last]", live).innerHTML = latestMenu ? renderLastMenu() : "";
+    $("[data-kim-last]", live).innerHTML = latestMenu ? renderLastMenu(followLive) : "";
   }
+  $("[data-stop-following]", following).onclick = () => {
+    rememberChat(tags.get(picker.value));
+    if (!step && picker.options.length) {
+      picker.selectedIndex = 0;
+      fromStart();
+    } else show();
+    live.open = !!latestMenu;
+    ($("a", live) ?? picker).focus({ preventScroll: true });
+  };
   showLive();
+  function waitForMenu() {
+    previous = [];
+    step = null;
+    relevant.clear();
+    assumptions.clear();
+    picker.value = "";
+    topPanel.replaceChildren();
+    history.replaceState(null, "", "#kim?" + new URLSearchParams({ contact: contact.key, tab: "dialogue", seen: "last" }));
+    show();
+  }
   function showLiveStep() {
     picker.value = latestMenu.match.start;
     previous = [];
@@ -466,19 +491,13 @@ function renderDialogue(body, index, graph, contact, params, app) {
     if (!body.isConnected || !app.active) return false;
     showLive();
     if (!latestMenu) {
-      if (followLive) {
-        previous = [];
-        step = null;
-        relevant.clear();
-        picker.value = "";
-        show();
-      }
+      if (followLive) waitForMenu();
       return true;
     }
     if (latestMenu.contact.key === contact.key) {
       refreshChatLabels();
       if (followLive) showLiveStep();
-      else if (picker.value === String(latestMenu.match.start)) show();
+      else if (!graph.transcript && picker.value === String(latestMenu.match.start)) show();
     } else if (followLive) {
       location.hash = liveRoute(latestMenu.contact.key, latestMenu.match.tag);
     }
@@ -486,7 +505,10 @@ function renderDialogue(body, index, graph, contact, params, app) {
   };
 
   function rememberChat(tag) {
-    followLive = false;
+    if (followLive) {
+      followLive = false;
+      showLive();
+    }
     const route = new URLSearchParams({ contact: contact.key, tab: "dialogue" });
     if (tag) route.set("chat", tag);
     if (profile) route.set("goal", goal);
@@ -581,7 +603,7 @@ function renderDialogue(body, index, graph, contact, params, app) {
       <div class="kim-path-actions">${previous.length ? '<button data-back type="button">Previous choice</button>' : ""}</div></div>
       ${frame?.state.gain ? `<p class="muted">${esc(gain(frame.state.gain))} picked up on this route so far.</p>` : ""}
       ${incomplete ? '<p class="callout">Some branches could not be fully compared.</p>' : ""}
-      ${ranked.length ? `${liveOrder ? '<p class="muted">Following the menus read in Warframe.</p>' : ""}
+      ${ranked.length ? `${liveOrder && followLive ? '<p class="muted">Following the menus read in Warframe.</p>' : ""}
         <ol class="kim-replies">${[...byReply].map(([index]) => `<li${ranked[index].id === matched ? ' class="kim-matched"' : ""}>
           ${replyHead(ranked[index], index, Math.max(...byReply.get(index).map(outcome => outcome.gain)))}<div data-recommended="${index}"></div></li>`).join("")}</ol>
         <details class="kim-all-replies"><summary>Browse all replies</summary><ol class="kim-replies">${ranked.map((reply, index) =>
@@ -661,12 +683,13 @@ function renderDialogue(body, index, graph, contact, params, app) {
   if (goalPicker) goalPicker.onchange = () => {
     goal = goalPicker.value;
     preferredGoal = goal;
-    rememberChat(tags.get(picker.value));
+    if (!followLive) rememberChat(tags.get(picker.value));
     show();
   };
   const requested = graph.starts.find(([, tag]) => tag === params.get("chat")) ??
     rankedGroups[0]?.[1][0];
-  if (requested) {
+  if (followLive && !latestMenu) waitForMenu();
+  else if (requested) {
     picker.value = requested[0];
     if (followLive && latestMenu?.contact.key === contact.key) showLiveStep();
     else fromStart();
@@ -744,10 +767,16 @@ export default {
   },
   async render(view, params, app) {
     const index = await data("index");
-    const contact = index.contacts.find(entry => entry.key === (params.get("contact") ?? latestMenu?.contact.key)) ?? index.contacts[0];
     const tab = tabs.some(([id]) => id === params.get("tab")) ? params.get("tab") : "dialogue";
+    const following = tab === "dialogue" && params.get("seen") === "last";
+    const requested = following && latestMenu ? latestMenu.contact.key : params.get("contact") ?? latestMenu?.contact.key;
+    const contact = index.contacts.find(entry => entry.key === requested) ?? index.contacts[0];
     const graph = tab !== "gifts" ? await data(contact.key) : null;
     if (!app.active) return;
+    if (following && latestMenu && latestMenu.contact.key !== contact.key) {
+      location.hash = liveRoute(latestMenu.contact.key, latestMenu.match.tag);
+      return;
+    }
     const groups = [...new Set(index.contacts.map(entry => entry.group))];
     view.innerHTML = `<div class="page kim-page"><div class="page-head"><h1>KIM</h1>
       <a href="${wiki}" target="_blank" rel="noopener">Warframe Wiki</a></div>

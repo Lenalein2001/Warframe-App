@@ -352,7 +352,7 @@ export async function matchVisibleOpeners(graph, starts, lines) {
 
 export async function matchLine(graph, input) {
   const tokens = normalizeLine(input);
-  if (tokens.join("").length < 3) return { matches: [], exact: false };
+  if (!tokens.length) return { matches: [], exact: false, ids: [] };
   const full = await digest(tokens);
   let ids = Object.entries(graph.lookup).filter(([, hashes]) => hashes[0] === full).map(([id]) => Number(id));
   const exact = ids.length > 0;
@@ -364,22 +364,23 @@ export async function matchLine(graph, input) {
 }
 
 function screenshotMenus(lines) {
-  const bullets = lines.filter(line => Number.isInteger(line.bullet));
   const runs = [];
-  for (const line of bullets) {
+  for (const line of lines) {
     const run = runs.at(-1);
-    const last = run?.at(-1);
+    const reply = run?.at(-1);
+    const last = reply?.at(-1);
     const height = last && Math.max(last.height, line.height);
-    if (last && line.y > last.y && line.y - last.y <= 4 * height && Math.abs(line.bullet - last.bullet) <= height / 2)
-      run.push(line);
-    else runs.push([line]);
+    // Measure the gap from the last wrapped line, but keep the original indent.
+    if (Number.isInteger(line.bullet)) {
+      if (last && line.y > last.y && line.y - last.y <= 4 * height && Math.abs(line.bullet - reply[0].bullet) <= height / 2)
+        run.push([line]);
+      else runs.push([[line]]);
+    } else if (line.bullet == null && last && line.y > last.y + last.height / 2 &&
+        line.y - last.y <= 2.8 * height && Math.abs(line.x - reply[0].x) <= reply[0].height / 2) {
+      reply.push(line);
+    }
   }
-  return runs.filter(run => run.length <= 12).map(run => run.map((row, i) => {
-    const next = run[i + 1]?.y ?? Infinity;
-    const wrapped = lines.filter(line => line.bullet == null && line.y > row.y + row.height / 2 &&
-      line.y < next && line.y <= row.y + row.height * 2.8 && Math.abs(line.x - row.x) <= row.height / 2);
-    return [row, ...wrapped].map(line => line.text).join(" ");
-  }));
+  return runs.map(run => run.map(reply => reply.map(line => line.text).join(" ")));
 }
 
 const screenshotIndexes = new WeakMap();
@@ -398,7 +399,9 @@ function replyIndex(graph) {
 }
 
 async function fingerprintMenus(lines) {
-  return Promise.all(screenshotMenus(lines).map(texts => Promise.all(texts.map(async text => [text, await digest(normalizeLine(text))]))));
+  const menus = screenshotMenus(lines);
+  if (menus.some(menu => menu.length > 12)) return [];
+  return Promise.all(menus.map(texts => Promise.all(texts.map(async text => [text, await digest(normalizeLine(text))]))));
 }
 
 export async function matchScreenshot(graph, lines) {
@@ -503,7 +506,8 @@ export function liveReplyAdvice(graph, match, priority = () => 0, split = true) 
 
 export async function visibleKimMenu(lines) {
   const menus = await fingerprintMenus(lines);
-  if (!menus.length) return null;
+  // A second group of markers can mean we're seeing only part of the menu.
+  if (menus.length !== 1) return null;
   const { contacts } = await loadKimData("index");
   async function candidates(menus) {
     return (await Promise.all(contacts.map(async contact => {
@@ -517,10 +521,13 @@ export async function visibleKimMenu(lines) {
   // only at the same indent below a marked reply, with the opening as a witness.
   if (!matches.length) {
     const last = lines.at(-1), above = lines.at(-2);
-    if (!last || !above || last.bullet != null || !Number.isInteger(above.bullet) ||
-        !/^\[end\.?\]$/i.test(last.text.trim()) || Math.abs(last.x - above.x) > above.height / 2 ||
+    const marker = lines.findLast(row => Number.isInteger(row.bullet));
+    if (!last || !above || !marker || last.bullet != null ||
+        !/^\[end\.?\]$/i.test(last.text.trim()) || Math.abs(last.x - marker.x) > marker.height / 2 ||
         last.y <= above.y + above.height / 2 || last.y - above.y > 4 * Math.max(last.height, above.height)) return null;
-    matches.push(...await candidates(await fingerprintMenus([...lines.slice(0, -1), { ...last, bullet: above.bullet }])));
+    const recovered = await fingerprintMenus([...lines.slice(0, -1), { ...last, bullet: marker.bullet }]);
+    if (recovered.length !== 1) return null;
+    matches.push(...await candidates(recovered));
   }
   const witnessed = [];
   const firstReply = lines.find(row => Number.isInteger(row.bullet));

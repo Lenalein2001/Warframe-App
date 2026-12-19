@@ -190,6 +190,7 @@ async function pollOnce(version) {
   if (!state) {
     if (connection !== "offline") {
       connection = "offline";
+      resetKimSession();
       closeAccountViews();
       acctShown = "";
       $("#acct").replaceChildren();
@@ -204,7 +205,10 @@ async function pollOnce(version) {
   if (root.dataset.theme !== theme) root.dataset.theme = theme;
   if (root.dataset.layout !== layout) root.dataset.layout = layout;
   const switched = previous && previous.account?.key !== state.account?.key;
-  if (switched) closeAccountViews();
+  if (switched) {
+    resetKimSession();
+    closeAccountViews();
+  }
   renderRail();
   renderBadges();
   const catalogChanged = previous && catalogPages.has(route().page) &&
@@ -360,6 +364,7 @@ window.addEventListener("wfp:appearance", () => poll(true));
 window.addEventListener("wfp:changed", () => { app.refresh(); poll(); });
 // Another account is shown: everything on the page belongs to it.
 window.addEventListener("wfp:account", () => {
+  resetKimSession();
   closeAccountViews();
   app.state = null;
   drawer.setAccount(null);
@@ -381,6 +386,12 @@ let kimReadVersion = 0;
 let kimMenuId;
 let lastMatchedMenu;
 let lastKimSequence = 0;
+function resetKimSession() {
+  kimReadVersion++;
+  lastMatchedMenu = null;
+  kimMenuId = null;
+  kim.clearLiveMenu();
+}
 window.external?.receiveMessage?.(async message => {
   try {
     const { kind, id, previous, sequence } = JSON.parse(message);
@@ -391,16 +402,13 @@ window.external?.receiveMessage?.(async message => {
       lastKimSequence = sequence;
     }
     if (kind === "kim-reset") {
-      kimReadVersion++;
-      lastMatchedMenu = null;
-      kimMenuId = null;
-      kim.clearLiveMenu();
+      resetKimSession();
       return;
     }
     const version = ++kimReadVersion;
     kimMenuId = id;
     const lines = await api("kim/menu", { id });
-    if (!Array.isArray(lines) || !lines.length) return;
+    if (version !== kimReadVersion || !Array.isArray(lines) || !lines.length) return;
     const menu = await visibleKimMenu(lines);
     if (!menu || version !== kimReadVersion) return;
     const { contact, graph } = menu;

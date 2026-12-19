@@ -5,6 +5,7 @@ import { renderFarming, renderKim, renderRewards, renderRewardPreview, renderRiv
 const boxes = Array.from({ length: 4 }, (_, i) => [i * 240, 0, 232, 48]);
 test("KIM overlay escapes OCR text and preserves tied choices", () => {
   assert.equal(renderKim({ replies: [] }), "");
+  assert.match(renderKim({ romance: true, replies: [{ number: 1, text: "Hi" }] }), /Romance goal/);
   const html = renderKim({ contact: "Contact", replies: [{ number: 2, text: "Choose <this>" }, { number: 4, text: "Or this" }] });
   assert.match(html, /Equal Chemistry/);
   assert.match(html, /Reply 2/);

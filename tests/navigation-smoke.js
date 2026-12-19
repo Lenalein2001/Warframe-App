@@ -19,6 +19,7 @@ let accountWithoutMastery;
 let accountWithoutRelics;
 let accountWithoutTrade;
 const kimReplies = ["Always here for you. What's on your mind?", "Can't chat right now, sorry. [End.]"];
+const marieMenu = ["Bonjour ! I have to tell you the silliest thing.", "Oh? What happened?", "[End.]"];
 const replyMenu = () => kimReplies.toReversed().map((text, i) => ({ text, bullet: 10, x: 30, y: 80 + i * 40, height: 20 }));
 const kimOpening = "A fixture opening with <plain text>.";
 const kimFollowUp = "Here is my full follow-up & why.";
@@ -58,6 +59,11 @@ function holdNext(route) {
   requested = new Promise(resolve => { holdNext.started = resolve; });
 }
 const requestPage = window.fetch.bind(window);
+async function kimFingerprint(text) {
+  const { normalizeLine } = await import("/js/kim-guide.mjs");
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(normalizeLine(text).join(" ")));
+  return Array.from(new Uint8Array(digest, 0, 10), x => x.toString(16).padStart(2, "0")).join("");
+}
 window.fetch = async (path, options = {}) => {
   if (path === "/data/kim/index.json") {
     const index = await requestPage(path).then(r => r.json());
@@ -66,7 +72,7 @@ window.fetch = async (path, options = {}) => {
   }
   if (path === "/data/kim/Eleanor.json") {
     const graph = await requestPage(path).then(response => response.json());
-    const { dialogueOpeners, normalizeLine } = await import("/js/kim-guide.mjs");
+    const { dialogueOpeners } = await import("/js/kim-guide.mjs");
     const [start] = graph.starts.find(([, tag]) => tag === "EleanorRank5Convo8");
     const [opening] = dialogueOpeners(graph, start);
     const [romanceStart] = graph.starts.find(([, tag]) => tag === "EleanorRank5Convo3");
@@ -84,9 +90,8 @@ window.fetch = async (path, options = {}) => {
     }
     const [follow] = Object.entries(graph.replyNotes).find(([, note]) => note === "Reassure her about loving Christopher");
     for (const [id, text] of [[opening, kimOpening], [follow, kimFollowUp]]) {
-      const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(normalizeLine(text).join(" ")));
       fixtureLines[id] = [text, null];
-      graph.lookup[id] = [Array.from(new Uint8Array(digest, 0, 10), x => x.toString(16).padStart(2, "0")).join("")];
+      graph.lookup[id] = [await kimFingerprint(text)];
     }
     const n = graph.nodes.length;
     graph.starts.push([n, "FixtureEarlier"], [n + 4, "FixtureRomance"]);
@@ -95,8 +100,7 @@ window.fetch = async (path, options = {}) => {
       ["+", [n + 3], 40], ["r", [n + 11]], ["r", [n + 3]], ["=", [n + 3], "EleanorDating"]);
     for (const [offset, word] of [[1, "I promise to come back."], [5, courtship[0]], [6, courtship[1]], [9, courtship[2]], [10, courtship[3]]]) {
       fixtureLines[n + offset] = [word, null];
-      const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(normalizeLine(word).join(" ")));
-      graph.lookup[n + offset] = [Array.from(new Uint8Array(digest, 0, 10), x => x.toString(16).padStart(2, "0")).join("")];
+      graph.lookup[n + offset] = [await kimFingerprint(word)];
     }
     return Response.json(graph);
   }
@@ -114,6 +118,12 @@ window.fetch = async (path, options = {}) => {
       if (contact !== "Eleanor") {
         const graph = await requestPage("/data/kim/" + contact + ".json").then(r => r.json());
         const lines = Object.fromEntries(Object.keys(graph.lookup).map(id => [id, [contact + " opening " + id, null]]));
+        if (contact === "Marie") {
+          for (const text of marieMenu) {
+            const hash = await kimFingerprint(text);
+            for (const [id, [key]] of Object.entries(graph.lookup)) if (key === hash) lines[id] = [text, null];
+          }
+        }
         return Response.json(lines);
       }
       transcriptAttempts++;
@@ -121,7 +131,7 @@ window.fetch = async (path, options = {}) => {
     }
     if (route === "kim/menu") {
       const { id } = JSON.parse(options.body);
-      if (id === "marie-ending") return Response.json(["Bonjour ! I have to tell you the silliest thing.", "Oh? What happened?", "[End.]"]
+      if (id === "marie-ending") return Response.json(marieMenu
         .map((text, i) => ({ text, bullet: i === 1 ? 10 : null, x: 30, y: 40 + i * 36, height: 18 })));
       if (id.startsWith("court-")) return Response.json((id === "court-next" ? courtship.slice(2) : courtship.slice(0, 2)).toReversed()
         .map((text, i) => ({ text, bullet: 10, x: 30, y: 80 + i * 40, height: 20 })));
@@ -1045,8 +1055,20 @@ async function run() {
   receiveDesktop(JSON.stringify({ kind: "kim-menu", id: "sample-new-menu" }));
   await until(() => $("[data-dialogue-step] [data-follow]")?.dataset.follow === "0", "Following the game did not advance to the next observed menu");
   check($("[data-dialogue-step] [data-follow]").textContent === kimReplies[0], "The automatic refresh changed the reply wording");
+  const liveGoal = $("[data-kim-goal]");
+  liveGoal.value = "chemistry";
+  liveGoal.dispatchEvent(new Event("change"));
+  check(location.hash.includes("seen=last"), "Changing the planning goal quietly stopped following Warframe");
+  await receiveDesktop(JSON.stringify({ kind: "kim-menu", id: "sample-opening" }));
+  check($("[data-dialogue-step] [data-follow]").dataset.follow === "1", "Changing goals froze the guide on the last menu");
+  $("[data-stop-following]").click();
+  check(!location.hash.includes("seen=last"), "Stop following kept the live route");
+  await receiveDesktop(JSON.stringify({ kind: "kim-menu", id: "sample-new-menu" }));
+  check($("[data-dialogue-step] [data-follow]").dataset.follow === "1", "A later scan replaced the paused guide");
+  $("[data-kim-live] a[href*='seen=last']").click();
+  await until(() => $("[data-dialogue-step] [data-follow]")?.dataset.follow === "0", "Resume following did not restore the last observed menu");
   $(".kim-find-line").open = true;
-  $("[data-line]").value = kimReplies.join("\n");
+  $("[data-line]").value = ["...", ...kimReplies].join("\n");
   $("[data-line]").form.requestSubmit();
   await until(() => $("[data-match]"), "English KIM line not found");
   $("[data-match]").click();
@@ -1060,6 +1082,28 @@ async function run() {
   $(".kim-find-line").open = false;
   await receiveDesktop(JSON.stringify({ kind: "kim-reset", sequence: 12 }));
   check($("[data-kim-live]").hidden, "A new game session kept the previous contact's observed menu");
+  await receiveDesktop(JSON.stringify({ kind: "kim-menu", id: "sample-opening", sequence: 13 }));
+  location.hash = "#kim?contact=Marie&tab=dialogue&seen=last";
+  await until(() => $("[data-follow-status]:not([hidden])") && $(".kim-contact h2")?.textContent === "Eleanor" &&
+    location.hash.includes("contact=Eleanor"), "An old follow link showed the wrong contact");
+  holdNext("POST kim/menu");
+  const delayedMenu = receiveDesktop(JSON.stringify({ kind: "kim-menu", id: "marie-ending", sequence: 14 }));
+  await requested;
+  const previousHint = kimAdvice;
+  const nextKimOwner = owner === "Alpha" ? "Beta" : "Alpha";
+  $("#acctBtn").click();
+  $("#acctMenu [data-acct=" + nextKimOwner + "]").click();
+  await until(() => ready("kim") && $("#acctBtn").textContent.includes(nextKimOwner) && $("[data-kim-live]"), "KIM account change did not finish");
+  check($("[data-kim-live]").hidden, "KIM exposed the previous account's last menu");
+  check(!$("[data-chat]").value && !$("[data-dialogue-step] [data-follow]") &&
+    $("[data-follow-label]").textContent.includes("Waiting"), "Following kept the old conversation after an account switch");
+  release();
+  await delayedMenu;
+  check($("[data-kim-live]").hidden && kimAdvice === previousHint, "A delayed KIM read restored the previous account's hint");
+  await receiveDesktop(JSON.stringify({ kind: "kim-menu", id: "marie-ending", sequence: 15 }));
+  await until(() => $(".kim-contact h2")?.textContent === "Marie" && $("[data-dialogue-step] [data-follow]"), "Following did not resume on the new account");
+  const resumedReply = $("[data-dialogue-step] [data-follow]").textContent;
+  check(resumedReply === "Oh? What happened?", "Wrong reply after account switch: " + resumedReply);
   if (new URLSearchParams(location.search).get("preview") === "kim") {
     if (innerWidth < 1000) {
       location.hash = kim + "unlocks&flag=EleanorChristopher2&value=true";

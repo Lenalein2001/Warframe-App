@@ -84,7 +84,7 @@ export function renderKim(result) {
   if (!replies.length) return "";
   const others = result.replies.slice(4);
   return `<section class="kim-hud" aria-label="KIM reply advice">
-    <header><strong>KIM - ${esc(result.contact)}</strong><span>${result.romance ? "Romance reply" : replies.length > 1 ? "Equal Chemistry" : "Chemistry reply"}</span></header>
+    <header><strong>KIM - ${esc(result.contact)}</strong><span>${result.romance ? "Romance goal" : replies.length > 1 ? "Equal Chemistry" : "Chemistry goal"}</span></header>
     <ul>${replies.map(reply => `<li><span>Reply ${esc(reply.number)}</span> <b>${esc(reply.text)}</b></li>`).join("")}</ul>
     ${result.rule ? `<p class="kim-rule"><strong>Only if</strong> ${esc(result.rule)}</p>` : ""}
     ${result.otherwise ? `<p>${esc(result.otherwise)}</p>` : ""}
