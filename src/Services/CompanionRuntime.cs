@@ -245,10 +245,11 @@ public sealed partial class CompanionRuntime : IAsyncDisposable
         world["duviri"] = view.CaveRoll is { } offers ? WorldService.Duviri(view, offers, view.SpiralStart) : null;
         if (world["nightwave"] is JsonObject nightwave) nightwave["mine"] = J.A(new StandingService(view).Summary(view.Profile?.MasteryRank ?? view.Inventory?.MasteryRank, World.NightwaveTag), "syndicates").FirstOrDefault(s => J.S(s, "kind") == "nightwave")?.DeepClone(); return world;
     }
+    private long accountSelectionVersion;
     private void SaveRegistry(RegistryState next)
     {
         store.Write("registry", next);
-        if (registry.Active != next.Active) farmingEditorEpoch++;
+        if (registry.Active != next.Active) accountSelectionVersion++;
         registry = next;
         RefreshScanContext();
         RefreshFarmingHud();

@@ -31,7 +31,7 @@ public sealed partial class CompanionRuntime
         string[] keys = manual.FarmingHudSelection?.Select(view.HudGoalKey).Intersect(available).Take(4).ToArray() ?? [];
         // Bind the reviewed list to this app session, login, account, and board contents.
         var revision = Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(
-            new { farmingEditorSession, farmingEditorEpoch, gameSession, account?.Key, account?.Id, available, mode, keys })));
+            new { farmingEditorSession, farmingEditorEpoch, accountSelectionVersion, gameSession, account?.Key, account?.Id, available, mode, keys })));
         return J.Node(new { accountKey = account?.Key, revision, mode, keys,
             goals = available.Select(key => new { key, name = view.HudGoalName(key, planner.Thing(key)) }) });
     }

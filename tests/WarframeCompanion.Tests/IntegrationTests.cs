@@ -458,6 +458,37 @@ public static class IntegrationTests
             Check(snapshots.History("first").Count == 2, "Restart or repeat sync duplicated history");
             Check(snapshots.History("second").Count == 0, "An old anonymous file was applied to the new account");
         }));
+        foreach (var switchBack in new[] { false, true })
+        test("Watched inventory discards an interrupted export across restart" + (switchBack ? " after switching back" : ""), () => InDirectory(directory =>
+        {
+            new StateStore(Path.Combine(directory, "state.sqlite")).Write("registry", new RegistryState {
+                Active = "first", Accounts = [new() { Key = "first" }, new() { Key = "second" }]
+            });
+            var file = Path.Combine(directory, "inventory.json");
+            const string export = """{"MiscItems":[],"Suits":[],"Recipes":[],"XPInfo":[],"LastInventorySync":100}""";
+            var runtime = new CompanionRuntime(directory, true);
+            bool Import(Stream input) => runtime.ImportWatchedInventory(input, CancellationToken.None, file).GetAwaiter().GetResult();
+            void Switch(string key) => runtime.Post("account/switch", J.Node(new { key }), CancellationToken.None).GetAwaiter().GetResult();
+            try
+            {
+                using var interrupted = new CallbackStream(Encoding.UTF8.GetBytes(export), () =>
+                {
+                    Switch("second");
+                    if (switchBack) Switch("first");
+                });
+                Check(!Import(interrupted), "An interrupted export was accepted after switching back");
+                runtime.DisposeAsync().AsTask().GetAwaiter().GetResult();
+                runtime = new CompanionRuntime(directory, true);
+                using var repeat = new MemoryStream(Encoding.UTF8.GetBytes(export));
+                Check(!Import(repeat), "Restart imported an export discarded during a switch");
+                var snapshots = new SnapshotStore(Path.Combine(directory, "companion.sqlite"));
+                Check(snapshots.History("first").Count == 0 && snapshots.History("second").Count == 0, "Discarded export changed inventory");
+                var owner = switchBack ? "first" : "second";
+                using var fresh = new CallbackStream(Encoding.UTF8.GetBytes(export.Replace("100", "101")), () => Switch(owner));
+                Check(Import(fresh) && snapshots.History(owner).Count == 1, "A fresh export for a stable selection was lost");
+            }
+            finally { runtime.DisposeAsync().AsTask().GetAwaiter().GetResult(); }
+        }));
         test("Watched inventory cannot cross an account switch during reading", () => InDirectory(directory =>
         {
             new StateStore(Path.Combine(directory, "state.sqlite")).Write("registry", new RegistryState { Active = "first", Accounts = [new() { Key = "first" }, new() { Key = "second" }] });

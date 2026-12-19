@@ -309,8 +309,15 @@ public sealed partial class CompanionRuntime
     }
     internal async Task<bool> ImportWatchedInventory(Stream input, CancellationToken cancellation, string? file = null)
     {
-        string? key, identity; long session;
-        lock (sync) { key = Active?.Key; identity = Active?.Id ?? key; session = gameSession; }
+        string? key, identity;
+        long session, selection;
+        lock (sync)
+        {
+            key = Active?.Key;
+            identity = Active?.Id ?? key;
+            session = gameSession;
+            selection = accountSelectionVersion;
+        }
         if (identity == null) throw new InventoryException("Waiting for an account before importing the watched inventory file.");
         if (file != null && watchedContent.Path == file && input is FileStream stream)
         {
@@ -334,17 +341,32 @@ public sealed partial class CompanionRuntime
         var bytes = await LimitedRead.Bytes(input, InventoryParser.MaxBytes, cancellation);
         var hash = file == null ? null : Convert.ToHexString(SHA256.HashData(bytes));
         if (file != null && watchedContent == (file, hash)) return false;
+        WatchedExport? export = null;
+        if (file != null)
+        {
+            var path = Path.GetFullPath(file);
+            if (OperatingSystem.IsWindows()) path = path.ToUpperInvariant();
+            export = new(Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(path))), hash!);
+        }
         var body = JsonNode.Parse(bytes) ?? throw new InventoryException("Watched inventory file is empty.");
         lock (sync)
         {
-            if (Active?.Key != key || (Active?.Id ?? Active?.Key) != identity || gameSession != session)
-            { if (file != null) watchedContent = (file, hash); Event("Account changed while reading the inventory file; reading discarded. Update the file to import again.", "info"); return false; }
-            WatchedExport? export = null;
-            if (file != null)
+            // Discarded exports have no snapshot receipt. Remember just their
+            // hashes so restarting cannot assign the same file to the next user.
+            if (accountSelectionVersion != selection || gameSession != session || Active?.Key != key || (Active?.Id ?? Active?.Key) != identity)
             {
-                var path = Path.GetFullPath(file);
-                if (OperatingSystem.IsWindows()) path = path.ToUpperInvariant();
-                export = new(Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(path))), hash!);
+                if (export != null)
+                {
+                    store.Write("discarded-export-" + export.PathHash, export.ContentHash);
+                    watchedContent = (file, hash);
+                }
+                Event("The account changed during import. Update the inventory file to try again.", "info");
+                return false;
+            }
+            if (export != null && store.Read<string>("discarded-export-" + export.PathHash) == export.ContentHash)
+            {
+                watchedContent = (file, hash);
+                return false;
             }
             ImportInventory(body, identity, cancellation, export);
             if (file != null) watchedContent = (file, hash);
