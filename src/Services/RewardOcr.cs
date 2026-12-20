@@ -5,17 +5,41 @@ namespace WarframeCompanion.Services;
 
 internal static class RewardOcr
 {
-    internal static async Task<string[][]> ReadLabels(SKBitmap frame, SKRectI[] labels, string executable, CancellationToken cancellation,
-        bool luminance = false)
+    // Keep an empty array for a genuinely uniform strip. A read that yielded
+    // no words is different: it can still benefit from a second crop.
+    internal static async Task<(string Engine, string[][] Rows)> ReadCards(SKBitmap frame, SKRectI[] labels,
+        RewardMatcher matcher, string executable, CancellationToken cancellation)
+    {
+        var kinds = labels.Select(label => NativeEngine.ClassifyLabel(frame, TextArea(label))).ToArray();
+        var slots = Enumerable.Range(0, labels.Length).Where(i => kinds[i] != NativeEngine.LabelKind.Uniform).ToArray();
+        var rows = Enumerable.Range(0, labels.Length).Select(_ => Array.Empty<string>()).ToArray();
+        if (slots.Length == 0) return ("No visible text", rows);
+        var visible = slots.Select(i => labels[i]).ToArray();
+        var neutral = slots.All(i => kinds[i] == NativeEngine.LabelKind.Neutral);
+        var fast = OperatingSystem.IsWindows() ? await TryFastLabels(frame, visible, matcher, neutral, cancellation) : null;
+        if (fast != null)
+        {
+            for (var i = 0; i < slots.Length; i++) rows[slots[i]] = [fast[i]];
+            return ("Windows OCR", rows);
+        }
+        var reads = await ReadLabels(frame, visible, executable, cancellation, neutral);
+        if (!neutral && reads.All(row => row.All(string.IsNullOrWhiteSpace)))
+            reads = await ReadLabels(frame, visible, executable, cancellation, luminance: true);
+        for (var i = 0; i < slots.Length; i++) rows[slots[i]] = reads[i];
+        return ("Tesseract", rows);
+    }
+
+    private static async Task<string[][]> ReadLabels(SKBitmap frame, SKRectI[] labels, string executable, CancellationToken cancellation,
+        bool luminance)
     {
         // Keep lettering at a consistent size across game resolutions. Exclude
         // the bottom of the artwork, but keep both lines of wrapped names.
         var sourceWidth = labels.Max(r => r.Width);
         // Avoid enlarging compression artifacts on particularly small cards.
         var scale = (sourceWidth < 160 ? 352 : 448) / (double)sourceWidth;
-        // Small labels often need several contrasts. Send them in one sheet
-        // to avoid a fresh Tesseract process for every wrapped name.
-        int[] variants = luminance ? [0] : sourceWidth < 242 ? [4, 5, 6] : [4];
+        // Channel differences preserve very thin strokes on small cards.
+        // On larger cards local contrast separates strokes from nearby artwork.
+        int[] variants = luminance ? [0] : sourceWidth < 160 ? [4, 7] : [8, 6];
         var strips = variants.SelectMany(v => labels.Select(label => (TextArea(label), v))).ToArray();
         var reads = await ReadStrips(frame, strips, scale, executable, cancellation);
         return GroupBySlot(reads, labels.Length);
@@ -25,16 +49,16 @@ internal static class RewardOcr
         Enumerable.Range(0, cards).Select(slot => Enumerable.Range(0, reads.Length / cards)
             .Select(pass => reads[pass * cards + slot]).ToArray()).ToArray();
 
-    private static SKRectI TextArea(SKRectI label)
+    private static SKRectI TextArea(SKRectI label, bool tight = false)
     {
-        label.Top += label.Height / 4;
+        label.Top += label.Height / (tight ? 3 : 4);
         return label;
     }
 
     // Run WinRT off the log watcher so a login or screen-close event can
     // invalidate this read even while Windows is recognizing the labels.
-    internal static Task<string[]?> TryFastLabels(SKBitmap frame, SKRectI[] labels, RewardMatcher matcher,
-        CancellationToken cancellation) => Task.Run(() =>
+    private static Task<string[]?> TryFastLabels(SKBitmap frame, SKRectI[] labels, RewardMatcher matcher,
+        bool neutral, CancellationToken cancellation) => Task.Run(() =>
     {
         const int width = 640, padding = 16;
         var small = labels[0].Width < 242;
@@ -42,18 +66,27 @@ internal static class RewardOcr
         var stride = height + 2 * padding;
         using var sheet = new SKBitmap(width + 2 * padding, stride * labels.Length, SKColorType.Gray8, SKAlphaType.Opaque);
         using var canvas = new SKCanvas(sheet);
-        // Keep the entire row together, including blank slots. A softer
-        // second pass helps when downsampling has changed the gold lettering.
+        // Keep the visible labels together. On large
+        // cards average the antialiased strokes before isolating gold on
+        // the retry. Only the label strips need the extra resize.
         var exact = new string[labels.Length];
-        for (var variant = 5; variant <= (small ? 7 : 5); variant++)
+        ReadOnlySpan<(int Variant, int? PrefilterWidth)> passes = neutral ? [(0, null)]
+            : labels[0].Width < 160 ? [(6, null), (5, null), (7, null)]
+            : labels[0].Width > 320 ? [(5, null), (5, 288), (6, null), (8, null)]
+            : [(5, null), (6, null), (8, null)];
+        foreach (var (variant, prefilterWidth) in passes)
         {
+            // Thin strokes disappear under the narrower gold filter. If even
+            // the wide filter found no names, go straight to the small-card sheet.
+            if (variant == 5 && labels[0].Width < 160 && exact.All(string.IsNullOrEmpty)) break;
             // Only try the brightness-independent filter for one missing name.
             if (variant == 7 && exact.Count(string.IsNullOrEmpty) != 1) break;
             canvas.Clear(SKColors.White);
             for (var i = 0; i < labels.Length; i++)
             {
                 cancellation.ThrowIfCancellationRequested();
-                using var crop = ScreenCapture.PrepareCrop(frame, TextArea(labels[i]), variant, size: new SKSizeI(width, height));
+                using var crop = ScreenCapture.PrepareCrop(frame, TextArea(labels[i]), variant,
+                    size: new SKSizeI(width, height), prefilterWidth: prefilterWidth);
                 canvas.DrawBitmap(crop, padding, i * stride + padding, new SKSamplingOptions());
             }
             var result = NativeEngine.ReadRewardLabels(sheet, labels.Length);
@@ -78,10 +111,40 @@ internal static class RewardOcr
         return true;
     }
 
-    // Keep each alternate contrast treatment of the same card separate in
-    // the TSV. This costs one process even when a label needs all four.
-    internal static Task<string[]> ReadVariants(SKBitmap frame, SKRectI label, string executable, CancellationToken cancellation) =>
-        ReadStrips(frame, [(label, 4), (label, 2), (label, 3), (label, 0)], 2, executable, cancellation);
+    internal static async Task<(string? Name, double Score)[]> ResolveCards(SKBitmap frame, SKRectI[] labels,
+        string[][] rows, RewardMatcher matcher, string executable, List<string> text, CancellationToken cancellation)
+    {
+        var matches = rows.Select(matcher.MatchRow).ToArray();
+        var slots = Enumerable.Range(0, labels.Length).Where(i => rows[i].Length != 0 && matches[i].NeedsCrop).ToArray();
+        var result = matches.Select(m => m.Best).ToArray();
+        if (slots.Length > 0)
+        {
+            // Retry just the uncertain slots in one sheet. On very small
+            // cards trim more of the art instead of magnifying JPEG noise.
+            var width = slots.Max(i => labels[i].Width);
+            // Cover the filters omitted from the first sheet before falling
+            // back to plain luminance on non-gold themes.
+            int[] variants = width < 160 ? [4, 7, 6, 0] : [5, 4, 7, 0];
+            var strips = variants.SelectMany(v => slots.Select(i => (TextArea(labels[i], width < 128), v))).ToArray();
+            var scale = (width < 128 ? 352.0 : 448.0) / width;
+            var reads = GroupBySlot(await ReadStrips(frame, strips, scale, executable, cancellation), slots.Length);
+            for (var i = 0; i < slots.Length; i++)
+            {
+                var slot = slots[i];
+                result[slot] = matcher.MatchVariants(reads[i], result[slot]);
+                rows[slot] = [.. rows[slot], .. reads[i]];
+            }
+        }
+        foreach (var row in rows) text.AddRange(row);
+        return result;
+    }
+
+    // Without a confirmed layout, a region can contain several partial
+    // names. Keep a single region in memory and require strong evidence.
+    internal static Task<string[]> ReadRegion(SKBitmap frame, SKRectI region, string executable, CancellationToken cancellation) =>
+        NativeEngine.ClassifyLabel(frame, region) == NativeEngine.LabelKind.Uniform ? Task.FromResult(Array.Empty<string>()) :
+        ReadStrips(frame, [(region, 4), (region, 2), (region, 3), (region, 0)],
+            Math.Min(2, 896.0 / Math.Max(region.Width, region.Height)), executable, cancellation);
 
     private static async Task<string[]> ReadStrips(SKBitmap frame, (SKRectI Label, int Variant)[] strips,
         double scale, string executable, CancellationToken cancellation)

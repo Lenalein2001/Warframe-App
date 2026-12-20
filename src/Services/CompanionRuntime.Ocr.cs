@@ -27,7 +27,7 @@ public sealed partial class CompanionRuntime
         rewardReady?.TrySetResult();
         rewardScreenId = null;
         rewardScanDue = null;
-        Interlocked.Increment(ref rewardGeneration);
+        InvalidateRewardScan();
         rivenGeneration++;
         ScanContextChanged?.Invoke();
     }
@@ -67,6 +67,15 @@ public sealed partial class CompanionRuntime
         }
     }
     private long rewardGeneration;
+    private CancellationTokenSource? activeRewardRead;
+
+    // Called under sync. Stop waiting on the old capture or OCR process so
+    // the next screen can use the scanner. Never run callbacks on the log watcher.
+    private void InvalidateRewardScan()
+    {
+        Interlocked.Increment(ref rewardGeneration);
+        _ = activeRewardRead?.CancelAsync();
+    }
     private string? rewardScreenId;
     private double rewardOpenedAt;
     private long? rewardScanDue;
@@ -129,16 +138,19 @@ public sealed partial class CompanionRuntime
         if (!await ocrGate.WaitAsync(0, cancellation)) return J.Node(new { busy = true, items = Array.Empty<object>(), error = "A scan is already running." });
         return await ReadRewards(automatic, cancellation, savedImage, imageScale);
     }
-    private async Task<JsonNode> ReadRewards(bool automatic, CancellationToken cancellation, string? savedImage, double? imageScale,
+    private async Task<JsonNode> ReadRewards(bool automatic, CancellationToken caller, string? savedImage, double? imageScale,
         string? reservedScreen = null, Action? requestPoll = null)
     {
         string? accountKey;
         string? screenId;
         JsonNode? partial;
         long generation, session, layoutDeadline;
+        using var lifetime = automatic && savedImage == null ? CancellationTokenSource.CreateLinkedTokenSource(caller) : null;
+        var cancellation = lifetime?.Token ?? caller;
         lock (sync)
         {
             accountKey = playingKey ?? registry.Active; screenId = rewardScreenId; generation = rewardGeneration; session = gameSession;
+            if (lifetime != null && (reservedScreen == null || reservedScreen == screenId)) activeRewardRead = lifetime;
             partial = reservedScreen != null && J.S(rewards, "screenId") == reservedScreen &&
                 J.N(rewards, "scanGeneration") == generation && J.A(rewards, "items").Count() < J.N(rewards, "cards")
                 ? rewards.DeepClone() : null;
@@ -204,50 +216,29 @@ public sealed partial class CompanionRuntime
                 var left = screen.Bitmap.Width / 2.0 - cards * width / 2 + slot * width;
                 rectangles[slot] = new SKRectI((int)left, (int)(layout == null ? screen.Bitmap.Height * .27 : screen.Bitmap.Height / 2.0 - 150 * unit), (int)(left + width), (int)(layout == null ? screen.Bitmap.Height * .56 : screen.Bitmap.Height / 2.0 - 78 * unit));
             }
-            var fast = layout != null && OperatingSystem.IsWindows()
-                ? await RewardOcr.TryFastLabels(screen.Bitmap, rectangles, matcher, cancellation) : null;
-            var engine = fast == null ? "Tesseract" : "Windows OCR";
-            var labels = fast?.Select(name => new[] { name }).ToArray();
+            var engine = "Tesseract";
+            string[][]? labels = null;
+            if (layout != null)
+                (engine, labels) = await RewardOcr.ReadCards(screen.Bitmap, rectangles, matcher, ocrExecutable, cancellation);
             if (generation != Interlocked.Read(ref rewardGeneration)) return new JsonObject();
-            if (labels == null && layout != null && cards > 1)
-                labels = await RewardOcr.ReadLabels(screen.Bitmap, rectangles, ocrExecutable, cancellation);
-            // A non-gold theme may have no contrast in the first pass. Try
-            // luminance on the entire row before falling back to single cards.
-            if (labels != null && labels.All(row => row.All(string.IsNullOrWhiteSpace)) && generation == Interlocked.Read(ref rewardGeneration))
-                labels = await RewardOcr.ReadLabels(screen.Bitmap, rectangles, ocrExecutable, cancellation, luminance: true);
             // During the reveal, another read of the same blank crop cannot
             // recover a late label. Release the scanner and request a new frame.
             if (labels != null && labels.Any(row => row.All(string.IsNullOrWhiteSpace)) && RetryLabels()) return new JsonObject();
+            var matches = labels == null ? null :
+                await RewardOcr.ResolveCards(screen.Bitmap, rectangles, labels, matcher, ocrExecutable, text, cancellation);
             for (var slot = 0; slot < cards; slot++)
             {
-                (string? Name, double Score) best = (null, 0);
-                var needsCrop = true;
-                if (labels != null)
-                {
-                    text.AddRange(labels[slot]);
-                    (best, needsCrop) = matcher.MatchRow(labels[slot]);
-                }
                 if (generation != Interlocked.Read(ref rewardGeneration)) return new JsonObject();
-                if (layout == null)
+                (string? Name, double Score) best;
+                if (matches == null)
                 {
-                    // A manual scan without detected cards uses tall, unbounded
-                    // regions. Keep only one such crop in memory at a time.
-                    foreach (var variant in new[] { 4, 2, 3, 0 })
-                    {
-                        if (generation != Interlocked.Read(ref rewardGeneration)) return new JsonObject();
-                        var read = await ScreenCapture.Text(screen.Bitmap, rectangles[slot], 6, variant, cancellation, ocrExecutable);
-                        text.Add(read);
-                        var match = matcher.Match(read);
-                        if (match.Score > best.Score) best = match;
-                        if (best.Score >= .98) break;
-                    }
-                }
-                else if (needsCrop)
-                {
-                    var reads = await RewardOcr.ReadVariants(screen.Bitmap, rectangles[slot], ocrExecutable, cancellation);
+                    var reads = await RewardOcr.ReadRegion(screen.Bitmap, rectangles[slot], ocrExecutable, cancellation);
                     text.AddRange(reads);
-                    best = matcher.MatchVariants(reads, best);
+                    var region = matcher.MatchRow(reads);
+                    if (region.NeedsCrop) continue;
+                    best = region.Best;
                 }
+                else best = matches[slot];
                 if (best.Name == null || best.Score < .9 && items.Any(i => J.S(i, "name") == best.Name)) continue;
                 var reward = names[best.Name]; var uid = view.Catalog.Aliases.GetValueOrDefault(reward.Uid) ?? reward.Uid; var part = view.Catalog.Parts.GetValueOrDefault(uid); var slug = market.Slug(uid, reward.Slug, reward.Name);
                 var (have, needed) = view.RewardCardBalance(reward.Uid, uid, part);
@@ -335,7 +326,11 @@ public sealed partial class CompanionRuntime
             }
             lock (sync) return Current() ? result : new JsonObject();
         }
-        catch (Exception e) when (!cancellation.IsCancellationRequested && e is IOException or InventoryException or OperationCanceledException or System.ComponentModel.Win32Exception or UnauthorizedAccessException)
+        catch (OperationCanceledException) when (!caller.IsCancellationRequested && cancellation.IsCancellationRequested)
+        {
+            return new JsonObject();
+        }
+        catch (Exception e) when (!caller.IsCancellationRequested && e is IOException or InventoryException or OperationCanceledException or System.ComponentModel.Win32Exception or UnauthorizedAccessException)
         {
             var message = e is InventoryException ? e.Message : "Screen capture/OCR failed or timed out.";
             var error = J.Node(new { accountKey, t = J.Now, items = Array.Empty<object>(), error = message });
@@ -354,7 +349,15 @@ public sealed partial class CompanionRuntime
             }
             return error.DeepClone();
         }
-        finally { screen?.Dispose(); if (scannerHeld) ocrGate.Release(); }
+        finally
+        {
+            if (lifetime != null)
+            {
+                lock (sync) if (activeRewardRead == lifetime) activeRewardRead = null;
+            }
+            screen?.Dispose();
+            if (scannerHeld) ocrGate.Release();
+        }
     }
     public async Task<JsonNode> ScanRiven(CancellationToken cancellation, string? savedImage = null, double? imageScale = null)
     {

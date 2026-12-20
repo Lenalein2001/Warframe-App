@@ -1293,6 +1293,57 @@ public static class IntegrationTests
     }
     public static void RegisterOcr(Action<string, Action> test)
     {
+        test("Reward OCR skips uniform strips and retries only uncertain slots in screen order", () =>
+        {
+            const string left = "Braton Prime Barrel", right = "Bronco Prime Barrel";
+            var matcher = new RewardMatcher([left, right]);
+            var rects = Enumerable.Range(0, 4).Select(i => new SkiaSharp.SKRectI(476 + i * 242, 390, 718 + i * 242, 462)).ToArray();
+            using var empty = RewardCards([null, null, null, null]);
+            var blank = RewardOcr.ReadCards(empty.Bitmap, rects, matcher, "invalid-executable", CancellationToken.None).GetAwaiter().GetResult();
+            Check(blank.Rows.Length == 4 && blank.Rows.All(row => row.Length == 0), "Uniform strips requested OCR");
+            var text = new List<string>();
+            var none = RewardOcr.ResolveCards(empty.Bitmap, rects, blank.Rows, matcher, "invalid-executable", text, CancellationToken.None)
+                .GetAwaiter().GetResult();
+            Check(none.All(m => m.Name == null) && text.Count == 0, "Blank slots triggered a retry");
+
+            var exe = ScreenCapture.Which("tesseract") ?? throw new Exception("Tesseract is required for --ocr");
+            using var frame = RewardCards([left, null, left, right]);
+            string[][] rows = [[""], [], [left], [""]];
+            var found = RewardOcr.ResolveCards(frame.Bitmap, rects, rows, matcher, exe, text, CancellationToken.None).GetAwaiter().GetResult();
+            Check(found.Select(m => m.Name).SequenceEqual(new string?[] { left, null, left, right }) &&
+                text.Count == 11, "Retry changed a confirmed slot, lost a duplicate or shifted a name into a gap");
+        });
+        test("Manual reward regions require clear text and never write unconfirmed results to history", () => InDirectory(directory =>
+        {
+            const string name = "Braton Prime Barrel";
+            var runtime = new CompanionRuntime(directory, offline: true);
+            try
+            {
+                var relic = new GameRelic("Lith T1");
+                relic.Rewards["/Barrel"] = new("/Barrel", name, null, null);
+                runtime.Catalog.Relics.Add(relic.Name, relic);
+                runtime.CaptureRewardFrame = (_, _) =>
+                {
+                    var frame = RewardCards([null], showCards: false);
+                    using var canvas = new SkiaSharp.SKCanvas(frame.Bitmap);
+                    using var stream = typeof(IntegrationTests).Assembly.GetManifestResourceStream("OcrTestFont.ttf")!;
+                    using var typeface = SkiaSharp.SKTypeface.FromStream(stream);
+                    using var font = new SkiaSharp.SKFont(typeface, 26);
+                    using var paint = new SkiaSharp.SKPaint { Color = SkiaSharp.SKColors.White };
+                    canvas.DrawText(name, 620, 442, SkiaSharp.SKTextAlign.Left, font, paint);
+                    canvas.DrawText("Braton Pri", 1040, 442, SkiaSharp.SKTextAlign.Left, font, paint);
+                    return Task.FromResult(frame);
+                };
+                int requests = 0;
+                runtime.OverlayRequested += _ => requests++;
+                var result = runtime.ScanRewards(false, CancellationToken.None).GetAwaiter().GetResult();
+                var item = J.A(result, "items").Single();
+                Check(J.S(item, "name") == name && item["slot"] == null && result["cards"] == null &&
+                    J.S(result, "error") != null && requests == 0 && runtime.History.Entries.Count == 0,
+                    "Unconfirmed text was treated as a confirmed reward");
+            }
+            finally { runtime.DisposeAsync().AsTask().GetAwaiter().GetResult(); }
+        }));
         test("Slow notifications and quotes do not block the next reward overlay", () => InDirectory(directory =>
         {
             const string name = "Braton Prime Barrel";
@@ -1393,7 +1444,7 @@ public static class IntegrationTests
             }
             finally { runtime.DisposeAsync().AsTask().GetAwaiter().GetResult(); }
         }));
-        foreach (var scenario in new[] { "solo gold", "two cards", "late label", "unreadable slot without ready event", "white text", "late ready event" })
+        foreach (var scenario in new[] { "solo gold", "two cards", "1440p", "4K", "late label", "unreadable slot without ready event", "white text", "late ready event" })
         test($"Reward cards preserve their slots and one history entry: {scenario}", () => InDirectory(directory =>
         {
             var log = Path.Combine(directory, "EE.log");
@@ -1415,6 +1466,8 @@ public static class IntegrationTests
                     var number = Interlocked.Increment(ref frames);
                     if (scenario == "solo gold") return Task.FromResult(RewardCards([first]));
                     if (scenario == "two cards") return Task.FromResult(RewardCards([first, last]));
+                    if (scenario == "1440p") return Task.FromResult(RewardCards([first, last, first], width: 2560));
+                    if (scenario == "4K") return Task.FromResult(RewardCards([first, last, first, last], width: 3840));
                     var middle = scenario switch
                     {
                         "white text" => last,
@@ -1449,6 +1502,7 @@ public static class IntegrationTests
                 {
                     "solo gold" => [first],
                     "two cards" => [first, last],
+                    "4K" => [first, last, first, last],
                     _ when partial => [first, first],
                     _ => [first, last, first]
                 };
@@ -1506,6 +1560,45 @@ public static class IntegrationTests
                     "A delayed frame reached a different screen or account");
             }
             finally { runtime.DisposeAsync().AsTask().GetAwaiter().GetResult(); }
+        }));
+        foreach (var boundary in new[] { "close", "switch", "replacement", "caller" })
+        test($"A blocked reward read releases the scanner on {boundary}", () => InDirectory(directory =>
+        {
+            const string name = "Braton Prime Barrel";
+            using var caller = new CancellationTokenSource();
+            int captures = 0, requests = 0;
+            var runtime = new CompanionRuntime(directory, offline: true)
+            {
+                CaptureRewardFrame = async (_, token) =>
+                {
+                    if (Interlocked.Increment(ref captures) == 1) await Task.Delay(TimeSpan.FromSeconds(15), token);
+                    return RewardFrame(name);
+                }
+            };
+            try
+            {
+                var relic = new GameRelic("Lith T1");
+                relic.Rewards["/Barrel"] = new("/Barrel", name, null, null);
+                runtime.Catalog.Relics.Add(relic.Name, relic);
+                runtime.OverlayRequested += _ => Interlocked.Increment(ref requests);
+                runtime.LogSignal(new("rewards", "open", Time: 1));
+                var blocked = runtime.ScanRewards(true, caller.Token);
+                Check(captures == 1 && !blocked.IsCompleted, "First capture was not blocked");
+                if (boundary == "caller") caller.Cancel();
+                if (boundary == "switch") runtime.LogSignal(new("login", "Next fixture", "1234567890abcdef12345678", Historical: true));
+                if (boundary == "close") runtime.LogSignal(new("rewards-closed"));
+                runtime.LogSignal(new("rewards", "open", Time: 30));
+                try
+                {
+                    var result = blocked.WaitAsync(TimeSpan.FromSeconds(2)).GetAwaiter().GetResult();
+                    Check(boundary != "caller" && result.AsObject().Count == 0, "Cancellation was swallowed or returned stale rewards");
+                }
+                catch (OperationCanceledException) when (boundary == "caller") { }
+                var next = runtime.ScanRewards(true, CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(5)).GetAwaiter().GetResult();
+                Check(captures == 2 && requests == 1 && runtime.History.Entries.Count == 1 &&
+                    J.S(J.A(next, "items").Single(), "name") == name, "The old read blocked or duplicated the next screen");
+            }
+            finally { caller.Cancel(); runtime.DisposeAsync().AsTask().GetAwaiter().GetResult(); }
         }));
         test("A blank ready screen stops after one retry and writes no history", () => InDirectory(directory =>
         {
@@ -1582,10 +1675,11 @@ public static class IntegrationTests
     }
     private static CapturedScreen RewardFrame(string? name, bool showCards = true) => RewardCards([name], showCards, gold: false);
 
-    private static CapturedScreen RewardCards(string?[] labels, bool showCards = true, bool gold = true)
+    private static CapturedScreen RewardCards(string?[] labels, bool showCards = true, bool gold = true, int width = 1920)
     {
-        var bitmap = new SkiaSharp.SKBitmap(1920, 1080, SkiaSharp.SKColorType.Bgra8888, SkiaSharp.SKAlphaType.Opaque);
+        var bitmap = new SkiaSharp.SKBitmap(width, width * 9 / 16, SkiaSharp.SKColorType.Bgra8888, SkiaSharp.SKAlphaType.Opaque);
         using var canvas = new SkiaSharp.SKCanvas(bitmap);
+        canvas.Scale(width / 1920f);
         using var paint = new SkiaSharp.SKPaint { Color = SkiaSharp.SKColors.White };
         canvas.Clear(SkiaSharp.SKColors.Black);
         var left = (1920 - 242 * labels.Length) / 2;

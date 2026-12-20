@@ -61,6 +61,13 @@ internal sealed class RewardMatcher
         if (exact.TryGetValue(string.Join(' ', words), out var match)) return (match, match == null ? 0 : 1);
         var marker = Array.LastIndexOf(words, "prime");
         var hasPrime = marker >= 0;
+        // A misread "Prime" (for example "Prirne") must not let a fuzzy
+        // window discard a second, incompatible part at the end of the label.
+        if (!hasPrime)
+        {
+            var part = Array.FindIndex(words, 1, partSuffixes.ContainsKey);
+            if (part >= 0 && ConflictingPart(words, part, words[part])) return (null, 0);
+        }
         // A space or hyphen in "Ak Bronco" must not turn the shorter suffix
         // into a perfect match. Only join fragments that form a catalog name.
         List<Entry>? known = null;
@@ -76,7 +83,7 @@ internal sealed class RewardMatcher
         // A missing part is not evidence for a different weapon with a similar name.
         foreach (var entry in known ?? FuzzyCandidates(words))
         {
-            if (hasPrime && entry.Component != null && ConflictingPart(words, marker, entry.Component)) continue;
+            if (hasPrime && entry.Component != null && ConflictingPart(words, marker + 1, entry.Component)) continue;
             var need = entry.Name.Length <= 6 ? .95 : .72;
             var best = 0.0;
             for (var width = Math.Max(1, entry.WordCount - 1); width <= entry.WordCount + 1; width++)
@@ -114,10 +121,10 @@ internal sealed class RewardMatcher
         return candidates.SelectMany(head => byHead[head]);
     }
 
-    private bool ConflictingPart(string[] words, int marker, string part)
+    private bool ConflictingPart(string[] words, int partIndex, string part)
     {
         // Reject "Barrel Receiver" but keep real combinations like "Chassis Blueprint".
-        for (var i = marker + 2; i < words.Length; i++)
+        for (var i = partIndex + 1; i < words.Length; i++)
             if (partSuffixes.ContainsKey(words[i]) && !partSuffixes[part].Contains(words[i])) return true;
         return false;
     }
@@ -150,9 +157,12 @@ internal sealed class RewardMatcher
         // On small frames the scaled row can be clearer than any individual
         // crop. Recover a strong row reading only if the crops don't dispute it.
         var matches = reads.Distinct().Select(Match).Where(m => m.Name != null)
-            .GroupBy(m => m.Name!).Select(g => (g.Key, g.Max(m => m.Score))).ToArray();
+            .GroupBy(m => m.Name!).Select(g => (Name: g.Key, Score: g.Max(m => m.Score))).ToArray();
         var best = BestDistinct(matches);
-        if (grouped.Score < .9 || best.Score == 1) return best;
+        // A clearer crop can still drop a component word. Don't let an
+        // exact blueprint name override strong evidence for another part.
+        if (matches.Count(m => m.Score >= .9) > 1) return (null, 0);
+        if (grouped.Score < .9) return best;
         if (matches.Length == 0) return grouped;
         if (best.Name != grouped.Name) return (null, 0);
         return best.Score >= grouped.Score ? best : grouped;

@@ -75,6 +75,9 @@ public static class ServiceTests
             Equal<string?>(null, matcher.Match("Bronco Prime Barrei Receiver").Name);
             Equal<string?>(null, matcher.Match("Caliban Prime Chassis Systems Blueprint").Name);
             Equal<string?>(null, matcher.Match("Caliban Prime Blueprint Chassis").Name);
+            Equal<string?>(null, matcher.Match("Caliban Prirne Blueprint Chassis").Name);
+            Equal<string?>(null, matcher.Match("Bronco Prirne Barrel Receiver").Name);
+            Equal("Caliban Prime Chassis Blueprint", matcher.Match("Caliban Prirne Chassis Blueprint").Name);
             Equal("Caliban Prime Chassis Blueprint", matcher.Match("Calibah Prime Chassis Blueprint").Name);
             var multi = new RewardMatcher(["Dual Kamas Prime Blade", "Kavasa Prime Blade"]);
             Equal("Dual Kamas Prime Blade", multi.Match("Du al Kamas Prime Blade").Name);
@@ -82,7 +85,7 @@ public static class ServiceTests
         });
         test("Reward OCR handles joined Prime labels and rejects conflicting contrast passes", () =>
         {
-            var matcher = new RewardMatcher(["Bronco Prime Barrel", "Bronco Prime Blueprint", "Caliban Prime Chassis Blueprint"]);
+            var matcher = new RewardMatcher(["Bronco Prime Barrel", "Bronco Prime Blueprint", "Caliban Prime Chassis Blueprint", "Caliban Prime Blueprint"]);
             Equal("Caliban Prime Chassis Blueprint", matcher.Match("Caliban'PrimeChassis\nBlueprint").Name);
             Equal("Bronco Prime Barrel", matcher.Match("BroncoPrimeBarrel").Name);
             Equal(true, matcher.IsExact("Bronco Prime Barrel"));
@@ -99,6 +102,8 @@ public static class ServiceTests
             Equal("Caliban Prime Chassis Blueprint", matcher.MatchVariants(["", "Blueprint"], grouped).Name);
             Equal<string?>(null, matcher.MatchVariants([""], matcher.Match("Caliban Prime Chassis")).Name);
             Equal<string?>(null, matcher.MatchVariants(["Bronco Prime Barrei"], grouped).Name);
+            Equal<string?>(null, matcher.MatchVariants(["Caliban Prime Blueprint"], grouped).Name);
+            Equal<string?>(null, matcher.MatchVariants(["Calibah Prime Chassis Blueprint", "Caliban Prime Blueprint"]).Name);
         });
         test("Active fissures exclude expired and future missions and match held relics across modes", () => WithView((view, _) =>
         {

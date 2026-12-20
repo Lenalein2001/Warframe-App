@@ -81,11 +81,16 @@ public static class ScreenCapture
         }
         finally { if (File.Exists(path)) File.Delete(path); }
     }
-    internal static SKBitmap PrepareCrop(SKBitmap bitmap, SKRectI rectangle, int variant, double scale = 2, SKSizeI? size = null)
+    internal static SKBitmap PrepareCrop(SKBitmap bitmap, SKRectI rectangle, int variant, double scale = 2, SKSizeI? size = null,
+        int? prefilterWidth = null)
     {
         rectangle.Intersect(new SKRectI(0, 0, bitmap.Width, bitmap.Height)); if (rectangle.Width < 2 || rectangle.Height < 2) throw new InventoryException("OCR crop lies outside the screenshot.");
         using var crop = new SKBitmap(); if (!bitmap.ExtractSubset(crop, rectangle)) throw new InventoryException("OCR crop failed.");
-        using var prepared = crop.Copy(SKColorType.Bgra8888); NativeEngine.Prepare(prepared, variant);
+        using var prepared = prefilterWidth is int w && w > 0 && w < crop.Width
+            ? crop.Resize(new SKImageInfo(w, Math.Max(1, (int)Math.Round(w * (double)crop.Height / crop.Width)), SKColorType.Bgra8888),
+                new SKSamplingOptions(SKFilterMode.Linear)) ?? throw new InventoryException("Could not resize the OCR crop.")
+            : crop.Copy(SKColorType.Bgra8888);
+        NativeEngine.Prepare(prepared, variant);
         var target = size ?? new SKSizeI((int)Math.Round(crop.Width * scale), (int)Math.Round(crop.Height * scale));
         return prepared.Resize(new SKImageInfo(target.Width, target.Height, SKColorType.Bgra8888), new SKSamplingOptions(SKCubicResampler.CatmullRom))
             ?? throw new InventoryException("Could not resize the OCR crop.");

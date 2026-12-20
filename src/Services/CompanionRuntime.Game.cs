@@ -167,7 +167,7 @@ public sealed partial class CompanionRuntime
                 var at = signal.Time ?? J.Now;
                 if (rewardScreenId == null || signal.Value == "open" && at - rewardOpenedAt >= 20)
                 {
-                    if (rewardScreenId != null) Interlocked.Increment(ref rewardGeneration);
+                    if (rewardScreenId != null) InvalidateRewardScan();
                     rewardOpenedAt = at;
                     rewardScreenId = Guid.NewGuid().ToString("N");
                     RefreshFarmingHud();
@@ -191,7 +191,7 @@ public sealed partial class CompanionRuntime
             {
                 rewardReady?.TrySetResult();
                 rewardScreenId = null;
-                Interlocked.Increment(ref rewardGeneration);
+                InvalidateRewardScan();
             }
             else if (signal.Kind == "duviri-start") duviri = playingKey == null ? null : [];
             else if (signal.Kind == "duviri-cached") duviri = null;

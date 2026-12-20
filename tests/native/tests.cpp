@@ -1,5 +1,6 @@
 #include "native.h"
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <iostream>
 #include <stdexcept>
@@ -123,13 +124,44 @@ int main(int argc, char** argv) {
         check(rails(cards, 76, 1)==0);
         check(rails(cards, 108, 0)==0);
     }
+    // At 540p the two outside edges blend into the card artwork.
+    // A single dark speck must not count as a second separator.
+    auto narrow = [&](int rows, bool other) {
+        std::vector<std::uint8_t> image(960*540*4);
+        for (int y=241; y<243; ++y) for (int x=327; x<633; ++x) {
+            const bool gap = (x==426 && y<241+rows) || (other && x>=533 && x<=535);
+            auto p = image.data() + (y*960+x)*4;
+            p[0]=p[1]=p[2]=gap ? 38 : 76;
+        }
+        return wfc_reward_layout(image.data(), 960, 540, 960*4, .9, &scale);
+    };
+    check(narrow(2, true)==3);
+    check(narrow(1, true)==0);
+    check(narrow(2, false)==0);
     std::uint8_t gray[]{40,100,200,0, 20,30,40,0};
     check(wfc_prepare_bgra(gray, 2, 1, 8, 1)==1 && gray[0]==0 && gray[4]==255 && gray[3]==255);
     check(wfc_prepare_bgra(gray, 2, 1, 7, 0)==0);
+    std::uint8_t strip[]{10,10,10,255,10,10,10,0,94, 10,10,10,255,10,10,10,255,75};
+    check(wfc_label_kind(nullptr, 2, 2, 9)==-1 && wfc_label_kind(strip, 2, 2, 7)==-1);
+    check(wfc_label_kind(strip, 2, 2, 9)==0); // Ignore alpha and row padding.
+    strip[13] = 11;
+    check(wfc_label_kind(strip, 2, 2, 9)==1); // Last pixel, one level of contrast.
+    strip[15] = 196;
+    check(wfc_label_kind(strip, 2, 2, 9)==2 && strip[15]==196);
     std::uint8_t strokes[]{92,169,196,0, 32,109,136,0, 155,155,155,0, 0,0,255,0, 23};
     check(wfc_prepare_bgra(strokes, 4, 1, 17, 7)==1);
     check(strokes[0]==0 && strokes[3]==255 && strokes[4]==0 && strokes[8]==255 && strokes[12]==255 && strokes[16]==23);
-    check(wfc_prepare_bgra(strokes, 4, 1, 17, 8)==0);
+    check(wfc_prepare_bgra(strokes, 4, 1, 17, 9)==0);
+    // The same muted stroke has more contrast on a dark field. A cropped
+    // row may have padding and be smaller than the neighborhood radius.
+    std::uint8_t muted[]{0,0,0,0, 0,0,0,0, 72,149,176,0, 0,0,0,0, 0,0,0,0, 31};
+    auto dark = std::to_array(muted);
+    check(wfc_prepare_bgra(dark.data(), 5, 1, 21, 8)==1 && dark[8]==0 && dark[0]==255 && dark[20]==31);
+    muted[0]=35; // Tinted art should retain the local contrast filter.
+    std::uint8_t flat[]{72,149,176,0};
+    check(wfc_prepare_bgra(muted, 5, 1, 21, 8)==1 && wfc_prepare_bgra(flat, 1, 1, 4, 8)==1);
+    check(muted[8]<flat[0] && muted[8]==muted[9] && muted[9]==muted[10] && muted[20]==31);
+    check(muted[3]==255 && muted[11]==255 && muted[19]==255 && flat[3]==255);
     for (int variant : {5, 6}) {
         std::uint8_t gold[]{92,169,196,0, 102,179,206,0, 255,255,255,0};
         check(wfc_prepare_bgra(gold, 3, 1, 12, variant)==1);

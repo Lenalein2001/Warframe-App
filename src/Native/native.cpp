@@ -48,8 +48,69 @@ std::int64_t wfc_find(const std::uint8_t* data, std::size_t size, const std::uin
 static bool valid(const void* p, int w, int h, int stride) noexcept {
     return p && w > 0 && h > 0 && w <= 16384 && h <= 16384 && stride >= w * 4 && stride <= 262144 && std::int64_t(w) * h <= 40000000;
 }
+int wfc_label_kind(const std::uint8_t* pixels, int w, int h, int stride) noexcept {
+    if (!valid(pixels, w, h, stride)) return -1;
+    // Only skip a strip if every RGB pixel is identical. A single faint
+    // stroke still deserves a read. Neutral themes need luminance first.
+    bool varied = false, neutral = true;
+    for (int y = 0; y < h; ++y) {
+        auto p = pixels + std::size_t(y) * stride;
+        for (int x = 0; x < w; ++x, p += 4) {
+            varied |= p[0] != pixels[0] || p[1] != pixels[1] || p[2] != pixels[2];
+            if (std::abs(p[2] - p[0]) > 24 || std::abs(p[1] - p[0]) > 24) neutral = false;
+            if (varied && !neutral) return 2;
+        }
+    }
+    return varied ? 1 : 0;
+}
+// On plain dark panels, red minus blue already isolates the lettering.
+// Sharpening against the background can erase antialiased stroke edges.
+static bool plain_dark_panel(const std::uint8_t* pixels, int w, int h, int stride) noexcept {
+    const int limit = w * h / 5;
+    int foreground = 0;
+    bool gold = false;
+    for (int y = 0; y < h; ++y) {
+        auto p = pixels + std::size_t(y) * stride;
+        for (int x = 0; x < w; ++x, p += 4) {
+            if (p[1] > 64 || std::abs(p[2]-p[0]) > 12 || std::abs(p[1]-p[0]) > 12) {
+                if (++foreground > limit) return false;
+                gold |= p[2]-p[0] > 48;
+            }
+        }
+    }
+    return gold;
+}
 int wfc_prepare_bgra(std::uint8_t* pixels, int w, int h, int stride, int threshold) noexcept {
-    if (!valid(pixels, w, h, stride) || threshold<0 || threshold>7) return 0;
+    if (!valid(pixels, w, h, stride) || threshold<0 || threshold>8) return 0;
+    if (threshold == 8 && plain_dark_panel(pixels, w, h, stride)) threshold = 4;
+    if (threshold == 8) {
+        // A thin gold stroke stands out against its neighbors even where the
+        // art is nearly the same color. Use the disposable crop's alpha byte
+        // for luminance so the four samples need no extra image allocation.
+        const int radius = std::max(2, int(std::round(3.0 * w / 242)));
+        for (int y = 0; y < h; ++y) {
+            auto p = pixels + std::size_t(y) * stride;
+            for (int x = 0; x < w; ++x, p += 4)
+                p[3] = static_cast<std::uint8_t>((3 * p[2] + 6 * p[1] + p[0]) / 10);
+        }
+        for (int y = 0; y < h; ++y) {
+            auto row = pixels + std::size_t(y) * stride;
+            const auto above = pixels + std::size_t(std::max(0, y-radius)) * stride;
+            const auto below = pixels + std::size_t(std::min(h-1, y+radius)) * stride;
+            for (int x = 0; x < w; ++x) {
+                auto p = row + x * 4;
+                const int near_luma = (row[4 * std::max(0, x-radius) + 3] + row[4 * std::min(w-1, x+radius) + 3] +
+                    above[4*x+3] + below[4*x+3]) / 4;
+                const int distance = std::abs(p[2]-196) + std::abs(p[1]-169) + std::abs(p[0]-92);
+                p[0] = p[1] = p[2] = static_cast<std::uint8_t>(std::clamp(2 * distance + near_luma - p[3], 0, 255));
+            }
+        }
+        for (int y = 0; y < h; ++y) {
+            auto row = pixels + std::size_t(y) * stride;
+            for (int x = 0; x < w; ++x) row[4*x+3] = 255;
+        }
+        return 1;
+    }
     if (threshold == 7) {
         // Isolate gold by its channel differences, independent of brightness.
         // This keeps thin strokes visible over both pale and dark card art.
@@ -143,6 +204,7 @@ struct Frame {
     }
     bool edges(int y, double left, double c, int cards) const {
         auto reach = std::max(4.0, c * .05); int judged = 0, breaks = 0, inner_judged = 0, inner_breaks = 0, faint_inner = 0;
+        int thin_inner = 0;
         for (int j = 0; j <= cards; ++j) {
             auto edge = left + j * c; std::vector<int> beside;
             auto append = [&](double a, double b) { for (int x = std::max(0, int(a)); x < std::min(w, int(b)); ++x) beside.push_back(luma(x, y)); };
@@ -152,10 +214,10 @@ struct Frame {
             std::sort(beside.begin(), beside.end()); auto level = beside[beside.size() / 2];
             auto even = std::count_if(beside.begin(), beside.end(), [level](int v) { return v * 4 >= level * 3; });
             if (level < 50 || std::size_t(even) * 5 < beside.size() * 4) continue;
-            int dark = 0, faint = 0;
+            int dark = 0, faint = 0, dark_x = -1;
             for (int x = std::max(0, int(edge - reach)); x < std::min(w, int(edge + reach)); ++x) {
                 const int value = luma(x, y);
-                if (value * 20 < level * 13) ++dark;
+                if (value * 20 < level * 13) { ++dark; dark_x = x; }
                 if (level - value >= 25 && value * 4 <= level * 3) ++faint;
             }
             ++judged; if (dark >= 2) ++breaks;
@@ -163,11 +225,22 @@ struct Frame {
                 ++inner_judged;
                 if (dark >= 2) ++inner_breaks;
                 else if (faint >= 2) ++faint_inner;
+                else if (dark == 1 && c < 128 && y+1 < h && dark_x > 0 && dark_x+1 < w &&
+                         luma(dark_x, y) * 5 <= level * 3 && luma(dark_x, y+1) * 5 <= level * 3 &&
+                         std::min(luma(dark_x-1, y+1), luma(dark_x+1, y+1)) * 4 >= level * 3) ++thin_inner;
             }
         }
         // Glare lifts the black level. Accept softer internal gaps only
         // with both outer edges strong and every predicted gap present.
         if (judged == cards + 1 && breaks - inner_breaks == 2 && inner_breaks + faint_inner == cards - 1) return true;
+        // A downsampled gap can be one pixel wide. Require it on both
+        // rows, plus a regular break at every other interior boundary.
+        if (c < 128 && cards >= 3 && inner_judged == cards - 1) {
+            if (thin_inner == 1 && inner_breaks == cards - 2) return true;
+            // A neighboring scale may align with both outside edges but
+            // cannot explain a continuous bar at an interior boundary.
+            if (inner_breaks + faint_inner < inner_judged) return false;
+        }
         return judged >= 2 && breaks * 5 >= judged * 3 && (inner_judged == 0 || inner_breaks > 0);
     }
 };
