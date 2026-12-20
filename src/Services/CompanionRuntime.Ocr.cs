@@ -291,6 +291,7 @@ public sealed partial class CompanionRuntime
                 JsonNode Display()
                 {
                     var display = result.DeepClone();
+                    display["highlight"] = J.S(config, "reward_highlight");
                     if (localAlias != null) display["ownerSpace"] = true;
                     if (ownerHints != null && J.B(GetSettings()["reward_owner_hints"])) display["ownerHints"] = J.Array(ownerHints);
                     return display;
@@ -306,7 +307,7 @@ public sealed partial class CompanionRuntime
                                 localAlias = GameLog.PlayerName(registry.Accounts.FirstOrDefault(a => a.Key == playingKey)?.Name);
                         if (localAlias != null && cards == 1) ownerHints = ["You"];
                     }
-                    if (partial != null) OverlayUpdated?.Invoke("rewards", result.DeepClone());
+                    if (partial != null) OverlayUpdated?.Invoke("rewards", Display());
                     else OverlayRequested?.Invoke(new("rewards", Display(), screen.X, screen.Y, screen.Bitmap.Width, screen.Bitmap.Height, unit, (int)J.N(config, "overlay_seconds", 15), J.S(config, "overlay_position") == "above", J.S(config, "overlay_backend") ?? "auto", screen.CoordinateScale, J.S(config, "reward_overlay_style") ?? "detailed"));
                 }
                 scannerHeld = false;
@@ -430,7 +431,9 @@ public sealed partial class CompanionRuntime
         if (!Desktop || OverlayRequested == null) throw new InventoryException("Open the desktop app to show an overlay.");
         var config = GetSettings();
         using var screen = await ScreenCapture.Capture(J.S(config, "screenshot_tool") ?? "auto", cancellation);
-        var result = J.Node(new { cards = 4, best = "Ash Prime Systems Blueprint", items = new[] { new { slot = 0, name = "Ash Prime Systems Blueprint", price = 25, ducats = 65, have = 0, needed = 1 }, new { slot = 1, name = "Braton Prime Barrel", price = 4, ducats = 15, have = 2, needed = 0 }, new { slot = 2, name = "Forma Blueprint", price = 0, ducats = 0, have = 3, needed = 0 }, new { slot = 3, name = "Fragor Prime Head", price = 6, ducats = 45, have = 0, needed = 1 } } });
+        var result = J.Node(new { cards = 4, best = "Ash Prime Systems Blueprint", items = new[] { new { slot = 0, name = "Ash Prime Systems Blueprint", price = 25, ducats = 65, have = 0, needed = 1 }, new { slot = 1, name = "Citrine Prime Blueprint", price = 4, ducats = 100, have = 2, needed = 0 }, new { slot = 2, name = "Forma Blueprint", price = 0, ducats = 0, have = 3, needed = 0 }, new { slot = 3, name = "Fragor Prime Head", price = 6, ducats = 45, have = 0, needed = 1 } } });
+        result["highlight"] = J.S(config, "reward_highlight");
+        result["items"]![0]!["goal"] = true;
         if (J.B(config["reward_owner_hints"])) result["ownerHints"] = J.Array(new[] { "You", "Ember", "Lotus", "Frost" });
         OverlayRequested.Invoke(new("rewards", result, screen.X, screen.Y, screen.Bitmap.Width, screen.Bitmap.Height, Math.Min(screen.Bitmap.Width / 1920.0, screen.Bitmap.Height / 1080.0) * (Log.Scale ?? 1), 15, J.S(config, "overlay_position") == "above", J.S(config, "overlay_backend") ?? "auto", screen.CoordinateScale, J.S(config, "reward_overlay_style") ?? "detailed"));
     }

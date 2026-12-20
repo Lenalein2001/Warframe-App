@@ -461,6 +461,9 @@ public static class ServiceTests
             var above = OverlayLayout.Boxes(request with { Above = true });
             var compactAbove = OverlayLayout.Boxes(request with { Above = true, RewardStyle = "compact" });
             Equal(208, above[0].Y); Equal(246, compactAbove[0].Y);
+            Equal(168, compactAbove[1].Width); Equal(66, compactAbove[1].Height);
+            Equal(140, compactAbove[2].Left - compactAbove[1].Right);
+            Equal(compactAbove[0].Bottom, compactAbove[2].Bottom);
             request.Result["ownerSpace"] = true;
             var waiting = OverlayLayout.Boxes(request with { Above = true });
             Equal(above[0].Height + 18, waiting[0].Height);

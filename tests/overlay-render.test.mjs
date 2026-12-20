@@ -81,6 +81,42 @@ test("all overlay styles leave an unknown inventory shortage open", () => {
   }
 });
 
+test("reward highlights handle ties, missing prices, goals and unconfirmed counts", () => {
+  const items = [
+    { slot: 0, name: "One", price: 4, ducats: 100, have: 2, needed: 0 },
+    { slot: 1, name: "Two", price: 12, ducats: 15, have: 0, needed: 1 },
+    { slot: 2, name: "Three", price: null, ducats: 100, goal: true },
+    { slot: 3, name: "Four", price: 0, ducats: 0, needed: 0 }
+  ];
+  for (const style of ["compact", "collection", "detailed"]) {
+    const render = highlight => renderRewards({ items, best: "Two", highlight }, boxes, style);
+    assert.equal(render("ducats").match(/Top Ducats/g).length, 2);
+    assert.doesNotMatch(render("ducats"), /Top quote/);
+    assert.equal(render("needed").match(/>Needed</g).length, 1);
+    assert.equal(render("goals").match(/>Goal</g).length, 1);
+    assert.match(render("price"), /Top quote/);
+    const unknown = renderRewards({ items: [items[2]], highlight: "needed" }, boxes, style);
+    assert.doesNotMatch(unknown, / best|>Needed</);
+    assert.match(unknown, /Awaiting sync/);
+    const zero = renderRewards({ items: [items[3]], highlight: "ducats" }, boxes, style);
+    assert.doesNotMatch(zero, /Awaiting sync|Top Ducats/);
+    assert.match(zero, /needed 0|Set need<\/dt><dd>0/);
+  }
+});
+
+test("above-card preview leaves the countdown gap and gives narrow compact cards another row", () => {
+  const preview = renderRewardPreview("compact", true, "above", "ducats");
+  assert.match(preview, /left:242px;top:0px;width:168px;height:84px/);
+  assert.match(preview, /left:550px;top:0px;width:168px;height:84px/);
+  assert.match(preview, /left:726px;top:18px;width:234px;height:66px/);
+  assert.match(preview, /Top Ducats/);
+  assert.doesNotMatch(renderRewardPreview("compact", true, "below"), / narrow/);
+  const half = renderRewards({ items: [{ slot: 0, name: "Long Prime Chassis Blueprint", needed: 1 }] },
+    [[0, 0, 84, 33]], "compact", .5);
+  assert.match(half, /Long Prime Chassis BP/);
+  assert.match(half, /<\/div><span class="info">owned \? \| <span class="needed">needed 1/);
+});
+
 test("farming overlay escapes goal names and details, caps rows, and counts overflow", () => {
   const rows = [{
     name: 'Pinned <Sword> "A"',

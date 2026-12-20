@@ -1100,12 +1100,13 @@ public static class IntegrationTests
                 Check(J.S(initial, "ui_theme") == "orbiter" && J.S(initial, "ui_layout") == "sidebar" && J.S(initial, "reward_overlay_style") == "detailed", "Legacy defaults missing");
                 Check(JsonNode.DeepEquals(saved, store.Read<JsonObject>("settings")), "Opening a profile rewrote its preferences");
                 Check(J.S(initial, "farming_overlay_display") == "primary" && J.S(initial, "farming_overlay_anchor") == "top-right", "Legacy HUD placement changed");
-                Send("settings", J.Node(new { ui_theme = "lotus", ui_layout = "deck", reward_overlay_style = "compact", farming_overlay_anchor = "bottom-center", farming_overlay_display = "companion" }));
+                Check(J.S(initial, "reward_highlight") == "price", "Legacy reward highlight changed.");
+                Send("settings", J.Node(new { ui_theme = "lotus", ui_layout = "deck", reward_overlay_style = "compact", reward_highlight = "ducats", farming_overlay_anchor = "bottom-center", farming_overlay_display = "companion" }));
                 Send("settings", J.Node(new { ui_theme = "abyssal", ui_layout = "compact" }));
                 Check(J.S(Read("state")["appearance"], "theme") == "abyssal" && J.S(Read("settings"), "ui_layout") == "compact", "Compact appearance did not reach the shell");
                 Check(J.S(Read("settings"), "reward_overlay_style") == "compact", "Compact preference lost");
                 Send("settings", J.Node(new { ui_theme = "verdigris", ui_layout = "dock", reward_overlay_style = "collection" }));
-                foreach (var key in new[] { "ui_theme", "ui_layout", "reward_overlay_style", "farming_overlay_anchor", "farming_overlay_display" })
+                foreach (var key in new[] { "ui_theme", "ui_layout", "reward_overlay_style", "reward_highlight", "farming_overlay_anchor", "farming_overlay_display" })
                 {
                     try { Send("settings", new JsonObject { ["hotkey_rewards"] = "F8", [key] = "unknown" }); throw new Exception("Invalid appearance accepted"); }
                     catch (InventoryException) { }
@@ -1116,6 +1117,7 @@ public static class IntegrationTests
                 var state = Read("state"); var settings = Read("settings");
                 Check(J.S(state["account"], "key") == "second" && J.S(state["appearance"], "theme") == "verdigris" && J.S(state["appearance"], "layout") == "dock", "Shell preferences did not survive an account switch and restart");
                 Check(J.S(settings, "hotkey_rewards") == "F12" && J.S(settings, "reward_overlay_style") == "collection", "Refused or unrelated preferences were applied");
+                Check(J.S(settings, "reward_highlight") == "ducats", "Reward highlight lost after restart.");
                 Check(J.S(settings, "farming_overlay_anchor") == "bottom-center" && J.S(settings, "farming_overlay_display") == "companion", "Global placement failed to persist");
             }
             finally { runtime.DisposeAsync().AsTask().GetAwaiter().GetResult(); }
@@ -1487,6 +1489,7 @@ public static class IntegrationTests
             var settings = Settings.Defaults();
             settings["ee_log_path"] = log;
             settings["reward_owner_hints"] = scenario == "owner hints";
+            settings["reward_highlight"] = "goals";
             var store = new StateStore(Path.Combine(directory, "state.sqlite"));
             store.Write("settings", settings);
             store.Write("registry", new RegistryState { Active = "one", Accounts = [
@@ -1534,6 +1537,7 @@ public static class IntegrationTests
                 File.AppendAllText(log, partial ? "OpenVoidProjectionRewardScreen\n" : "ProjectionRewardChoice.lua: Got rewards\n");
                 var overlay = shown.Task.WaitAsync(TimeSpan.FromSeconds(5)).GetAwaiter().GetResult();
                 var items = J.A(overlay.Result, "items").ToArray();
+                Check(J.S(overlay.Result, "highlight") == "goals", "Highlight did not reach the overlay.");
                 Console.WriteLine($"Overlay requested after {elapsed.ElapsedMilliseconds} ms, {frames} captures, {items.Length} labels");
                 string[] expected = scenario switch
                 {

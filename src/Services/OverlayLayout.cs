@@ -61,13 +61,16 @@ public static class OverlayLayout
         {
             var left = (k - count / 2.0) * cardWidth + 4; var width = cardWidth - 8; var at = 52.0;
             var showOwners = J.B(request.Result["ownerSpace"]) || request.Result["ownerHints"] != null;
-            var h = ((request.RewardStyle == "compact" ? 48 : 86) + (showOwners ? 18 : 0)) * u;
             if (request.Above)
             {
                 at = 326; var right = left + width;
                 if (count % 2 == 1 && k == count / 2) at = 423;
                 else if (right > -70 && left < 70) { if (left < 0) width = -70 - left; else { width = right - 70; left = 70; } }
             }
+            // Around the countdown the compact panels need a separate line
+            // for collection counts. Keep their bottom edges aligned.
+            var compactHeight = width < 200 ? 66 : 48;
+            var h = ((request.RewardStyle == "compact" ? compactHeight : 86) + (showOwners ? 18 : 0)) * u;
             return new Rectangle((int)Math.Round(midX + left * u), (int)Math.Round(midY - at * u - (request.Above ? h : 0)), Math.Max(1, (int)Math.Round(width * u)), Math.Max(1, (int)Math.Round(h)));
         }).ToArray();
     }

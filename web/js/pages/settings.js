@@ -213,12 +213,13 @@ export default {
         ${S.desktop && !linux ? toggle("kim_overlay_enabled", "Show KIM reply hints automatically",
           "Uses local OCR while Warframe is in front. You choose the reply.") : ""}
         ${toggle("ocr_enabled", "Read the reward screen when it opens", "Triggered by the game log; the hotkey below works any time.")}
-        ${toggle("overlay_enabled", "Show prices over the game", "A panel under each reward card, gone when the reward screen closes. Clicks pass through to the game.")}
+        ${toggle("overlay_enabled", "Show the reward overlay", "Clicks pass through to the game.")}
         ${select("reward_overlay_style", "Reward display", "A bookmark marks rewards for your pins and farming goals.", [["detailed", "Detailed cards"], ["compact", "Compact strip"], ["collection", "Collection comparison"]])}
+        ${select("reward_highlight", "Highlight rewards", "All ties are highlighted. Missing parts require a complete sync.", [["price", "Highest Platinum quote"], ["ducats", "Most Ducats"], ["needed", "Missing set parts"], ["goals", "Pinned goals"]])}
+        ${select("overlay_position", "Panel position", "", [["below", "Below the cards"], ["above", "Above the cards"]])}
         ${overlay ? '<link rel="stylesheet" href="/css/overlay-preview.css">' : ""}
         ${toggle("reward_owner_hints", "Show likely relic owners", "Uses the first picks on the reward screen. Fast swaps can fool it. Unclear names stay hidden.")}
-        <div id="rewardPreview" aria-label="Sample rewards">${overlay?.renderRewardPreview(s.reward_overlay_style, s.reward_owner_hints) ?? ""}</div>
-        ${select("overlay_position", "Price panels", "Above the cards leaves the row under them in view, where it shows what the squad picks.", [["below", "Under the cards"], ["above", "Above the cards"]])}
+        <div id="rewardPreview" aria-label="Sample rewards">${overlay?.renderRewardPreview(s.reward_overlay_style, s.reward_owner_hints, s.overlay_position, s.reward_highlight) ?? ""}</div>
         ${number("overlay_seconds", "Maximum display time (seconds)", "The panels close with the reward screen.", { min: 3, max: 120 })}
         ${toggle("riven_overlay_enabled", "Show riven grades over the game", "After a riven scan with the hotkey.")}
         ${overlay ? `<details class="riven-preview"><summary>Preview Riven grades</summary><div class="scan-hud" aria-label="Sample Riven grades">${overlay.renderRivenPreview()}</div></details>` : ""}
@@ -265,8 +266,8 @@ export default {
         }
         s[k] = v;
         if (k === "farming_overlay_anchor") view.querySelector("#farmingPreview").dataset.anchor = v;
-        if ((k === "reward_overlay_style" || k === "reward_owner_hints") && overlay)
-          $("#rewardPreview").innerHTML = overlay.renderRewardPreview(s.reward_overlay_style, s.reward_owner_hints);
+        if (["reward_overlay_style", "reward_owner_hints", "overlay_position", "reward_highlight"].includes(k) && overlay)
+          $("#rewardPreview").innerHTML = overlay.renderRewardPreview(s.reward_overlay_style, s.reward_owner_hints, s.overlay_position, s.reward_highlight);
         toast("Saved");
         if (k === "memory_scan_enabled") {
           const S2 = await api("state").catch(() => null);

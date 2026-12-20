@@ -28,7 +28,7 @@
       if (root.firstElementChild) window.ipc.postMessage("kim-rendered");
     }
     else if (kind === "riven") root.innerHTML = renderRiven(result);
-    else root.innerHTML = renderRewards(result, boxes || [], style);
+    else root.innerHTML = renderRewards(result, boxes || [], style, unit);
   };
   window.ipc.postMessage("ready");
 </script>

@@ -153,7 +153,7 @@ window.fetch = async (path, options = {}) => {
     }
     if (route === "settings") {
       const patch = JSON.parse(options.body);
-      if (!Object.keys(patch).every(k => ["ui_theme", "ui_layout", "reward_overlay_style", "reward_owner_hints", "farming_overlay_enabled", "farming_overlay_anchor", "farming_overlay_display", "fissure_watch", "fissure_filter", "notify_fissures"].includes(k))) throw Error("Unexpected setting");
+      if (!Object.keys(patch).every(k => ["ui_theme", "ui_layout", "reward_overlay_style", "reward_owner_hints", "reward_highlight", "overlay_position", "farming_overlay_enabled", "farming_overlay_anchor", "farming_overlay_display", "fissure_watch", "fissure_filter", "notify_fissures"].includes(k))) throw Error("Unexpected setting");
       if (rejectNextSetting) { rejectNextSetting = false; return Response.json({ error: "Fixture refused change" }, { status: 400 }); }
       Object.assign(fixtures.settings, patch);
       return Response.json({ ok: true });
@@ -625,6 +625,13 @@ async function run() {
   await until(() => !style.disabled && $("#rewardPreview .compact"), "Missing compact reward preview");
   check($("#rewardPreview").querySelectorAll(".slot").length === 4, "Incomplete reward preview");
   check(detailedHeight > $("#rewardPreview").offsetHeight && $("#view").scrollWidth <= $("#view").clientWidth + 1, "Preview failed to shrink or overflowed the settings page");
+  const position = $('[data-k="overlay_position"]'), highlight = $('[data-k="reward_highlight"]');
+  position.value = "above"; position.dispatchEvent(new Event("change"));
+  await until(() => !position.disabled && $("#rewardPreview").querySelectorAll(".narrow").length === 2, "Missing countdown gap");
+  highlight.value = "ducats"; highlight.dispatchEvent(new Event("change"));
+  await until(() => !highlight.disabled && $("#rewardPreview .narrow.best .tag")?.textContent === "Top Ducats", "Missing Ducat highlight");
+  position.value = "below"; position.dispatchEvent(new Event("change"));
+  await until(() => !position.disabled && !$("#rewardPreview .narrow"), "Preview did not restore full panel widths");
   style.value = "collection"; style.dispatchEvent(new Event("change"));
   await until(() => !style.disabled && $("#rewardPreview .collection-counts"), "Collection preview unavailable");
   check($("#rewardPreview").offsetHeight === detailedHeight, "Collection preview has incorrect bounds");

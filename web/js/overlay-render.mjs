@@ -1,13 +1,33 @@
 const esc = (value) => String(value ?? "").replace(/[&<>\"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
 const at = (box) => `left:${box[0]}px;top:${box[1]}px;width:${box[2]}px;height:${box[3]}px`;
 
-export function renderRewards(result, boxes, style = "detailed") {
+function rewardHighlight(result) {
+  if (result.highlight === "needed") return item => item.needed > 0 && "Needed";
+  if (result.highlight === "goals") return item => item.goal === true && "Goal";
+  if (result.highlight === "ducats") {
+    const highest = Math.max(0, ...result.items.map(item => item.ducats ?? 0));
+    return item => highest > 0 && item.ducats === highest && "Top Ducats";
+  }
+  const highest = result.items.find(item => item.name === result.best)?.price;
+  return item => highest > 0 && item.price === highest && "Top quote";
+}
+
+function rewardCounts(item, compact) {
+  if (item.have == null && item.needed == null) return "Awaiting sync";
+  const owned = item.have == null ? "owned ?" : `owned ${esc(item.have)}`;
+  const need = item.needed > 0 ? `<span class="needed">needed ${esc(item.needed)}</span>`
+    : item.needed == null ? "needed ?" : "needed 0";
+  if (compact) return item.needed > 0 || item.have == null ? need : owned;
+  return owned + " | " + need;
+}
+
+export function renderRewards(result, boxes, style = "detailed", unit = 1) {
   if (!result.items?.length) {
     const box = boxes[0];
     return box ? `<div class="slot" style="${at(box)}"><div class="name">Reward scan</div><div class="err">${esc(result.error || "No reward names recognized.")}</div></div>` : "";
   }
   const slots = [];
-  const topPrice = result.items.find(item => item.name === result.best)?.price;
+  const highlight = rewardHighlight(result);
   for (let k = 0; k < boxes.length; k++) {
     const item = result.items.find((candidate, i) => (candidate.slot ?? i) === k);
     if (!item) continue;
@@ -15,37 +35,34 @@ export function renderRewards(result, boxes, style = "detailed") {
     const stencil = typeof alias === "string" && alias.length <= 43716 && /^data:image\/png;base64,[A-Za-z0-9+/]+={0,2}$/.test(alias);
     const nameTag = stencil ? `<img alt="Player name from the opening pick" src="${alias}">` : `<b>${esc(alias)}</b>`;
     const owner = alias ? `<div class="relic-owner">Likely owner ${nameTag}</div>` : "";
-    const best = topPrice > 0 && item.price === topPrice;
+    const narrow = boxes[k][2] < 200 * unit;
+    const best = highlight(item);
     const pin = item.goal === true ? '<svg class="goal-pin" viewBox="0 0 16 16" role="img" aria-label="Farming goal"><path fill="currentColor" d="M3 1h10v14l-5-3.5L3 15z"/></svg>' : "";
-    const name = pin + esc(item.name);
-    const label = best ? '<span class="tag">Top quote</span>' : "";
+    const short = narrow ? item.name?.replace(/ Blueprint$/, " BP") : item.name;
+    const name = pin + esc(short);
+    const label = best ? `<span class="tag">${best}</span>` : "";
     const ducats = item.ducats > 0 ? `<span class="ducats"><img src="/icons/ducats.png" alt="Ducats">${esc(item.ducats)}</span>` : "";
     if (style === "collection") {
       const counts = item.have == null && item.needed == null
         ? '<div class="collection-wait">Awaiting sync</div>'
         : `<dl class="collection-counts"><div><dt>Owned</dt><dd>${esc(item.have ?? "Unknown")}</dd></div>
             <div${item.needed > 0 ? ' class="needed"' : ""}><dt>Set need</dt><dd>${esc(item.needed ?? "Unknown")}</dd></div></dl>`;
-      slots.push(`<div class="slot collection${best ? " best" : ""}" style="${at(boxes[k])}">
+      slots.push(`<div class="slot collection${narrow ? " narrow" : ""}${best ? " best" : ""}" style="${at(boxes[k])}">
         ${owner}<div class="name">${name}</div>${counts}
         <div class="collection-quote"><img class="p" src="/icons/platinum.png" alt="Platinum"><b>${esc(item.price ?? "?")}</b>${label}
         ${item.vaulted === true ? '<span class="vaulted">Vaulted</span>' : ""}${ducats}</div></div>`);
       continue;
     }
     if (style === "compact") {
-      const tags = [];
-      if (item.needed > 0) tags.push(`<span class="needed">needed ${esc(item.needed)}</span>`);
-      else if (item.have != null) tags.push(`owned ${esc(item.have)}`);
-      else tags.push("Awaiting sync");
-      if (item.vaulted === true) tags.push(`<span class="vaulted">vaulted</span>`);
-      slots.push(`<div class="slot compact${best ? " best" : ""}" style="${at(boxes[k])}">
+      const info = `<span class="info">${rewardCounts(item, !narrow)}${item.vaulted === true ? ' | <span class="vaulted">vaulted</span>' : ""}</span>`;
+      slots.push(`<div class="slot compact${narrow ? " narrow" : ""}${best ? " best" : ""}" style="${at(boxes[k])}">
         ${owner}<div class="top"><span class="name">${name}</span></div>
-        <div class="compact-meta"><span class="compact-price"><img src="/icons/platinum.png" alt=""><b class="plat${item.price == null ? " none" : ""}">${item.price == null ? "?" : esc(item.price)}</b></span>${label}${ducats}<span class="info">${tags.join(" | ")}</span></div></div>`);
+        <div class="compact-meta"><span class="compact-price"><img src="/icons/platinum.png" alt="Platinum"><b class="plat${item.price == null ? " none" : ""}">${item.price == null ? "?" : esc(item.price)}</b></span>${label}${ducats}${narrow ? "" : info}</div>${narrow ? info : ""}</div>`);
       continue;
     }
-    const info = [item.have == null ? "Awaiting sync" : `owned ${esc(item.have)}`];
-    if (item.needed > 0) info.push(`<span class="needed">needed ${esc(item.needed)}</span>`);
+    const info = [rewardCounts(item, false)];
     if (item.vaulted === true) info.push(`<span class="vaulted">vaulted</span>`);
-    slots.push(`<div class="slot${best ? " best" : ""}" style="${at(boxes[k])}">
+    slots.push(`<div class="slot${narrow ? " narrow" : ""}${best ? " best" : ""}" style="${at(boxes[k])}">
       ${owner}<div class="top"><span class="name">${name}</span></div>
       <div class="money"><img class="p" src="/icons/platinum.png" alt=""><span class="plat${item.price == null ? " none" : ""}">${item.price == null ? "?" : esc(item.price)}</span>${label}${ducats}</div>
       <div class="info">${info.join(" | ")}</div></div>`);
@@ -57,16 +74,22 @@ const previewResult = {
   cards: 4, best: "Ash Prime Systems Blueprint",
   items: [
     { slot: 0, name: "Ash Prime Systems Blueprint", price: 25, ducats: 65, have: 0, needed: 1, goal: true },
-    { slot: 1, name: "Braton Prime Barrel", price: 4, ducats: 15, have: 2, needed: 0 },
+    { slot: 1, name: "Citrine Prime Blueprint", price: 4, ducats: 100, have: 2, needed: 0 },
     { slot: 2, name: "Forma Blueprint", price: 0, ducats: 0, have: 3, needed: 0 },
     { slot: 3, name: "Fragor Prime Head", price: 6, ducats: 45, have: 0, needed: 1, vaulted: true }
   ]
 };
-export function renderRewardPreview(style = "detailed", owners = false) {
+export function renderRewardPreview(style = "detailed", owners = false, position = "below", highlight = "price") {
   const compact = style === "compact";
-  const panelHeight = (compact ? 48 : 86) + (owners ? 18 : 0);
-  const sample = owners ? { ...previewResult, ownerHints: ["You", "Ember", "Lotus", "Frost"] } : previewResult;
-  const boxes = previewResult.items.map((_, i) => [i * 220, 0, 214, panelHeight]);
+  const above = position === "above";
+  const panelHeight = (compact ? above ? 66 : 48 : 86) + (owners ? 18 : 0);
+  const sample = { ...previewResult, highlight, ownerHints: owners ? ["You", "Ember", "Lotus", "Frost"] : null };
+  // Match OverlayLayout.Boxes at unit scale, including the countdown gap.
+  const boxes = previewResult.items.map((_, i) => {
+    const inner = above && (i === 1 || i === 2);
+    const offset = above && compact && !inner ? 18 : 0;
+    return [i * 242 + (above && i === 2 ? 66 : 0), offset, inner ? 168 : 234, panelHeight - offset];
+  });
   return `<div class="reward-preview is-${compact ? "compact" : style === "collection" ? "collection" : "detailed"}" aria-label="Synthetic relic reward overlay preview">
     <div class="reward-preview__track scan-hud" style="height:${panelHeight}px">${renderRewards(sample, boxes, style)}</div></div>`;
 }

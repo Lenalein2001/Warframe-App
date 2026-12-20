@@ -74,6 +74,15 @@
 .scan-hud .compact .plat { font-size: calc(20 * var(--u)); }
 .scan-hud .compact .ducats { margin-left: 0; font-size: calc(13 * var(--u)); }
 .scan-hud .compact .info { flex: 1; text-align: right; }
+.scan-hud .compact.narrow > .info { flex: none; text-align: left; }
+.scan-hud .compact.narrow .ducats { margin-left: auto; }
+.scan-hud .slot.narrow { padding-inline: calc(6 * var(--u)); }
+.scan-hud .narrow .name { font-size: calc(14 * var(--u)); }
+.scan-hud .narrow .info, .scan-hud .narrow .relic-owner { font-size: calc(11 * var(--u)); }
+.scan-hud .narrow .money, .scan-hud .compact-meta { gap: calc(3 * var(--u)); }
+.scan-hud .narrow .money .plat { font-size: calc(21 * var(--u)); }
+.scan-hud .narrow .tag, .scan-hud .compact .tag { padding-inline: calc(2 * var(--u)); font-size: calc(10 * var(--u)); }
+.scan-hud .compact:not(.narrow) .info { font-size: calc(12 * var(--u)); }
 
 .scan-hud .collection { justify-content: space-between; gap: calc(2 * var(--u)); }
 .scan-hud .collection .name { flex: none; }
@@ -90,6 +99,8 @@
 .collection-quote { display: flex; align-items: center; gap: calc(4 * var(--u)); font-size: calc(12 * var(--u)); }
 .scan-hud .collection-quote img { height: calc(13 * var(--u)); }
 .scan-hud .collection-quote .ducats { font-size: calc(13 * var(--u)); }
+.scan-hud .narrow .collection-quote { gap: calc(2 * var(--u)); font-size: calc(11 * var(--u)); }
+.scan-hud .narrow .collection-quote .ducats { gap: calc(2 * var(--u)); }
 
 .scan-hud .riven { max-height: 100%; display: grid; align-content: start; gap: calc(6 * var(--u)); padding: calc(9 * var(--u)); }
 .scan-hud .rhead img { width: calc(36 * var(--u)); height: calc(36 * var(--u)); object-fit: contain; }
@@ -109,7 +120,7 @@
 .scan-hud .price .v { font: 700 calc(17 * var(--u))/1 Rajdhani,sans-serif; }
 
 .reward-preview { max-width: 100%; overflow-x: auto; background: var(--well); border: 1px solid var(--line); border-radius: 5px; }
-.reward-preview__track { position: relative; width: 874px; }
+.reward-preview__track { position: relative; width: 960px; }
 .riven-preview { margin-block: 10px; }
 .riven-preview summary { color: var(--text-2); cursor: pointer; }
 .riven-preview .scan-hud { width: min(330px, 100%); margin-top: 8px; }
