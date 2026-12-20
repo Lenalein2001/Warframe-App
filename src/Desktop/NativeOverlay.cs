@@ -9,7 +9,7 @@ namespace WarframeCompanion.Desktop;
 
 internal sealed class NativeOverlay(PhotinoWindow parent, string url, string directory, CompanionRuntime runtime, Action<string> reportError) : IDisposable
 {
-    private PhotinoWindow? overlay;
+    private readonly OverlayDelivery<PhotinoWindow> delivery = new(static (window, payload) => window.SendWebMessage(payload));
     private CancellationTokenSource? timer;
     private OverlayRequest? current;
     private Rectangle[] currentBoxes = [];
@@ -65,11 +65,11 @@ internal sealed class NativeOverlay(PhotinoWindow parent, string url, string dir
         }
         catch (Exception e) { if (!disposed) reportError("Farming overlay failed: " + e.Message); }
     });
-    public void Show(OverlayRequest request) => parent.Invoke(() => { try { ShowOnUi(request); } catch (Exception e) { overlay = null; reportError("Overlay failed: " + e.Message); } });
+    public void Show(OverlayRequest request) => parent.Invoke(() => { try { ShowOnUi(request); } catch (Exception e) { reportError("Overlay failed: " + e.Message); } });
     private void ShowOnUi(OverlayRequest request)
     {
         if (disposed || !runtime.IsScanOverlayCurrent(request.Kind, request.Result)) return;
-        if (request.Kind == "kim" && current?.Kind == "kim" && overlay != null &&
+        if (request.Kind == "kim" && current?.Kind == "kim" && delivery.Window != null &&
             J.S(current.Result, "id") == J.S(request.Result, "id"))
         {
             SendUpdate("kim", request.Result);
@@ -86,9 +86,7 @@ internal sealed class NativeOverlay(PhotinoWindow parent, string url, string dir
         current = request; currentBoxes = boxes; currentLeft = left; currentTop = top;
         if (OperatingSystem.IsLinux())
         {
-            var payload = JsonSerializer.Serialize(new { kind = request.Kind, result = request.Result, unit = request.Unit,
-                style = request.Kind == "rewards" ? request.RewardStyle : "detailed",
-                boxes = boxes.Select(b => new[] { b.X - left, b.Y - top, b.Width, b.Height }) }, J.Options);
+            var payload = Payload(request);
             var code = LinuxShow(sessionUrl + "native", payload, left, top, width, height, request.Seconds, request.Backend == "layer-shell" ? 1 : request.Backend == "x11" ? 2 : 0);
             if (code != 0) reportError(code == -3 ? "This compositor cannot host the selected overlay backend. Use an X11 session or a layer-shell compositor." : "Linux overlay could not be created (" + code + ").");
             return;
@@ -96,7 +94,11 @@ internal sealed class NativeOverlay(PhotinoWindow parent, string url, string dir
         var window = new PhotinoWindow(parent) { LogVerbosity = 0 }.SetTitle("Warframe Companion Overlay").SetChromeless(true).SetTransparent(true).SetTopMost(true).SetResizable(false)
             .SetUseOsDefaultSize(false).SetUseOsDefaultLocation(false).SetSize(new Size(width, height)).SetLocation(new Point(left, top)).SetContextMenuEnabled(false).SetDevToolsEnabled(false)
             .SetTemporaryFilesPath(Path.Combine(directory, "webview-overlay"));
-        overlay = window;
+        window.RegisterWindowClosingHandler((_, _) =>
+        {
+            if (delivery.Window == window) DetachOnUi();
+            return false;
+        });
         window.RegisterWindowCreatedHandler((_, _) =>
         {
             if (OperatingSystem.IsWindows())
@@ -114,41 +116,69 @@ internal sealed class NativeOverlay(PhotinoWindow parent, string url, string dir
         });
         window.RegisterWebMessageReceivedHandler((_, message) =>
         {
-            if (message == "kim-rendered" && overlay == window && current?.Kind == "kim")
+            if (disposed || delivery.Window != window) return;
+            if (message == "kim-rendered" && current?.Kind == "kim")
             {
                 runtime.KimHintRendered(J.S(current.Result, "id"));
                 return;
             }
-            if (message != "ready" || overlay != window) return;
+            if (message != "ready") return;
             if (OperatingSystem.IsWindows() && foreground != 0 && GetForegroundWindow() == window.WindowHandle) SetForegroundWindow(foreground);
             // Earlier-chat details may already be queued for this menu while
             // its webview is opening. Keep this window for the incoming update.
-            if (!runtime.IsScanOverlayCurrent(request.Kind, current!.Result, requireLatestContent: false)) { HideOnUi(); return; }
+            if (disposed || delivery.Window != window || current == null) return;
+            if (!runtime.IsScanOverlayCurrent(request.Kind, current.Result, requireLatestContent: false)) { HideOnUi(); return; }
             if (request.Kind == "farming" && !runtime.IsFarmingHudCurrent(farmingRevision)) { HideOnUi(); return; }
-            window.SendWebMessage(JsonSerializer.Serialize(new { kind = request.Kind, result = current!.Result, unit = request.Unit,
-                style = request.Kind == "rewards" ? request.RewardStyle : "detailed",
-                boxes = boxes.Select(b => new[] { b.X - left, b.Y - top, b.Width, b.Height }) }, J.Options));
+            if (!delivery.Ready(window)) return;
             timer = new(); _ = Expire(window, Math.Clamp(request.Seconds, 3, 300), timer.Token);
         });
-        window.Load(sessionUrl + "photino"); window.WaitForClose();
+        delivery.Open(window, Payload(request));
+        try { window.Load(sessionUrl + "photino"); window.WaitForClose(); }
+        catch
+        {
+            if (delivery.Window == window) DetachOnUi();
+            throw;
+        }
     }
     private async Task Expire(PhotinoWindow window, int seconds, CancellationToken cancellation)
-    { try { await Task.Delay(TimeSpan.FromSeconds(seconds), cancellation); parent.Invoke(() => { if (overlay == window) HideOnUi(); }); } catch (OperationCanceledException) { } }
+    { try { await Task.Delay(TimeSpan.FromSeconds(seconds), cancellation); parent.Invoke(() => { if (delivery.Window == window) HideOnUi(); }); } catch (OperationCanceledException) { } }
     public void Hide() => parent.Invoke(HideOnUi);
     public void HideRewards() => parent.Invoke(() => { if (current?.Kind == "rewards") HideOnUi(); });
     public void Update(string kind, System.Text.Json.Nodes.JsonNode result) => parent.Invoke(() => SendUpdate(kind, result));
     private void SendUpdate(string kind, System.Text.Json.Nodes.JsonNode result)
     {
-        if (current?.Kind != kind || !runtime.IsScanOverlayCurrent(kind, result) ||
+        if (disposed || current?.Kind != kind || !runtime.IsScanOverlayCurrent(kind, result) ||
             kind != "farming" && !JsonNode.DeepEquals(current.Result["t"], result["t"])) return;
         current = current with { Result = result };
-        var payload = JsonSerializer.Serialize(new { kind, result, unit = current.Unit, style = current.Kind == "rewards" ? current.RewardStyle : "detailed", boxes = currentBoxes.Select(b => new[] { b.X - currentLeft, b.Y - currentTop, b.Width, b.Height }) }, J.Options);
-        if (OperatingSystem.IsLinux()) LinuxUpdate(payload); else overlay?.SendWebMessage(payload);
+        var payload = Payload(current);
+        if (OperatingSystem.IsLinux()) LinuxUpdate(payload); else delivery.Update(payload);
     }
-    private void HideOnUi() { current = null; if (OperatingSystem.IsLinux()) LinuxHide(); timer?.Cancel(); timer?.Dispose(); timer = null; var old = overlay; overlay = null; old?.Close(); }
+    private string Payload(OverlayRequest request) => JsonSerializer.Serialize(new
+    {
+        kind = request.Kind, result = request.Result, unit = request.Unit,
+        style = request.Kind == "rewards" ? request.RewardStyle : "detailed",
+        boxes = currentBoxes.Select(b => new[] { b.X - currentLeft, b.Y - currentTop, b.Width, b.Height })
+    }, J.Options);
+    private PhotinoWindow? DetachOnUi()
+    {
+        current = null;
+        timer?.Cancel();
+        timer?.Dispose();
+        timer = null;
+        return delivery.Detach();
+    }
+    private void HideOnUi()
+    {
+        var old = DetachOnUi();
+        if (OperatingSystem.IsLinux()) LinuxHide();
+        else old?.Close();
+    }
     public void Dispose()
     {
         disposed = true;
+        runtime.OverlayRequested -= Show;
+        runtime.OverlayHidden -= Hide;
+        runtime.OverlayUpdated -= Update;
         runtime.ScanContextChanged -= RefreshScan;
         runtime.FarmingHudChanged -= RefreshFarming;
         runtime.RewardScreenClosed -= HideRewards;

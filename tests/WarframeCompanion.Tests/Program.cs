@@ -2,6 +2,7 @@ using System.Text;
 using System.Text.Json;
 using Microsoft.Data.Sqlite;
 using WarframeCompanion.Core;
+using WarframeCompanion.Desktop;
 using WarframeCompanion.Persistence;
 
 var tests = new List<(string, Action)>();
@@ -194,6 +195,57 @@ Test("Inventory comparison retains the confirmed baseline across v1 migration, r
     store.ClearCurrent("test"); store.Commit(Snapshot(150));
     Equal(null, store.ConfirmedPair("test").Previous);
     Equal(200d, store.ConfirmedPair("other").Current!.SourceTimestamp);
+});
+Test("Overlay delivery waits for the WebView and shows the latest reward snapshot once", () =>
+{
+    var window = new object();
+    var sent = new List<string>();
+    var delivery = new OverlayDelivery<object>((target, message) =>
+    {
+        Equal(window, target);
+        sent.Add(message);
+    });
+    delivery.Open(window, "partial");
+    delivery.Update("complete");
+    delivery.Update("complete with owners");
+    Equal(0, sent.Count);
+    Equal(true, delivery.Ready(window));
+    Equal(false, delivery.Ready(window));
+    Equal("complete with owners", sent.Single());
+    delivery.Update("priced");
+    Equal("complete with owners,priced", string.Join(',', sent));
+    Equal(window, delivery.Detach());
+    delivery.Update("late quote");
+    Equal(2, sent.Count);
+});
+Test("Overlay delivery ignores stale callbacks across repeated replacements and early closes", () =>
+{
+    var sent = new List<(object, string)>();
+    var delivery = new OverlayDelivery<object>((target, message) => sent.Add((target, message)));
+    for (int i = 0; i < 1000; i++)
+    {
+        var old = new object();
+        var next = new object();
+        delivery.Open(old, "old account");
+        delivery.Update("old account owners");
+        Equal(old, delivery.Detach());
+        Equal(false, delivery.Ready(old));
+        delivery.Open(next, "new account");
+        Equal(false, delivery.Ready(old));
+        Equal(true, delivery.Ready(next));
+        Equal((next, "new account"), sent.Single());
+        Equal(next, delivery.Detach());
+        sent.Clear();
+    }
+});
+Test("Overlay delivery skips expiry setup if a native callback closes the window during first paint", () =>
+{
+    var window = new object();
+    OverlayDelivery<object>? delivery = null;
+    delivery = new((_, _) => delivery!.Detach());
+    delivery.Open(window, "rewards");
+    Equal(false, delivery.Ready(window));
+    Equal(null, delivery.Window);
 });
 ServiceTests.Register(Test);
 FissureTests.Register(Test);
