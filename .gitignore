@@ -20,6 +20,7 @@ codex-clipboard-*
 *.key
 *.ppm
 /frames/
+ocr-samples/
 /src/**/bin/
 /src/**/obj/
 /tests/**/bin/

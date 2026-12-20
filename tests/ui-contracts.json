@@ -134,13 +134,14 @@
     "web/js/pages/primes.js": "3eccac3b5e97268934fe3763b87c83f2e5291b44b8750c4ee537c9c18c8382f1",
     "web/js/pages/relics.js": "e2608e7be5477099bf828b6fe78533c6a7249c12b91ebecca56c759b9bfa4263",
     "web/js/pages/rivens.js": "dfddf0e94b6c252b7baad7f5b637085929c62425aff8931a059d35c9e63cd46b",
-    "web/js/pages/settings.js": "72a49d00bc7f9c8d90f71d9ea6a1159f7aa2af83e6f2da3c3c741bcc0c2a2bfc",
+    "web/js/pages/settings.js": "204980d56c4d50f613735bbd615dad05cd795e5595189b13f7351d41c3849361",
     "web/js/pages/standing.js": "9753b4af081f03ef82f37127d089011867bd3afb346e4208beb2d46c837f07a2",
     "web/js/pages/world.js": "e936b302f447bf7fc475a6881b0cf7d51162c253782a98c233abb89a6d1385eb",
     "web/js/palette.js": "8a696245df58212777524ea7e61fd0981d4b8f0d898af0ff1dc1203b58dfcd24",
     "web/js/relic-filters.js": "0dac1c04f07e8cf30a360eb0031f16ea1e56eaf2a7b4d4ae0fa7434d044fb4d5",
     "web/js/relic-locations.js": "130ad801645861ec3d278d7d96947a5e8d440aad7a210d067583fa6de6eef583",
     "web/js/relic-odds.js": "00d5a7336450a674054ee6ecda481f158effec513ebe24d6a02df36e1911e30c",
+    "web/js/reward-samples.js": "62408528ffde7b27b59cb2e243370f26ba5294df758a0c217669227a60d45c2c",
     "web/licenses.html": "5c97240bc3af5861101b1d384d43a634311dac4ee71ba67b968080f783a5c4be",
     "web/overlay.html": "29c07e4a989422bdcdce25f4ea44fc32a639cc981659a9b33694126f4dca87a7"
   }

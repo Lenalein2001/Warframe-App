@@ -63,7 +63,14 @@ The companion uses public catalogs and services for item data, drops, market quo
 
 The optional reward and Riven overlays read pixels locally. When game-window capture is unavailable, those scans can include other visible desktop content. The automatic KIM overlay checks only the foreground Warframe window.
 
-**Show likely relic owners** in **Settings > Overlays and hotkeys** uses the first visible picks to estimate who opened each relic. A fast swap can make the estimate wrong. The overlay skips unclear names and stacked picks. This option is off by default. Names stay in the overlay and are omitted from reward history.
+**Show likely relic owners** in **Settings > Overlays and hotkeys** uses the first visible picks to estimate who opened each relic. A fast swap can make the estimate wrong. The app checks your own name and shows your squadmates' original lettering, so similar characters like 1 and I keep their shape. It skips stacked picks. This option is off by default. Reward history never includes player names.
+
+On Windows, you can save samples from automatic scans while Warframe is in front. Select your in-game account and click **Start saving** for one of these options.
+
+- **Save reward names for OCR training** saves up to 200 individual item labels in `ocr-reward-names`. It excludes the player rows and skips duplicate images.
+- **Save reward samples for testing** saves up to 20 reward strips in `ocr-samples`, **including visible player names** even with owner hints off. The rest of each PNG is black.
+
+Saving stops when you click **Stop saving**, switch accounts, close the game or quit the app. Files stay in the local folder shown in Settings until you move or delete them. The app never uploads them.
 
 The app presents information and leaves gameplay actions to you. It does not write game memory, inject code, change game files, send game inputs, or sell or craft items. Account and inventory snapshots stay in your profile. Requests for public profiles, prices, and artwork disclose the requested identifiers to the relevant service. The companion's local API requires authentication.
 

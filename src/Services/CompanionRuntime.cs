@@ -196,6 +196,8 @@ public sealed partial class CompanionRuntime : IAsyncDisposable
     {
         if (path == "state") return Summary(); if (path == "settings") return GetSettings();
         if (path == "changelog") return Updates.Changelog();
+        if (path == "rewards/samples") return RewardSampleStatus();
+        if (path == "rewards/name-samples") return RewardSampleStatus(namesOnly: true);
         if (path == "farming/hud") { lock (sync) return FarmingHudChoices(); }
         if (path == "fissures/rotation") return World.Rotation(Catalog, FissureFilter.Read(GetSettings()["fissure_filter"]));
         string Q(string key) => query.GetValueOrDefault(key) ?? "";
@@ -250,7 +252,11 @@ public sealed partial class CompanionRuntime : IAsyncDisposable
     private void SaveRegistry(RegistryState next)
     {
         store.Write("registry", next);
-        if (registry.Active != next.Active) accountSelectionVersion++;
+        if (registry.Active != next.Active)
+        {
+            accountSelectionVersion++;
+            rewardSampleSession = null;
+        }
         registry = next;
         RefreshScanContext();
         RefreshFarmingHud();
@@ -303,6 +309,7 @@ public sealed partial class CompanionRuntime : IAsyncDisposable
                         store.Write("settings", updated); oldMarket = Market; Market = nextMarket; World = new(cache, platform); Rivens.SetPlatform(platform);
                     }
                     if (oldMarket == null) store.Write("settings", updated); settings = updated;
+                    if (!J.B(settings["ocr_enabled"])) rewardSampleSession = null;
                     if (J.Get(body, "farming_overlay_enabled") != null || J.Get(body, "farming_overlay_anchor") != null ||
                         J.Get(body, "farming_overlay_display") != null || J.Get(body, "fissure_filter") != null || oldMarket != null) RefreshFarmingHud();
                     if (!J.B(settings["memory_scan_enabled"]))
@@ -393,6 +400,8 @@ public sealed partial class CompanionRuntime : IAsyncDisposable
                 cancellation.ThrowIfCancellationRequested();
                 lock (sync) return J.Node(new { error = ScanError, last = lastSuccessfulScan });
             case "rewards/scan": return await ScanRewards(false, cancellation);
+            case "rewards/samples": return RewardSampleStatus(body);
+            case "rewards/name-samples": return RewardSampleStatus(body, namesOnly: true);
             case "rewards/pick":
             case "foundry/built":
                 lock (sync) { var action = RecordInventoryAction(path, body); RefreshFarmingHud(); return action; }
@@ -533,7 +542,7 @@ public sealed partial class CompanionRuntime : IAsyncDisposable
     private static int ParseCount(string value, int fallback) => value.Length == 0 ? fallback : int.TryParse(value, out var count) && count >= 0 ? count : throw new InventoryException("Riven count must be a nonnegative integer.");
     public async ValueTask DisposeAsync()
     {
-        lock (sync) { farmingMission = null; farmingRevision++; }
+        lock (sync) { farmingMission = null; farmingRevision++; rewardSampleSession = null; }
         stop.Cancel(); if (background != null) { try { await background; } catch (OperationCanceledException) { } }
         if (updateChecks != null) { try { await updateChecks; } catch (OperationCanceledException) { } }
         if (gameLoop != null) { try { await gameLoop; } catch (OperationCanceledException) { } }

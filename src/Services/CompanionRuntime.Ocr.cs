@@ -23,6 +23,7 @@ public sealed partial class CompanionRuntime
     {
         var next = (gameSession, playingKey ?? registry.Active);
         if (overlayContext == next) return;
+        rewardSampleSession = null;
         overlayContext = next;
         rewardReady?.TrySetResult();
         rewardScreenId = null;
@@ -144,6 +145,7 @@ public sealed partial class CompanionRuntime
         string? accountKey;
         string? screenId;
         JsonNode? partial;
+        SampleSession? sampling;
         long generation, session, layoutDeadline;
         using var lifetime = automatic && savedImage == null ? CancellationTokenSource.CreateLinkedTokenSource(caller) : null;
         var cancellation = lifetime?.Token ?? caller;
@@ -154,6 +156,7 @@ public sealed partial class CompanionRuntime
             partial = reservedScreen != null && J.S(rewards, "screenId") == reservedScreen &&
                 J.N(rewards, "scanGeneration") == generation && J.A(rewards, "items").Count() < J.N(rewards, "cards")
                 ? rewards.DeepClone() : null;
+            sampling = reservedScreen != null && partial == null && automatic && savedImage == null ? rewardSampleSession : null;
             layoutDeadline = Math.Max(Environment.TickCount64, automatic ? rewardFallbackAt : 0) + 12000;
         }
         bool Current() => generation == rewardGeneration && session == gameSession && accountKey == (playingKey ?? registry.Active);
@@ -174,6 +177,7 @@ public sealed partial class CompanionRuntime
         var quoteRefreshAfter = started - quoteMaxAgeMinutes * 60;
         var scannerHeld = true;
         CapturedScreen? screen = null;
+        Task sampleWrite = Task.CompletedTask;
         try
         {
             if (reservedScreen != null && reservedScreen != screenId) return new JsonObject();
@@ -321,7 +325,9 @@ public sealed partial class CompanionRuntime
                     lock (sync) if (!SameScan()) return new JsonObject();
                     if (ownerHints != null) OverlayUpdated?.Invoke("rewards", Display());
                 }
-                screen.Dispose();
+                // Encode optional samples alongside price refreshes. The writer
+                // owns the bitmap until encoding completes, even on cancellation.
+                sampleWrite = SaveAndDisposeRewardFrame(sampling, screen, cards, unit, reservedScreen);
                 screen = null;
                 var pending = items.Where(item => market.Item(J.S(item, "slug")) != null &&
                     (market.Price(J.S(item, "slug"), false) is not { } quote || quote.T < quoteRefreshAfter ||
@@ -351,6 +357,11 @@ public sealed partial class CompanionRuntime
                     }
                     OverlayUpdated?.Invoke("rewards", Display());
                 }
+            }
+            else if (screen != null && layout != null && items.Count == 0)
+            {
+                sampleWrite = SaveAndDisposeRewardFrame(sampling, screen, cards, unit, reservedScreen);
+                screen = null;
             }
             lock (sync) return Current() ? result : new JsonObject();
         }
@@ -385,6 +396,7 @@ public sealed partial class CompanionRuntime
             }
             screen?.Dispose();
             if (scannerHeld) ocrGate.Release();
+            await sampleWrite;
         }
     }
     public async Task<JsonNode> ScanRiven(CancellationToken cancellation, string? savedImage = null, double? imageScale = null)

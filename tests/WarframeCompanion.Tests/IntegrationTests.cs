@@ -1481,7 +1481,7 @@ public static class IntegrationTests
             }
             finally { runtime.DisposeAsync().AsTask().GetAwaiter().GetResult(); }
         }));
-        foreach (var scenario in new[] { "solo gold", "two cards", "1440p", "4K", "late label", "unreadable slot without ready event", "white text", "late ready event", "owner hints" })
+        foreach (var scenario in new[] { "solo gold", "two cards", "1440p", "4K", "late label", "unreadable slot without ready event", "white text", "late ready event", "name crops", "owner hints" })
         test($"Reward cards preserve their slots and one history entry: {scenario}", () => InDirectory(directory =>
         {
             var log = Path.Combine(directory, "EE.log");
@@ -1504,7 +1504,7 @@ public static class IntegrationTests
                 {
                     var number = Interlocked.Increment(ref frames);
                     if (scenario == "solo gold") return Task.FromResult(RewardCards([first]));
-                    if (scenario == "owner hints") return Task.FromResult(RewardCards([first, last, first], owners: ["Fixture", "River", "Snow"]));
+                    if (scenario is "owner hints" or "name crops") return Task.FromResult(RewardCards([first, last, first], owners: ["Fixture", "River", "Snow"]) with { ForegroundGame = true });
                     if (scenario == "two cards") return Task.FromResult(RewardCards([first, last]));
                     if (scenario == "1440p") return Task.FromResult(RewardCards([first, last, first], width: 2560));
                     if (scenario == "4K") return Task.FromResult(RewardCards([first, last, first, last], width: 3840));
@@ -1531,7 +1531,23 @@ public static class IntegrationTests
                 runtime.OverlayUpdated += (_, result) => updated.TrySetResult(result);
                 runtime.OverlayHidden += () => Interlocked.Increment(ref hidden);
                 runtime.StartGameWatcher();
-                if (scenario is "two cards" or "owner hints") runtime.LogSignal(new("login", "Fixture", "1234567890abcdef12345678", Historical: true));
+                if (scenario is "two cards" or "owner hints" or "name crops") runtime.LogSignal(new("login", "Fixture", "1234567890abcdef12345678", Historical: true));
+                var route = scenario == "name crops" ? "rewards/name-samples" : "rewards/samples";
+                JsonNode SampleStatus() => runtime.Get(route, new Dictionary<string, string>());
+                if (OperatingSystem.IsWindows() && scenario is ("two cards" or "owner hints" or "name crops"))
+                {
+                    runtime.Desktop = true;
+                    Check(!J.B(SampleStatus()["enabled"]), "Sampling was on by default.");
+                    JsonNode Toggle(string key, object enabled) => runtime.Post(route,
+                        J.Node(new { accountKey = key, enabled }), default).GetAwaiter().GetResult();
+                    foreach (var invalid in new (string key, object enabled)[] { ("other", true), ("one", "true") })
+                    {
+                        try { Toggle(invalid.key, invalid.enabled); throw new Exception("Invalid sample request succeeded."); }
+                        catch (InventoryException) { }
+                    }
+                    Check(J.B(Toggle("one", true)["enabled"]) && !J.B(Toggle("one", false)["enabled"]) &&
+                        J.B(Toggle("one", true)["enabled"]), "Couldn't start or stop sampling.");
+                }
                 var elapsed = System.Diagnostics.Stopwatch.StartNew();
                 var partial = scenario is "unreadable slot without ready event" or "late ready event";
                 File.AppendAllText(log, partial ? "OpenVoidProjectionRewardScreen\n" : "ProjectionRewardChoice.lua: Got rewards\n");
@@ -1551,8 +1567,22 @@ public static class IntegrationTests
                 Check(frames == (partial || scenario == "late label" ? 2 : 1) && runtime.History.Entries.Count == 1 &&
                     items.Select(i => J.S(i, "name")).SequenceEqual(expected) &&
                     items.Select(i => J.N(i, "slot", -1)).SequenceEqual(slots), "A reward was skipped, shifted, or recorded twice");
-                Check(items.All(i => J.B(i["goal"]) == (scenario is "two cards" or "owner hints" && J.S(i, "uid") == "/A")
+                Check(items.All(i => J.B(i["goal"]) == (scenario is "two cards" or "owner hints" or "name crops" && J.S(i, "uid") == "/A")
                     && i["needed"] == null && i["have"] == null), "Reward goals or quantities leaked from an unconfirmed profile");
+                if (OperatingSystem.IsWindows() && scenario == "name crops")
+                {
+                    Check(SpinWait.SpinUntil(() => J.N(SampleStatus(), "count") >= 2, 3000), "No automatic name crops.");
+                    var strips = runtime.Get("rewards/samples", new Dictionary<string, string>());
+                    Check(J.B(strips["busy"]) && !J.B(strips["enabled"]), "Other sampling mode active.");
+                    try
+                    {
+                        runtime.Post("rewards/samples", J.Node(new { accountKey = "one", enabled = true }), default).GetAwaiter().GetResult();
+                        throw new Exception("Diagnostic collection started with name crops.");
+                    }
+                    catch (InventoryException) { }
+                    runtime.LogSignal(new("login", "Second", "abcdef1234567890abcdef12"));
+                    Check(!J.B(SampleStatus()["enabled"]), "Name crops crossed accounts.");
+                }
                 if (scenario == "owner hints")
                 {
                     Check(overlay.Result["ownerHints"] == null && J.B(overlay.Result["ownerSpace"]), "Names delayed the reward overlay.");
@@ -1563,8 +1593,15 @@ public static class IntegrationTests
                         frames == 1 && requests == 1, "Names shifted or required another capture.");
                     Check(runtime.Get("rewards", new Dictionary<string, string>())["ownerHints"] == null &&
                         runtime.History.Entries.Single()!["ownerHints"] == null, "Squad name escaped the overlay.");
+                    if (OperatingSystem.IsWindows())
+                    {
+                        Check(SpinWait.SpinUntil(() => J.N(SampleStatus(), "count") == 1, 3000), "No automatic sample.");
+                        using var replay = ScreenCapture.ReadSaved(Directory.GetFiles(Path.Combine(directory, "ocr-samples"), "*.png").Single());
+                        Check(!replay.ForegroundGame && NativeEngine.Layout(replay.Bitmap, 1)?.Cards == 3, "Sample is not replayable.");
+                    }
                     runtime.LogSignal(new("login", "Second", "abcdef1234567890abcdef12"));
                     Check(!runtime.IsScanOverlayCurrent("rewards", annotated), "Names survived a login.");
+                    if (OperatingSystem.IsWindows()) Check(!J.B(SampleStatus()["enabled"]), "Sampling crossed accounts.");
                 }
                 else if (scenario == "late ready event")
                 {
@@ -1586,6 +1623,7 @@ public static class IntegrationTests
                 }
             }
             finally { runtime.DisposeAsync().AsTask().GetAwaiter().GetResult(); }
+            if (scenario != "owner hints") Check(RewardSampleStore.Count(directory) == 0, "Saved a non-game or unrequested sample.");
         }));
         foreach (var boundary in new[] { "close", "switch" })
         test($"A delayed reward capture cannot outlive a screen {boundary}", () => InDirectory(directory =>

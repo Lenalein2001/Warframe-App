@@ -5,7 +5,11 @@ using WarframeCompanion.Core;
 
 namespace WarframeCompanion.Services;
 
-public sealed record CapturedScreen(SKBitmap Bitmap, int X, int Y, double CoordinateScale = 1) : IDisposable { public void Dispose() => Bitmap.Dispose(); }
+public sealed record CapturedScreen(SKBitmap Bitmap, int X, int Y, double CoordinateScale = 1) : IDisposable
+{
+    internal bool ForegroundGame { get; init; }
+    public void Dispose() => Bitmap.Dispose();
+}
 public static class ScreenCapture
 {
     public static CapturedScreen ReadSaved(string path)
@@ -117,7 +121,19 @@ public static class ScreenCapture
         if (MemoryProvider.GamePid() is { } pid)
         {
             using var game = Process.GetProcessById(pid); var window = game.MainWindowHandle;
-            if (window != 0 && GetClientRect(window, out var rect) && rect.Right > 0 && rect.Bottom > 0) { var point = new Point(); ClientToScreen(window, ref point); x = point.X; y = point.Y; width = rect.Right; height = rect.Bottom; }
+            if (window != 0 && GetClientRect(window, out var rect) && rect.Right > 0 && rect.Bottom > 0)
+            {
+                var point = new Point();
+                if (!ClientToScreen(window, ref point)) throw new InventoryException("Couldn't locate the game window.");
+                var foreground = ForegroundGameWindow(pid) == window;
+                var frame = WindowsPixels(point.X, point.Y, rect.Right, rect.Bottom, includeLayeredWindows: !foreground);
+                var after = new Point();
+                if (foreground && ForegroundGameWindow(pid) == window &&
+                    GetClientRect(window, out var current) && current.Right == rect.Right && current.Bottom == rect.Bottom &&
+                    ClientToScreen(window, ref after) && point.X == after.X && point.Y == after.Y)
+                    return frame with { ForegroundGame = true };
+                return frame;
+            }
         }
         return WindowsPixels(x, y, width, height);
     }

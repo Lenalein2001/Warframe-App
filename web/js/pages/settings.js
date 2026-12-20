@@ -5,6 +5,7 @@ import { gimg, ICON, mrBadge } from "../game.js";
 
 import { sectionNav } from "../account-report.js";
 import { hasFissureFilter } from "../relic-locations.js";
+import { wireRewardSamples } from "../reward-samples.js";
 
 const groups = [["accounts", "Accounts and inventory"], ["appearance", "Appearance"], ["overlays", "Overlays and hotkeys"], ["notifications", "Notifications"], ["advanced", "Files and advanced"], ["changelog", "Changelog"]];
 const farmingAnchors = [
@@ -221,6 +222,12 @@ export default {
         ${toggle("reward_owner_hints", "Show likely relic owners", "Uses the first picks on the reward screen. Fast swaps can fool it. Unclear names stay hidden.")}
         <div id="rewardPreview" aria-label="Sample rewards">${overlay?.renderRewardPreview(s.reward_overlay_style, s.reward_owner_hints, s.overlay_position, s.reward_highlight) ?? ""}</div>
         ${number("overlay_seconds", "Maximum display time (seconds)", "The panels close with the reward screen.", { min: 3, max: 120 })}
+        ${S.desktop && !linux ? `<div id="rewardNameSamples">${setting("Save reward names for OCR training",
+          'Saves only the item labels from automatic scans. Stops at 200 images, on account switch or when you quit. Files stay in <code style="overflow-wrap:anywhere"></code>.<div role="status"></div>',
+          '<button disabled>Start saving</button>')}</div>
+        <div id="rewardSamples">${setting("Save reward samples for testing",
+          'Saves the reward strip locally, including player names. Stops at 20 images, on account switch or when you quit. Files stay in <code style="overflow-wrap:anywhere"></code>.<div role="status"></div>',
+          '<button disabled>Start saving</button>')}</div>` : ""}
         ${toggle("riven_overlay_enabled", "Show riven grades over the game", "After a riven scan with the hotkey.")}
         ${overlay ? `<details class="riven-preview"><summary>Preview Riven grades</summary><div class="scan-hud" aria-label="Sample Riven grades">${overlay.renderRivenPreview()}</div></details>` : ""}
         ${number("riven_overlay_seconds", "Hide the riven panel after", "Seconds.", { min: 3, max: 300 })}
@@ -249,6 +256,10 @@ export default {
     </div></div>`;
 
     for (const group of view.querySelectorAll("[data-settings-group]")) group.hidden = group.dataset.settingsGroup !== selected;
+    const samples = overlays && view.querySelector("#rewardSamples");
+    if (samples) void wireRewardSamples(samples, owner, isCurrent, api, (fn, ms) => app.every(fn, ms));
+    const names = overlays && view.querySelector("#rewardNameSamples");
+    if (names) void wireRewardSamples(names, owner, isCurrent, api, (fn, ms) => app.every(fn, ms), "rewards/name-samples");
     // Each control saves itself; a refused value is put back.
     for (const el of view.querySelectorAll("[data-k]")) {
       el.addEventListener("change", async () => {

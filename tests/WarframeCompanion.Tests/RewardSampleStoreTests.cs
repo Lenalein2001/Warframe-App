@@ -1,0 +1,146 @@
+using System.Security.Cryptography;
+using SkiaSharp;
+using WarframeCompanion.Services;
+
+internal static class RewardSampleStoreTests
+{
+    public static void Register(Action<string, Action> test)
+    {
+        test("Reward name crops exclude player rows, deduplicate and honor cancellation and limits", () => Run(root =>
+        {
+            using var frame = new SKBitmap(1920, 1080, SKColorType.Bgra8888, SKAlphaType.Opaque);
+            frame.Erase(SKColors.Red);
+            bool Save(Func<bool>? current = null) => RewardSampleStore.Save(root, frame, 2, 1, current, namesOnly: true);
+            Check(!Save(), "Saved uniform labels");
+            for (var y = 408; y < 462; y++)
+                for (var x = 718; x < 1202; x++)
+                    frame.SetPixel(x, y, (x % 6 < 3) ? SKColors.Black : x < 960 ? SKColors.Gold : SKColors.White);
+            Check(!Save(() => false), "Saved cancelled crops");
+            Check(Save(), "Missing name crops");
+            var directory = Path.Combine(root, "ocr-reward-names");
+            var files = Directory.GetFiles(directory);
+            Check(files.Length == 2 && Samples(root).Length == 0, "Crops mixed with full samples");
+            foreach (var file in files)
+            {
+                using var crop = SKBitmap.Decode(file);
+                Check(crop.Width == 242 && crop.Height == 54, "Unexpected crop dimensions");
+                Check(!crop.Pixels.Contains(SKColors.Red), "Non-label pixels leaked");
+            }
+            frame.SetPixel(900, 507, SKColors.Blue);
+            Check(!Save(), "Player row changed the crop hash");
+            for (var i = 2; i < RewardSampleStore.NameLimit - 1; i++)
+                File.WriteAllText(Path.Combine(directory, i + ".png"), "placeholder");
+            frame.SetPixel(900, 435, SKColors.Blue);
+            frame.SetPixel(1100, 435, SKColors.Blue);
+            Check(Save() && Directory.GetFiles(directory).Length == RewardSampleStore.NameLimit && !Save(),
+                "A multi-card save exceeded the crop limit");
+        }));
+        test("Reward sample blacks out every pixel outside the reward band", () => Run(root =>
+        {
+            using var frame = new SKBitmap(1000, 600, SKColorType.Bgra8888, SKAlphaType.Opaque);
+            frame.Erase(SKColors.Red);
+            // GDI may leave zero alpha bytes even while the frame is declared opaque.
+            System.Runtime.InteropServices.Marshal.WriteInt32(frame.GetPixels(), 220 * frame.RowBytes + 500 * 4, 0x0000ff00);
+            Check(RewardSampleStore.Save(root, frame, 4, 1), "Could not save sample");
+            var file = Samples(root).Single();
+            using var replay = ScreenCapture.ReadSaved(file);
+            Check(replay.Bitmap.Width == 1000 && replay.Bitmap.Height == 600, "Screen dimensions changed");
+            for (var y = 0; y < 600; y++)
+                for (var x = 0; x < 1000; x++)
+                {
+                    var expected = x >= 16 && x < 984 && y >= 149 && y < 287
+                        ? x == 500 && y == 220 ? SKColors.Lime : SKColors.Red
+                        : SKColors.Black;
+                    if (replay.Bitmap.GetPixel(x, y) != expected)
+                        throw new Exception($"Unexpected pixel at {x},{y}");
+                }
+            Check(frame.GetPixel(0, 0) == SKColors.Red, "Source capture was modified");
+            var hash = Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(file))).ToLowerInvariant();
+            Check(Path.GetFileName(file) == hash + ".png", "Filename does not match redacted image hash");
+        }));
+        test("Reward sample preserves rarity layout for saved-image replay", () => Run(root =>
+        {
+            using var frame = new SKBitmap(1920, 1080, SKColorType.Bgra8888, SKAlphaType.Opaque);
+            for (var cards = 1; cards <= 4; cards++)
+            {
+                frame.Erase(SKColors.Black);
+                var left = 960 - cards * 242 / 2;
+                for (var slot = 0; slot < cards; slot++)
+                    for (var y = 476; y <= 479; y++)
+                        for (var x = left + slot * 242 + 5; x < left + (slot + 1) * 242 - 5; x++)
+                            frame.SetPixel(x, y, new SKColor(110, 110, 110));
+                var layout = NativeEngine.Layout(frame, 1);
+                Check(layout?.Cards == cards, "Invalid synthetic reward layout");
+                var before = Samples(root);
+                Check(RewardSampleStore.Save(root, frame, cards, 1), "Could not save layout");
+                using var replay = ScreenCapture.ReadSaved(Samples(root).Except(before).Single());
+                Check(NativeEngine.Layout(replay.Bitmap, 1) == layout, "Replay layout differs");
+            }
+        }));
+        test("Reward samples deduplicate redacted pixels and stop at 20 files", () => Run(root =>
+        {
+            using var frame = new SKBitmap(640, 360, SKColorType.Bgra8888, SKAlphaType.Opaque);
+            Check(RewardSampleStore.Count(root) == 0, "Missing sample directory has a nonzero count");
+            Check(!Directory.Exists(Path.Combine(root, "ocr-samples")), "Counting samples created a directory");
+            frame.Erase(SKColors.Black);
+            frame.SetPixel(320, 130, SKColors.Red);
+            Check(!RewardSampleStore.Save(root, frame, 2, .5, () => false) && Samples(root).Length == 0,
+                "A cancelled sample left an image or temporary file");
+            Check(RewardSampleStore.Save(root, frame, 2, .5), "Could not save first sample");
+            var first = Samples(root).Single();
+            var initial = File.ReadAllBytes(first);
+            frame.SetPixel(0, 0, SKColors.Blue);
+            Check(!RewardSampleStore.Save(root, frame, 2, .5), "Outside pixels changed the deduplication hash");
+            for (var i = 1; i < 20; i++)
+            {
+                frame.SetPixel(320, 130, new SKColor((byte)i, 120, 80));
+                Check(RewardSampleStore.Save(root, frame, 2, .5), $"Could not save distinct sample {i}");
+            }
+            frame.SetPixel(320, 130, SKColors.White);
+            Check(!RewardSampleStore.Save(root, frame, 2, .5), "Exceeded sample limit");
+            Check(Samples(root).Length == 20, "Incorrect sample count");
+            Check(RewardSampleStore.Count(root) == RewardSampleStore.Limit, "Displayed sample count differs");
+            Check(initial.SequenceEqual(File.ReadAllBytes(first)), "Previously saved sample was replaced");
+        }));
+        test("Reward samples reject invalid geometry and inaccessible destinations", () => Run(root =>
+        {
+            using var frame = new SKBitmap(640, 360, SKColorType.Bgra8888, SKAlphaType.Opaque);
+            using var empty = new SKBitmap();
+            using var extremelyWide = new SKBitmap(8193, 2, SKColorType.Bgra8888, SKAlphaType.Opaque);
+            Check(!RewardSampleStore.Save(root, empty, 1, .5), "Empty bitmap accepted");
+            Check(!RewardSampleStore.Save(root, extremelyWide, 1, .5), "Excessive width accepted");
+            Check(!RewardSampleStore.Save(root, frame, 0, .5), "Missing cards accepted");
+            Check(!RewardSampleStore.Save(root, frame, 5, .5), "Too many cards accepted");
+            Check(!RewardSampleStore.Save(root, frame, 1, double.NaN), "NaN scale accepted");
+            Check(!RewardSampleStore.Save(root, frame, 1, double.PositiveInfinity), "Infinite scale accepted");
+            Check(!RewardSampleStore.Save(root, frame, 4, 6), "Out-of-bounds band accepted");
+            Check(!Directory.Exists(Path.Combine(root, "ocr-samples")), "Invalid input created output directory");
+            File.WriteAllText(Path.Combine(root, "ocr-samples"), "fixture");
+            Check(RewardSampleStore.Count(root) == -1, "Invalid destination count succeeded");
+            Check(!RewardSampleStore.Save(root, frame, 1, .5), "File destination accepted as directory");
+            Check(File.ReadAllText(Path.Combine(root, "ocr-samples")) == "fixture", "Existing file changed");
+        }));
+    }
+
+    private static string[] Samples(string root)
+    {
+        var directory = Path.Combine(root, "ocr-samples");
+        if (!Directory.Exists(directory)) return [];
+        var entries = Directory.GetFileSystemEntries(directory);
+        Check(entries.All(path => Path.GetExtension(path) == ".png"), "Unexpected temporary file");
+        return entries;
+    }
+
+    private static void Check(bool value, string message)
+    {
+        if (!value) throw new Exception(message);
+    }
+
+    private static void Run(Action<string> action)
+    {
+        var root = Path.Combine(Path.GetTempPath(), "wfc-reward-sample-test-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(root);
+        try { action(root); }
+        finally { Directory.Delete(root, true); }
+    }
+}

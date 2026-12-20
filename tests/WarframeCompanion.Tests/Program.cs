@@ -197,6 +197,7 @@ Test("Inventory comparison retains the confirmed baseline across v1 migration, r
 });
 ServiceTests.Register(Test);
 FissureTests.Register(Test);
+RewardSampleStoreTests.Register(Test);
 PendingInventoryTests.Register(Test);
 DuviriTests.Register(Test);
 IntegrationTests.Register(Test);
