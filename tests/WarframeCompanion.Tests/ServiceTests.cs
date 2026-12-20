@@ -9,6 +9,13 @@ public static class ServiceTests
     private static JsonNode Json(string value) => JsonNode.Parse(value)!;
     public static void Register(Action<string, Action> test)
     {
+        test("Relic owner hints are opt-in and ignore weak local alias reads", () =>
+        {
+            Equal(false, J.B(Settings.Defaults()["reward_owner_hints"]));
+            const string weak = "5\t1\t1\t1\t1\t1\t0\t5\t40\t9\t35\tAlias\n";
+            Equal("", RewardOcr.SplitLabels(weak, 1, 100, 65)[0]);
+            Equal("Alias", RewardOcr.SplitLabels(weak, 1, 100)[0]);
+        });
         test("Reward OCR keeps empty slots, multiline text and duplicate rewards in screen order", () =>
         {
             static string Word(int y, int h, string text) => $"5\t1\t1\t1\t1\t1\t15\t{y}\t28\t{h}\t90\t{text}\n";
@@ -454,6 +461,12 @@ public static class ServiceTests
             var above = OverlayLayout.Boxes(request with { Above = true });
             var compactAbove = OverlayLayout.Boxes(request with { Above = true, RewardStyle = "compact" });
             Equal(208, above[0].Y); Equal(246, compactAbove[0].Y);
+            request.Result["ownerSpace"] = true;
+            var waiting = OverlayLayout.Boxes(request with { Above = true });
+            Equal(above[0].Height + 18, waiting[0].Height);
+            Equal(above[0].Bottom, waiting[0].Bottom);
+            request.Result["ownerHints"] = J.Array(new[] { "You", "Ember", "Lotus", "Frost" });
+            Equal(true, waiting.SequenceEqual(OverlayLayout.Boxes(request with { Above = true })));
             Equal(true, above.Zip(above.Skip(1)).All(pair => pair.First.Right <= pair.Second.Left));
         });
         test("Riven constants, count inference, negative grades and sign conflicts", () =>

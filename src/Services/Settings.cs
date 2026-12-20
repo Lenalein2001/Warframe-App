@@ -12,7 +12,7 @@ public static class Settings
          "memory_scan_enabled":false,"ocr_enabled":true,"screenshot_tool":"auto","notify":false,"notify_fissures":false,
          "kim_overlay_enabled":false,
          "fissure_watch":[],"fissure_filter":{"missions":[],"below":0,"mode":"","tier":""},
-         "notify_baro":false,"notify_foundry":false,"overlay_enabled":true,"overlay_seconds":15,
+         "notify_baro":false,"notify_foundry":false,"overlay_enabled":true,"overlay_seconds":15,"reward_owner_hints":false,
          "ui_theme":"orbiter","ui_layout":"sidebar","reward_overlay_style":"detailed","farming_overlay_enabled":false,
          "farming_overlay_anchor":"top-right","farming_overlay_display":"primary",
          "overlay_position":"below","overlay_backend":"auto","price_cache_minutes":360}

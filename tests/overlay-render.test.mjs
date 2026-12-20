@@ -29,6 +29,22 @@ test("reward previews and live styles separate farming goals from unknown quanti
   }
 });
 
+test("likely owners follow original card slots across styles and never appear by default", () => {
+  for (const style of ["compact", "detailed", "collection"]) {
+    const hints = ["You", "A&B", "Hidden", "Snow"];
+    const html = renderRewards({ ...result, ownerHints: hints }, boxes, style);
+    assert.match(html, /left:0px[^]*Likely owner <b>You<\/b>[^]*left:240px[^]*A&amp;B[^]*left:720px[^]*Snow/);
+    assert.doesNotMatch(html, /Hidden/);
+    assert.doesNotMatch(renderRewards({ ...result, ownerHints: hints.slice(1) }, boxes, style), /Likely owner/);
+    assert.doesNotMatch(renderRewardPreview(style), /Likely owner/);
+    assert.equal(renderRewardPreview(style, true).match(/Likely owner/g).length, 4);
+    const ink = "data:image/png;base64,AAAA";
+    const marked = renderRewards({ ...result, ownerHints: ["You", ink, "", ink + '" onload="bad'] }, boxes, style);
+    assert.equal(marked.match(/src="data:image\/png/g).length, 1);
+    assert.doesNotMatch(marked, /onload="bad/);
+  }
+});
+
 test("compact reward renderer preserves correct card slots and available signals", () => {
   const html = renderRewards(result, boxes, "compact");
   assert.equal((html.match(/class="slot/g) || []).length, 3);

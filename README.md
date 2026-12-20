@@ -63,6 +63,8 @@ The companion uses public catalogs and services for item data, drops, market quo
 
 The optional reward and Riven overlays read pixels locally. When game-window capture is unavailable, those scans can include other visible desktop content. The automatic KIM overlay checks only the foreground Warframe window.
 
+**Show likely relic owners** in **Settings > Overlays and hotkeys** uses the first visible picks to estimate who opened each relic. A fast swap can make the estimate wrong. The overlay skips unclear names and stacked picks. This option is off by default. Names stay in the overlay and are omitted from reward history.
+
 The app presents information and leaves gameplay actions to you. It does not write game memory, inject code, change game files, send game inputs, or sell or craft items. Account and inventory snapshots stay in your profile. Requests for public profiles, prices, and artwork disclose the requested identifiers to the relevant service. The companion's local API requires authentication.
 
 Digital Extremes treats third-party software as use-at-your-own-risk. This is an independent community project. [Warframe EULA](https://www.warframe.com/en/eula) | [Third-party software guidance](https://support.warframe.com/hc/en-us/articles/360030014351-Third-Party-Software-and-You)

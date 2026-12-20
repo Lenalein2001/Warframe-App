@@ -202,6 +202,7 @@ public sealed partial class CompanionRuntime
                 cancellation.ThrowIfCancellationRequested();
             } while (true);
             if (generation != Interlocked.Read(ref rewardGeneration)) return new JsonObject();
+            var capturedAt = J.Now;
             var view = PlayingView(out var player);
             var goals = view.RewardGoalIds(player);
             var names = view.Catalog.Relics.Values.SelectMany(r => r.Rewards.Values).GroupBy(r => r.Name).Select(g => g.First()).ToDictionary(r => r.Name);
@@ -282,22 +283,48 @@ public sealed partial class CompanionRuntime
             }
             if (record && generation == Interlocked.Read(ref rewardGeneration))
             {
+                string? localAlias = null;
+                string[]? ownerHints = null;
+                bool SameScan() => Current() && J.D(rewards["t"]) == started && J.A(rewards, "items").Count() == items.Count;
+                // Attach squad aliases only to the transient overlay, never to
+                // history, API results, notifications or later reward screens.
+                JsonNode Display()
+                {
+                    var display = result.DeepClone();
+                    if (localAlias != null) display["ownerSpace"] = true;
+                    if (ownerHints != null && J.B(GetSettings()["reward_owner_hints"])) display["ownerHints"] = J.Array(ownerHints);
+                    return display;
+                }
                 if (J.B(config["overlay_enabled"]))
                 {
+                    if (reservedScreen != null && partial == null && items.Count == cards && J.B(config["reward_owner_hints"]) &&
+                        OverlayRequested != null && OverlayUpdated != null)
+                    {
+                        lock (sync)
+                            if (SameScan() && reservedScreen == rewardScreenId && playingKey != null &&
+                                capturedAt - rewardOpenedAt is >= -0.5 and <= 1.5 && J.B(settings["reward_owner_hints"]))
+                                localAlias = GameLog.PlayerName(registry.Accounts.FirstOrDefault(a => a.Key == playingKey)?.Name);
+                        if (localAlias != null && cards == 1) ownerHints = ["You"];
+                    }
                     if (partial != null) OverlayUpdated?.Invoke("rewards", result.DeepClone());
-                    else OverlayRequested?.Invoke(new("rewards", result.DeepClone(), screen.X, screen.Y, screen.Bitmap.Width, screen.Bitmap.Height, unit, (int)J.N(config, "overlay_seconds", 15), J.S(config, "overlay_position") == "above", J.S(config, "overlay_backend") ?? "auto", screen.CoordinateScale, J.S(config, "reward_overlay_style") ?? "detailed"));
+                    else OverlayRequested?.Invoke(new("rewards", Display(), screen.X, screen.Y, screen.Bitmap.Width, screen.Bitmap.Height, unit, (int)J.N(config, "overlay_seconds", 15), J.S(config, "overlay_position") == "above", J.S(config, "overlay_backend") ?? "auto", screen.CoordinateScale, J.S(config, "reward_overlay_style") ?? "detailed"));
                 }
-                screen.Dispose();
-                screen = null;
                 scannerHeld = false;
                 ocrGate.Release();
                 if (partial == null && J.B(config["notify"]) && generation == Interlocked.Read(ref rewardGeneration))
                     Notify("reward:" + started, "Relic rewards", string.Join(" · ", items.Select(i => J.S(i, "name") + (J.Get(i, "price") != null ? " " + J.N(i, "price") + "p" : ""))));
 
+                if (localAlias != null && cards > 1)
+                {
+                    ownerHints = await RewardOcr.ReadOwners(screen.Bitmap, cards, unit, localAlias, ocrExecutable, cancellation);
+                    lock (sync) if (!SameScan()) return new JsonObject();
+                    if (ownerHints != null) OverlayUpdated?.Invoke("rewards", Display());
+                }
+                screen.Dispose();
+                screen = null;
                 var pending = items.Where(item => market.Item(J.S(item, "slug")) != null &&
                     (market.Price(J.S(item, "slug"), false) is not { } quote || quote.T < quoteRefreshAfter ||
                         quote.Sell != J.Get(item, "price")?.GetValue<long>())).ToList();
-                bool SameScan() => Current() && J.D(rewards["t"]) == started && J.A(rewards, "items").Count() == items.Count;
                 for (var attempt = 0; attempt < 8 && !Offline && pending.Count > 0; attempt++)
                 {
                     lock (sync) if (!SameScan()) break;
@@ -321,7 +348,7 @@ public sealed partial class CompanionRuntime
                         History.Record(result, accountKey);
                         rewards = result.DeepClone();
                     }
-                    OverlayUpdated?.Invoke("rewards", result.DeepClone());
+                    OverlayUpdated?.Invoke("rewards", Display());
                 }
             }
             lock (sync) return Current() ? result : new JsonObject();
@@ -404,6 +431,7 @@ public sealed partial class CompanionRuntime
         var config = GetSettings();
         using var screen = await ScreenCapture.Capture(J.S(config, "screenshot_tool") ?? "auto", cancellation);
         var result = J.Node(new { cards = 4, best = "Ash Prime Systems Blueprint", items = new[] { new { slot = 0, name = "Ash Prime Systems Blueprint", price = 25, ducats = 65, have = 0, needed = 1 }, new { slot = 1, name = "Braton Prime Barrel", price = 4, ducats = 15, have = 2, needed = 0 }, new { slot = 2, name = "Forma Blueprint", price = 0, ducats = 0, have = 3, needed = 0 }, new { slot = 3, name = "Fragor Prime Head", price = 6, ducats = 45, have = 0, needed = 1 } } });
+        if (J.B(config["reward_owner_hints"])) result["ownerHints"] = J.Array(new[] { "You", "Ember", "Lotus", "Frost" });
         OverlayRequested.Invoke(new("rewards", result, screen.X, screen.Y, screen.Bitmap.Width, screen.Bitmap.Height, Math.Min(screen.Bitmap.Width / 1920.0, screen.Bitmap.Height / 1080.0) * (Log.Scale ?? 1), 15, J.S(config, "overlay_position") == "above", J.S(config, "overlay_backend") ?? "auto", screen.CoordinateScale, J.S(config, "reward_overlay_style") ?? "detailed"));
     }
 }

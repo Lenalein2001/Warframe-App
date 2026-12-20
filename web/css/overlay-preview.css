@@ -27,6 +27,17 @@
   gap: calc(3 * var(--u)); padding: calc(4 * var(--u)) calc(9 * var(--u));
 }
 .scan-hud .slot.best { background: var(--hud-raised); box-shadow: inset calc(2 * var(--u)) 0 var(--hud-price); }
+.scan-hud .relic-owner {
+  font-size: calc(12 * var(--u)); line-height: 1.2; color: var(--hud-muted);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; flex: none;
+}
+.scan-hud .relic-owner b { color: var(--hud-good); margin-left: calc(3 * var(--u)); }
+.scan-hud .relic-owner:has(img) {
+  display: flex; align-items: center; gap: calc(5 * var(--u)); height: calc(18 * var(--u));
+}
+.scan-hud .relic-owner img {
+  height: calc(21 * var(--u)); min-width: 0; max-width: 62%; object-fit: contain; object-position: left center;
+}
 .scan-hud .kim-hud {
   box-sizing: border-box; max-height: 100%; padding: calc(8 * var(--u)) calc(10 * var(--u));
   background: var(--hud-surface); border: 1px solid var(--hud-line); border-radius: calc(5 * var(--u)); overflow: hidden;
@@ -98,8 +109,7 @@
 .scan-hud .price .v { font: 700 calc(17 * var(--u))/1 Rajdhani,sans-serif; }
 
 .reward-preview { max-width: 100%; overflow-x: auto; background: var(--well); border: 1px solid var(--line); border-radius: 5px; }
-.reward-preview__track { position: relative; width: 874px; height: 86px; }
-.reward-preview.is-compact .reward-preview__track { height: 48px; }
+.reward-preview__track { position: relative; width: 874px; }
 .riven-preview { margin-block: 10px; }
 .riven-preview summary { color: var(--text-2); cursor: pointer; }
 .riven-preview .scan-hud { width: min(330px, 100%); margin-top: 8px; }

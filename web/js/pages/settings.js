@@ -216,7 +216,8 @@ export default {
         ${toggle("overlay_enabled", "Show prices over the game", "A panel under each reward card, gone when the reward screen closes. Clicks pass through to the game.")}
         ${select("reward_overlay_style", "Reward display", "A bookmark marks rewards for your pins and farming goals.", [["detailed", "Detailed cards"], ["compact", "Compact strip"], ["collection", "Collection comparison"]])}
         ${overlay ? '<link rel="stylesheet" href="/css/overlay-preview.css">' : ""}
-        <div id="rewardPreview" aria-label="Sample rewards">${overlay?.renderRewardPreview(s.reward_overlay_style) ?? ""}</div>
+        ${toggle("reward_owner_hints", "Show likely relic owners", "Uses the first picks on the reward screen. Fast swaps can fool it. Unclear names stay hidden.")}
+        <div id="rewardPreview" aria-label="Sample rewards">${overlay?.renderRewardPreview(s.reward_overlay_style, s.reward_owner_hints) ?? ""}</div>
         ${select("overlay_position", "Price panels", "Above the cards leaves the row under them in view, where it shows what the squad picks.", [["below", "Under the cards"], ["above", "Above the cards"]])}
         ${number("overlay_seconds", "Maximum display time (seconds)", "The panels close with the reward screen.", { min: 3, max: 120 })}
         ${toggle("riven_overlay_enabled", "Show riven grades over the game", "After a riven scan with the hotkey.")}
@@ -264,7 +265,8 @@ export default {
         }
         s[k] = v;
         if (k === "farming_overlay_anchor") view.querySelector("#farmingPreview").dataset.anchor = v;
-        if (k === "reward_overlay_style" && overlay) $("#rewardPreview").innerHTML = overlay.renderRewardPreview(v);
+        if ((k === "reward_overlay_style" || k === "reward_owner_hints") && overlay)
+          $("#rewardPreview").innerHTML = overlay.renderRewardPreview(s.reward_overlay_style, s.reward_owner_hints);
         toast("Saved");
         if (k === "memory_scan_enabled") {
           const S2 = await api("state").catch(() => null);

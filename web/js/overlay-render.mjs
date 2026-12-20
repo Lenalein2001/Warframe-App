@@ -11,6 +11,10 @@ export function renderRewards(result, boxes, style = "detailed") {
   for (let k = 0; k < boxes.length; k++) {
     const item = result.items.find((candidate, i) => (candidate.slot ?? i) === k);
     if (!item) continue;
+    const alias = item.slot === k && result.ownerHints?.length === boxes.length ? result.ownerHints[k] : null;
+    const stencil = typeof alias === "string" && alias.length <= 43716 && /^data:image\/png;base64,[A-Za-z0-9+/]+={0,2}$/.test(alias);
+    const nameTag = stencil ? `<img alt="Player name from the opening pick" src="${alias}">` : `<b>${esc(alias)}</b>`;
+    const owner = alias ? `<div class="relic-owner">Likely owner ${nameTag}</div>` : "";
     const best = topPrice > 0 && item.price === topPrice;
     const pin = item.goal === true ? '<svg class="goal-pin" viewBox="0 0 16 16" role="img" aria-label="Farming goal"><path fill="currentColor" d="M3 1h10v14l-5-3.5L3 15z"/></svg>' : "";
     const name = pin + esc(item.name);
@@ -22,7 +26,7 @@ export function renderRewards(result, boxes, style = "detailed") {
         : `<dl class="collection-counts"><div><dt>Owned</dt><dd>${esc(item.have ?? "Unknown")}</dd></div>
             <div${item.needed > 0 ? ' class="needed"' : ""}><dt>Set need</dt><dd>${esc(item.needed ?? "Unknown")}</dd></div></dl>`;
       slots.push(`<div class="slot collection${best ? " best" : ""}" style="${at(boxes[k])}">
-        <div class="name">${name}</div>${counts}
+        ${owner}<div class="name">${name}</div>${counts}
         <div class="collection-quote"><img class="p" src="/icons/platinum.png" alt="Platinum"><b>${esc(item.price ?? "?")}</b>${label}
         ${item.vaulted === true ? '<span class="vaulted">Vaulted</span>' : ""}${ducats}</div></div>`);
       continue;
@@ -34,7 +38,7 @@ export function renderRewards(result, boxes, style = "detailed") {
       else tags.push("Awaiting sync");
       if (item.vaulted === true) tags.push(`<span class="vaulted">vaulted</span>`);
       slots.push(`<div class="slot compact${best ? " best" : ""}" style="${at(boxes[k])}">
-        <div class="top"><span class="name">${name}</span></div>
+        ${owner}<div class="top"><span class="name">${name}</span></div>
         <div class="compact-meta"><span class="compact-price"><img src="/icons/platinum.png" alt=""><b class="plat${item.price == null ? " none" : ""}">${item.price == null ? "?" : esc(item.price)}</b></span>${label}${ducats}<span class="info">${tags.join(" | ")}</span></div></div>`);
       continue;
     }
@@ -42,7 +46,7 @@ export function renderRewards(result, boxes, style = "detailed") {
     if (item.needed > 0) info.push(`<span class="needed">needed ${esc(item.needed)}</span>`);
     if (item.vaulted === true) info.push(`<span class="vaulted">vaulted</span>`);
     slots.push(`<div class="slot${best ? " best" : ""}" style="${at(boxes[k])}">
-      <div class="top"><span class="name">${name}</span></div>
+      ${owner}<div class="top"><span class="name">${name}</span></div>
       <div class="money"><img class="p" src="/icons/platinum.png" alt=""><span class="plat${item.price == null ? " none" : ""}">${item.price == null ? "?" : esc(item.price)}</span>${label}${ducats}</div>
       <div class="info">${info.join(" | ")}</div></div>`);
   }
@@ -58,12 +62,13 @@ const previewResult = {
     { slot: 3, name: "Fragor Prime Head", price: 6, ducats: 45, have: 0, needed: 1, vaulted: true }
   ]
 };
-export function renderRewardPreview(style = "detailed") {
+export function renderRewardPreview(style = "detailed", owners = false) {
   const compact = style === "compact";
-  const panelHeight = compact ? 48 : 86;
+  const panelHeight = (compact ? 48 : 86) + (owners ? 18 : 0);
+  const sample = owners ? { ...previewResult, ownerHints: ["You", "Ember", "Lotus", "Frost"] } : previewResult;
   const boxes = previewResult.items.map((_, i) => [i * 220, 0, 214, panelHeight]);
   return `<div class="reward-preview is-${compact ? "compact" : style === "collection" ? "collection" : "detailed"}" aria-label="Synthetic relic reward overlay preview">
-    <div class="reward-preview__track scan-hud">${renderRewards(previewResult, boxes, style)}</div></div>`;
+    <div class="reward-preview__track scan-hud" style="height:${panelHeight}px">${renderRewards(sample, boxes, style)}</div></div>`;
 }
 
 function renderFissure(fissure) {

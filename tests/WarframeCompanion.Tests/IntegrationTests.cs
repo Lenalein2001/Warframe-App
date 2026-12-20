@@ -1293,6 +1293,41 @@ public static class IntegrationTests
     }
     public static void RegisterOcr(Action<string, Action> test)
     {
+        test("Relic owner hints reject stacked picks and the wrong local player", () =>
+        {
+            using var frame = RewardCards(["First", "Second"], owners: ["Fixture", "River"]);
+            var exe = ScreenCapture.Which("tesseract")!;
+            string[]? Read(string alias) => RewardOcr.ReadOwners(frame.Bitmap, 2, 1, alias, exe, default).GetAwaiter().GetResult();
+            var hints = Read("Fixture");
+            Check(hints is ["You", _] && hints[1].StartsWith("data:image/png;base64,"), "Missing opening names.");
+            Check(Read("Other") == null, "Another player's selection was treated as local.");
+            using var canvas = new SkiaSharp.SKCanvas(frame.Bitmap);
+            using var paint = new SkiaSharp.SKPaint { Color = new SkiaSharp.SKColor(196, 169, 92) };
+            canvas.DrawRect(960 + 159, 530, 17, 18, paint);
+            Check(Read("Fixture") == null, "Stacked picks were labelled as owners.");
+        });
+        test("Owner lettering preserves lookalike names and rejects duplicate or missing picks", () =>
+        {
+            var exe = ScreenCapture.Which("tesseract")!;
+            string[]? Read(string second, string third, CancellationToken token = default)
+            {
+                using var frame = RewardCards(["First", "Second", "Third"], owners: ["Fixture", second, third]);
+                return RewardOcr.ReadOwners(frame.Bitmap, 3, 1, "Fixture", exe, token).GetAwaiter().GetResult();
+            }
+            var first = Read("R1ver", "River") ?? throw new Exception("No opening hints");
+            var swapped = Read("River", "R1ver") ?? throw new Exception("No swapped hints");
+            Check(first[1] != first[2] && first[2] == swapped[1] && first[1] == swapped[2], "Lettering lost a digit or shifted slots.");
+            foreach (var mark in first.Skip(1))
+            {
+                using var ink = SkiaSharp.SKBitmap.Decode(Convert.FromBase64String(mark.Split(',')[1]));
+                Check(ink.Height == 27 && ink.Width is > 10 and < 120 && ink.Pixels.Any(p => p.Alpha == 0) &&
+                    ink.Pixels.Any(p => p.Alpha > 128) && ink.Pixels.Where(p => p.Alpha == 255)
+                        .All(p => p.Red == 218 && p.Green == 198 && p.Blue == 139), "Unmasked owner strip.");
+            }
+            Check(Read("River", "River") == null, "Duplicate opening picks accepted.");
+            Check(Read("", "") == null, "Badges alone generated owner hints.");
+            Check(Read("River", "Snow", new CancellationToken(true)) == null, "Cancelled read escaped.");
+        });
         test("Reward OCR skips uniform strips and retries only uncertain slots in screen order", () =>
         {
             const string left = "Braton Prime Barrel", right = "Bronco Prime Barrel";
@@ -1444,13 +1479,14 @@ public static class IntegrationTests
             }
             finally { runtime.DisposeAsync().AsTask().GetAwaiter().GetResult(); }
         }));
-        foreach (var scenario in new[] { "solo gold", "two cards", "1440p", "4K", "late label", "unreadable slot without ready event", "white text", "late ready event" })
+        foreach (var scenario in new[] { "solo gold", "two cards", "1440p", "4K", "late label", "unreadable slot without ready event", "white text", "late ready event", "owner hints" })
         test($"Reward cards preserve their slots and one history entry: {scenario}", () => InDirectory(directory =>
         {
             var log = Path.Combine(directory, "EE.log");
             File.WriteAllText(log, "");
             var settings = Settings.Defaults();
             settings["ee_log_path"] = log;
+            settings["reward_owner_hints"] = scenario == "owner hints";
             var store = new StateStore(Path.Combine(directory, "state.sqlite"));
             store.Write("settings", settings);
             store.Write("registry", new RegistryState { Active = "one", Accounts = [
@@ -1465,6 +1501,7 @@ public static class IntegrationTests
                 {
                     var number = Interlocked.Increment(ref frames);
                     if (scenario == "solo gold") return Task.FromResult(RewardCards([first]));
+                    if (scenario == "owner hints") return Task.FromResult(RewardCards([first, last, first], owners: ["Fixture", "River", "Snow"]));
                     if (scenario == "two cards") return Task.FromResult(RewardCards([first, last]));
                     if (scenario == "1440p") return Task.FromResult(RewardCards([first, last, first], width: 2560));
                     if (scenario == "4K") return Task.FromResult(RewardCards([first, last, first, last], width: 3840));
@@ -1491,7 +1528,7 @@ public static class IntegrationTests
                 runtime.OverlayUpdated += (_, result) => updated.TrySetResult(result);
                 runtime.OverlayHidden += () => Interlocked.Increment(ref hidden);
                 runtime.StartGameWatcher();
-                if (scenario == "two cards") runtime.LogSignal(new("login", "Fixture", "1234567890abcdef12345678", Historical: true));
+                if (scenario is "two cards" or "owner hints") runtime.LogSignal(new("login", "Fixture", "1234567890abcdef12345678", Historical: true));
                 var elapsed = System.Diagnostics.Stopwatch.StartNew();
                 var partial = scenario is "unreadable slot without ready event" or "late ready event";
                 File.AppendAllText(log, partial ? "OpenVoidProjectionRewardScreen\n" : "ProjectionRewardChoice.lua: Got rewards\n");
@@ -1510,9 +1547,22 @@ public static class IntegrationTests
                 Check(frames == (partial || scenario == "late label" ? 2 : 1) && runtime.History.Entries.Count == 1 &&
                     items.Select(i => J.S(i, "name")).SequenceEqual(expected) &&
                     items.Select(i => J.N(i, "slot", -1)).SequenceEqual(slots), "A reward was skipped, shifted, or recorded twice");
-                Check(items.All(i => J.B(i["goal"]) == (scenario == "two cards" && J.S(i, "uid") == "/A")
+                Check(items.All(i => J.B(i["goal"]) == (scenario is "two cards" or "owner hints" && J.S(i, "uid") == "/A")
                     && i["needed"] == null && i["have"] == null), "Reward goals or quantities leaked from an unconfirmed profile");
-                if (scenario == "late ready event")
+                if (scenario == "owner hints")
+                {
+                    Check(overlay.Result["ownerHints"] == null && J.B(overlay.Result["ownerSpace"]), "Names delayed the reward overlay.");
+                    var annotated = updated.Task.WaitAsync(TimeSpan.FromSeconds(3)).GetAwaiter().GetResult();
+                    var hints = J.A(annotated, "ownerHints").Select(J.S).ToArray();
+                    Check(hints is ["You", _, _] && hints[1] != hints[2] &&
+                        hints.Skip(1).All(value => value?.StartsWith("data:image/png;base64,") == true) &&
+                        frames == 1 && requests == 1, "Names shifted or required another capture.");
+                    Check(runtime.Get("rewards", new Dictionary<string, string>())["ownerHints"] == null &&
+                        runtime.History.Entries.Single()!["ownerHints"] == null, "Squad name escaped the overlay.");
+                    runtime.LogSignal(new("login", "Second", "abcdef1234567890abcdef12"));
+                    Check(!runtime.IsScanOverlayCurrent("rewards", annotated), "Names survived a login.");
+                }
+                else if (scenario == "late ready event")
                 {
                     var hidesBefore = Volatile.Read(ref hidden);
                     File.AppendAllText(log, "ProjectionRewardChoice.lua: Got rewards\nProjectionRewardChoice.lua: Got rewards\n");
@@ -1675,7 +1725,7 @@ public static class IntegrationTests
     }
     private static CapturedScreen RewardFrame(string? name, bool showCards = true) => RewardCards([name], showCards, gold: false);
 
-    private static CapturedScreen RewardCards(string?[] labels, bool showCards = true, bool gold = true, int width = 1920)
+    private static CapturedScreen RewardCards(string?[] labels, bool showCards = true, bool gold = true, int width = 1920, string[]? owners = null)
     {
         var bitmap = new SkiaSharp.SKBitmap(width, width * 9 / 16, SkiaSharp.SKColorType.Bgra8888, SkiaSharp.SKAlphaType.Opaque);
         using var canvas = new SkiaSharp.SKCanvas(bitmap);
@@ -1694,6 +1744,12 @@ public static class IntegrationTests
             using var typeface = SkiaSharp.SKTypeface.FromStream(stream);
             using var font = new SkiaSharp.SKFont(typeface, 21);
             canvas.DrawText(name, x + 16, 447, SkiaSharp.SKTextAlign.Left, font, paint);
+            if (owners != null)
+            {
+                paint.Color = i == 0 ? SkiaSharp.SKColors.White : new SkiaSharp.SKColor(196, 169, 92);
+                canvas.DrawText(owners[i], x + 154, 521, SkiaSharp.SKTextAlign.Right, font, paint);
+                canvas.DrawRect(x + 159, 503, 17, 18, paint);
+            }
         }
         return new(bitmap, 0, 0);
     }

@@ -37,9 +37,9 @@ internal static class RewardOcr
         var sourceWidth = labels.Max(r => r.Width);
         // Avoid enlarging compression artifacts on particularly small cards.
         var scale = (sourceWidth < 160 ? 352 : 448) / (double)sourceWidth;
-        // Channel differences preserve very thin strokes on small cards.
+        // Pair thin strokes with a wider gold mask on compressed small cards.
         // On larger cards local contrast separates strokes from nearby artwork.
-        int[] variants = luminance ? [0] : sourceWidth < 160 ? [4, 7] : [8, 6];
+        int[] variants = luminance ? [0] : sourceWidth < 160 ? [7, 6] : [8, 6];
         var strips = variants.SelectMany(v => labels.Select(label => (TextArea(label), v))).ToArray();
         var reads = await ReadStrips(frame, strips, scale, executable, cancellation);
         return GroupBySlot(reads, labels.Length);
@@ -60,9 +60,13 @@ internal static class RewardOcr
     private static Task<string[]?> TryFastLabels(SKBitmap frame, SKRectI[] labels, RewardMatcher matcher,
         bool neutral, CancellationToken cancellation) => Task.Run(() =>
     {
-        const int width = 640, padding = 16;
-        var small = labels[0].Width < 242;
-        var height = small ? 110 : 132;
+        const int padding = 16;
+        var (width, height) = labels[0].Width switch
+        {
+            < 160 => (448, 100),
+            < 242 => (640, 110),
+            _ => (640, 132)
+        };
         var stride = height + 2 * padding;
         using var sheet = new SKBitmap(width + 2 * padding, stride * labels.Length, SKColorType.Gray8, SKAlphaType.Opaque);
         using var canvas = new SKCanvas(sheet);
@@ -124,7 +128,7 @@ internal static class RewardOcr
             var width = slots.Max(i => labels[i].Width);
             // Cover the filters omitted from the first sheet before falling
             // back to plain luminance on non-gold themes.
-            int[] variants = width < 160 ? [4, 7, 6, 0] : [5, 4, 7, 0];
+            int[] variants = width < 160 ? [4, 7, 6, 5, 0] : [5, 4, 7, 0];
             var strips = variants.SelectMany(v => slots.Select(i => (TextArea(labels[i], width < 128), v))).ToArray();
             var scale = (width < 128 ? 352.0 : 448.0) / width;
             var reads = GroupBySlot(await ReadStrips(frame, strips, scale, executable, cancellation), slots.Length);
@@ -146,8 +150,144 @@ internal static class RewardOcr
         ReadStrips(frame, [(region, 4), (region, 2), (region, 3), (region, 0)],
             Math.Min(2, 896.0 / Math.Max(region.Width, region.Height)), executable, cancellation);
 
+    // The platform badge moves with the length of the name. Sample seven
+    // rows through its solid strokes, allowing for the split in the PC icon.
+    // Other badges that lack a clear boundary are deliberately unsupported.
+    private static int? BadgeLeft(SKBitmap frame, double center, double row, double unit)
+    {
+        int start = -1, last = -1, ink = 0;
+        int? edge = null;
+        for (var col = 0; col <= 117; col++)
+        {
+            var x = (int)Math.Round(center + col * unit);
+            var hits = 0;
+            if (col < 114 && x >= 0 && x < frame.Width)
+                for (var offset = -6; offset <= 6; offset += 2)
+                {
+                    var y = (int)Math.Round(row + offset * unit);
+                    if (y < 0 || y >= frame.Height) return null;
+                    var c = frame.GetPixel(x, y);
+                    if (c.Red >= 155 && c.Green >= 132 && c.Red - c.Green is >= -5 and < 55 &&
+                        (c.Red - c.Blue > 45 || c.Blue > 205)) hits++;
+                }
+            if (hits >= 5)
+            {
+                if (start < 0) start = col;
+                last = col;
+                ink++;
+            }
+            else if (start >= 0 && col - last >= 3)
+            {
+                if (ink >= 11 && last - start is >= 11 and <= 24)
+                {
+                    if (edge != null) return null;
+                    edge = (int)Math.Round(center + (start - 1) * unit);
+                }
+                start = -1;
+                ink = 0;
+            }
+        }
+        return edge;
+    }
+
+    // At reveal each player normally starts on their own reward. After that
+    // the names follow selections, so never use later frames to fill gaps.
+    internal static async Task<string[]?> ReadOwners(SKBitmap frame, int cards, double unit, string player,
+        string executable, CancellationToken cancellation)
+    {
+        if (cards is < 2 or > 4 || !(unit is >= .4 and <= 6)) return null;
+        using var limit = CancellationTokenSource.CreateLinkedTokenSource(cancellation);
+        limit.CancelAfter(900);
+        try
+        {
+            var areas = new SKRectI[cards];
+            for (var i = 0; i < cards; i++)
+            {
+                var center = frame.Width / 2.0 + (i - (cards - 1) / 2.0) * 242 * unit;
+                var mid = frame.Height / 2.0;
+                if (BadgeLeft(frame, center, mid - 26 * unit, unit) is not { } right ||
+                    BadgeLeft(frame, center, mid, unit) != null) return null;
+                var area = new SKRectI((int)(center - 120 * unit), (int)(mid - 41 * unit),
+                    right, (int)Math.Round(mid - 14 * unit));
+                if (area.Left < 0 || area.Right > frame.Width || area.Top < 0 ||
+                    NativeEngine.ClassifyLabel(frame, area) == NativeEngine.LabelKind.Uniform) return null;
+                areas[i] = area;
+            }
+            if (string.IsNullOrWhiteSpace(player)) return null;
+            // Verify the known local player. Dictionary OCR "corrects" aliases like
+            // R1ver to River, so preserve the other players' glyphs instead.
+            var local = areas[0];
+            var verified = OperatingSystem.IsWindows() ? await Task.Run(() =>
+            {
+                // Two scales in one request cover narrow strokes and small screens.
+                using var sheet = new SKBitmap(640, 192, SKColorType.Gray8, SKAlphaType.Opaque);
+                using var canvas = new SKCanvas(sheet);
+                canvas.Clear(SKColors.White);
+                using var crop = ScreenCapture.PrepareCrop(frame, local, 0, scale: 2.5 / unit);
+                canvas.DrawBitmap(crop, 12, 12, new SKSamplingOptions());
+                using var small = ScreenCapture.PrepareCrop(frame, local, 0, scale: 1.75 / unit);
+                canvas.DrawBitmap(small, 12, 108, new SKSamplingOptions());
+                var names = NativeEngine.ReadRewardLabels(sheet, 2);
+                return names != null && names.Contains(player, StringComparer.OrdinalIgnoreCase);
+            }, limit.Token) : false;
+            if (!verified)
+            {
+                // Low-resolution aliases benefit from a smaller copy on the
+                // same sheet, without a second Tesseract process.
+                var reads = await ReadStrips(frame, unit < .8 ? [(local, 0), (local, 1), (local, 0)] : [(local, 0), (local, 1)],
+                    3 / unit, executable, limit.Token, minimumConfidence: 65, lastScaleFactor: unit < .8 ? .75 : 1);
+                if (!reads.Contains(player, StringComparer.OrdinalIgnoreCase)) return null;
+            }
+            var hints = new string[cards];
+            hints[0] = "You";
+            for (var i = 1; i < cards; i++)
+            {
+                limit.Token.ThrowIfCancellationRequested();
+                hints[i] = OwnerStencil(frame, areas[i], unit);
+                if (hints[i] != "" && Array.IndexOf(hints, hints[i]) != i) return null;
+            }
+            return hints.Skip(1).Any(s => s.Length > 0) ? hints : null;
+        }
+        catch (Exception e) when (e is IOException or Core.InventoryException or OperationCanceledException or
+            System.ComponentModel.Win32Exception or UnauthorizedAccessException)
+        {
+            return null; // Optional annotations must never invalidate a successful scan.
+        }
+    }
+
+    // Only the gold ink survives. Encode a new, tightly bounded transparent
+    // image with a fixed foreground color, never send a screenshot to the UI.
+    private static string OwnerStencil(SKBitmap frame, SKRectI area, double unit)
+    {
+        using var filtered = ScreenCapture.PrepareCrop(frame, area, 7, scale: Math.Min(1, 2 / unit));
+        var pixels = filtered.Pixels;
+        var left = filtered.Width;
+        var right = -1;
+        var strokes = 0;
+        for (var i = 0; i < pixels.Length; i++)
+        {
+            var strength = Math.Clamp((200 - pixels[i].Red) * 2, 0, 255);
+            pixels[i] = new SKColor(218, 198, 139, (byte)strength);
+            if (strength < 96) continue;
+            strokes++;
+            var x = i % filtered.Width;
+            left = Math.Min(left, x);
+            right = Math.Max(right, x);
+        }
+        var scale = Math.Min(unit, 2);
+        if (right - left < 6 * scale || strokes < 12 * scale * scale ||
+            strokes > (right - left + 1) * filtered.Height * .55) return "";
+        using var ink = new SKBitmap(filtered.Width, filtered.Height, SKColorType.Bgra8888, SKAlphaType.Premul);
+        ink.Pixels = pixels;
+        using var trimmed = new SKBitmap();
+        if (!ink.ExtractSubset(trimmed, new SKRectI(Math.Max(0, left - 1), 0,
+            Math.Min(right + 2, filtered.Width), filtered.Height))) return "";
+        using var png = trimmed.Encode(SKEncodedImageFormat.Png, 100);
+        return png == null || png.Size > 32768 ? "" : "data:image/png;base64," + Convert.ToBase64String(png.AsSpan());
+    }
+
     private static async Task<string[]> ReadStrips(SKBitmap frame, (SKRectI Label, int Variant)[] strips,
-        double scale, string executable, CancellationToken cancellation)
+        double scale, string executable, CancellationToken cancellation, int minimumConfidence = 0, double lastScaleFactor = 1)
     {
         const int padding = 16;
         // PGM has no per-row padding. Align the bitmap width itself.
@@ -161,7 +301,7 @@ internal static class RewardOcr
             {
                 cancellation.ThrowIfCancellationRequested();
                 var (label, variant) = strips[i];
-                using var crop = ScreenCapture.PrepareCrop(frame, label, variant, scale);
+                using var crop = ScreenCapture.PrepareCrop(frame, label, variant, i == strips.Length - 1 ? scale * lastScaleFactor : scale);
                 canvas.DrawBitmap(crop, padding, i * height + padding, new SKSamplingOptions());
             }
         }
@@ -169,10 +309,10 @@ internal static class RewardOcr
         var tsv = await ScreenCapture.Run(executable,
             ["stdin", "stdout", ..ScreenCapture.EnglishDataArgs(executable), "--psm", "6", "-c", "tessedit_create_tsv=1"],
             cancellation, input: [header, sheet.Bytes], singleThread: true);
-        return SplitLabels(tsv, strips.Length, height);
+        return SplitLabels(tsv, strips.Length, height, minimumConfidence);
     }
 
-    internal static string[] SplitLabels(string tsv, int slots, int stripHeight)
+    internal static string[] SplitLabels(string tsv, int slots, int stripHeight, int minimumConfidence = 0)
     {
         var words = Enumerable.Range(0, slots).Select(_ => new List<string>()).ToArray();
         var uncertain = new bool[slots];
@@ -184,6 +324,8 @@ internal static class RewardOcr
             if (!int.TryParse(fields[7], CultureInfo.InvariantCulture, out var y) || y < 0 || y >= slots * stripHeight ||
                 !int.TryParse(fields[9], CultureInfo.InvariantCulture, out var h) || h <= 0) return Enumerable.Repeat("", slots).ToArray();
             var slot = y / stripHeight;
+            if (minimumConfidence > 0 && (!double.TryParse(fields[10], NumberStyles.Float, CultureInfo.InvariantCulture, out var confidence)
+                || !double.IsFinite(confidence) || confidence < minimumConfidence)) uncertain[slot] = true;
             if (h > stripHeight - y % stripHeight)
             {
                 for (var i = slot; i < slots && i * stripHeight < y + (long)h; i++) uncertain[i] = true;

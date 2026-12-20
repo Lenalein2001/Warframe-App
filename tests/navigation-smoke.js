@@ -153,7 +153,7 @@ window.fetch = async (path, options = {}) => {
     }
     if (route === "settings") {
       const patch = JSON.parse(options.body);
-      if (!Object.keys(patch).every(k => ["ui_theme", "ui_layout", "reward_overlay_style", "farming_overlay_enabled", "farming_overlay_anchor", "farming_overlay_display", "fissure_watch", "fissure_filter", "notify_fissures"].includes(k))) throw Error("Unexpected setting");
+      if (!Object.keys(patch).every(k => ["ui_theme", "ui_layout", "reward_overlay_style", "reward_owner_hints", "farming_overlay_enabled", "farming_overlay_anchor", "farming_overlay_display", "fissure_watch", "fissure_filter", "notify_fissures"].includes(k))) throw Error("Unexpected setting");
       if (rejectNextSetting) { rejectNextSetting = false; return Response.json({ error: "Fixture refused change" }, { status: 400 }); }
       Object.assign(fixtures.settings, patch);
       return Response.json({ ok: true });
@@ -615,6 +615,12 @@ async function run() {
   check($("#rewardPreview .slot") && !$("#rewardPreview .compact"), "Missing detailed reward preview");
   await until(() => getComputedStyle($("#rewardPreview .slot")).position === "absolute", "Missing preview stylesheet");
   const detailedHeight = $("#rewardPreview").offsetHeight;
+  const owners = $('[data-k="reward_owner_hints"]');
+  owners.click();
+  await until(() => !owners.disabled && $("#rewardPreview").querySelectorAll(".relic-owner").length === 4, "Missing owner hints");
+  check($("#rewardPreview").offsetHeight > detailedHeight, "Owner labels did not get their own line");
+  owners.click();
+  await until(() => !owners.disabled && !$("#rewardPreview .relic-owner"), "Owner labels stayed visible");
   style.value = "compact"; style.dispatchEvent(new Event("change"));
   await until(() => !style.disabled && $("#rewardPreview .compact"), "Missing compact reward preview");
   check($("#rewardPreview").querySelectorAll(".slot").length === 4, "Incomplete reward preview");
