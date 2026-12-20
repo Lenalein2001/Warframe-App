@@ -37,7 +37,7 @@ Object.assign(window.external, {
 const fissureEnds = Date.now() / 1000 + 1800;
 function rotationFixture() {
   return { available: true, fissures: [
-    { id: "hepit", tier: "Lith", node: "Hepit (Void)", mission: "Capture", enemy: "Orokin", expiry: fissureEnds, eras: ["Lith"], watch: "Lith|Capture|normal" },
+    { id: "hepit", tier: "Lith", node: "Hepit (Void)", mission: "Capture", minLevel: 10, maxLevel: 15, levelSource: "node", enemy: "Orokin", expiry: fissureEnds, eras: ["Lith"], watch: "Lith|Capture|normal" },
     { id: "lua", tier: "Omnia", node: "Circulus (Lua)", mission: "Survival", enemy: "Orokin", hard: true, expiry: fissureEnds + 300, eras: ["Lith","Meso","Neo","Axi"], watch: "Omnia|Survival|steel" },
     { id: "kuva", tier: "Requiem", node: "Taveuni (Kuva Fortress)", mission: "Survival", enemy: "Grineer", expiry: fissureEnds + 600, eras: ["Requiem"], watch: "Requiem|Survival|normal" }
   ] };
@@ -153,7 +153,7 @@ window.fetch = async (path, options = {}) => {
     }
     if (route === "settings") {
       const patch = JSON.parse(options.body);
-      if (!Object.keys(patch).every(k => ["ui_theme", "ui_layout", "reward_overlay_style", "farming_overlay_enabled", "farming_overlay_anchor", "farming_overlay_display", "fissure_watch", "notify_fissures"].includes(k))) throw Error("Unexpected setting");
+      if (!Object.keys(patch).every(k => ["ui_theme", "ui_layout", "reward_overlay_style", "farming_overlay_enabled", "farming_overlay_anchor", "farming_overlay_display", "fissure_watch", "fissure_filter", "notify_fissures"].includes(k))) throw Error("Unexpected setting");
       if (rejectNextSetting) { rejectNextSetting = false; return Response.json({ error: "Fixture refused change" }, { status: 400 }); }
       Object.assign(fixtures.settings, patch);
       return Response.json({ ok: true });
@@ -239,7 +239,8 @@ window.fetch = async (path, options = {}) => {
     }
   }
   if (route === "fissures") {
-    Object.assign(data, rotationFixture(), { inventoryKnown: key !== accountWithoutRelics, accountKey: key, watch: fixtures.settings.fissure_watch || [] });
+    Object.assign(data, rotationFixture(), { inventoryKnown: key !== accountWithoutRelics, accountKey: key, watch: fixtures.settings.fissure_watch || [],
+      filter: fixtures.settings.fissure_filter, missionTypes: ["Capture", "Exterminate", "Survival"] });
     for (const f of data.fissures) if (data.inventoryKnown && f.tier !== "Requiem")
       f.relics = { owned: 2, best: { name: "Lith T1" } };
   }
@@ -886,6 +887,14 @@ async function run() {
   rejectNextSetting = true; notify.click();
   await until(() => !notify.disabled, "Failed notification save left the box disabled");
   check(notify.checked === wasChecked, "Failed notification save left the checkbox in the wrong state");
+  $("[data-fast-filter]").click();
+  check($("#list").textContent.includes("Hepit") && !$("#list").textContent.includes("Circulus"), "Preset did not preview the level limit");
+  $("[data-save-tracking]").click();
+  await until(() => fixtures.settings.fissure_filter?.below === 40 && !$("#view [data-track-editor]").open, "Fissure tracking did not save");
+  $("[data-track-editor] summary").click();
+  $("[data-reset-tracking]").click();
+  $("[data-save-tracking]").click();
+  await until(() => fixtures.settings.fissure_filter?.below === 0 && !$("#view [data-track-editor]").open, "Fissure tracking did not clear");
   const search = $(".fissure-page [data-search]");
   search.value = "lua"; search.dispatchEvent(new Event("input"));
   check($("#list").querySelectorAll(".fis").length === 1 && $("#list .mine a").href.includes("fit=Omnia"), "Planet search lost the Omnia link");

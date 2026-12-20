@@ -125,6 +125,7 @@ public sealed class CatalogLoader(CachedJson cache)
         Collect(catalog.Regions); Collect(catalog.SyndicateExport); Collect(catalog.UpgradeExport);
         catalog.Dictionary = new JsonObject(J.O(catalog.Dictionary).Where(p => keys.Contains(p.Key))
             .Select(p => KeyValuePair.Create(p.Key, p.Value?.DeepClone())));
+        catalog.FissureLevels = new(catalog);
     }
     public static string Clean(string name)
     {

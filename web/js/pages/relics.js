@@ -1,11 +1,11 @@
 import { api, art, countdown, era, esc, fmt, plat, toast } from "../lib.js";
-import { activeMissions, missionKind, sourceLabel } from "../relic-locations.js";
+import { activeMissions, hasFissureFilter, levelLabel, missionKind, preferredMissions, sourceLabel } from "../relic-locations.js";
 import { filterRelics, heldCopies, refinements, rewardShortage, tiers } from "../relic-filters.js";
 import { chanceText } from "../relic-odds.js";
 import { copyRelicName } from "../clipboard.js";
 import * as drawer from "../drawer.js";
 
-const defaults = { owned: true, era: "", q: "", sort: "need", unvaulted: false, open: false, frame: "", part: "", reward: "", equipment: "", rarity: "", missing: false, refinement: "", showRewards: false };
+const defaults = { owned: true, era: "", q: "", sort: "need", unvaulted: false, open: false, tracked: false, frame: "", part: "", reward: "", equipment: "", rarity: "", missing: false, refinement: "", showRewards: false };
 const catalogFilters = { ...defaults };
 let linkedFilters;
 const eras = ["Lith", "Meso", "Neo", "Axi", "Requiem"];
@@ -93,7 +93,7 @@ function farmLocation(r, coverage) {
 function opening(era, matches, available) {
   const f = matches[0];
   if (!f) return available ? "No matching mission" : "Schedule unavailable";
-  return `${esc(f.node)} - ${esc(f.mission || "Mission")}<small>${missionKind(f)} / ends in ${countdown(f.expiry, "ending")}</small>
+  return `${f.tracked ? '<span class="pill">Tracked</span> ' : ""}${esc(f.node)} - ${esc(f.mission || "Mission")}<small>${[missionKind(f), levelLabel(f)].filter(Boolean).join(" / ")} / ends in ${countdown(f.expiry, "ending")}</small>
     <a class="route-link" href="#fissures?era=${encodeURIComponent(era)}">${matches.length === 1 ? "View fissure" : `View all ${fmt(matches.length)} fissures`}</a>`;
 }
 
@@ -154,6 +154,7 @@ export default {
       return "#farming?" + target;
     };
     let rotation = data.rotation, limit = 48;
+    if (!hasFissureFilter(rotation?.filter)) st.tracked = false;
     view.innerHTML = `<div class="page relic-page"><div class="page-head"><div class="grow">${params.get("from") === "board" ? '<a href="#farming">Farming board</a>' : ""}<h1>Relics</h1></div>
       <a class="btn ghost" data-plan href="${esc(plannerRoute())}">Plan relic runs</a></div>
       <div class="relic-filters">
@@ -168,6 +169,7 @@ export default {
       <label class="check relic-refinement-filter">Owned refinement <select data-refinement${known ? "" : " disabled"}>${["", ...refinements].map(v=>option(v,v || "Any refinement",st.refinement)).join("")}</select></label>
       <label class="check"><input data-missing type="checkbox"${st.missing ? " checked" : ""}><span data-missing-label></span></label>
       <label class="check"><input data-open type="checkbox"${st.open ? " checked" : ""}>Active fissure</label>
+      ${hasFissureFilter(rotation?.filter) ? `<label class="check"><input data-tracked type="checkbox"${st.tracked ? " checked" : ""}>Tracked fissures only</label>` : ""}
       <label class="check"><input data-unvaulted type="checkbox"${st.unvaulted ? " checked" : ""}>Unvaulted</label>
       <label class="check"><input data-rewards type="checkbox"${st.showRewards ? " checked" : ""}>Show rewards</label>
       <button type="button" class="ghost" data-reset>Clear filters</button><span class="count" data-count role="status"></span></div>
@@ -203,11 +205,11 @@ export default {
     const draw = (scheduleOnly = false) => {
       const missions = activeMissions(rotation);
       missionKey = missions.map(f => f.id || f.node + f.expiry).join("|");
-      const byEra = new Map(eras.map(e => [e, missions.filter(f => f.eras.includes(e))]));
+      const byEra = new Map(eras.map(e => [e, preferredMissions(missions.filter(f => f.eras.includes(e) && (!st.tracked || f.tracked)))]));
       const feed = el("[data-feed]");
       feed.textContent = !rotation?.available ? "Fissure schedule unavailable." : rotation.error ? "Showing the last available fissure schedule." : "";
       feed.hidden = !feed.textContent;
-      if (scheduleOnly && !st.open) {
+      if (scheduleOnly && !st.open && !st.tracked) {
         for (const cell of view.querySelectorAll("[data-opening]")) {
           cell.innerHTML = opening(cell.dataset.opening, byEra.get(cell.dataset.opening) || [], rotation?.available);
         }
@@ -223,7 +225,7 @@ export default {
           ? `Chance of getting ${target} at least once from all your ${st.refinement ? st.refinement + " " : ""}copies of that relic${st.refinement ? "" : " at their current refinements"}.`
           : `Chance of getting ${target} using ${st.refinement ? "one " + st.refinement + " copy" : "one of your relics at its current refinement"}.`;
       }
-      const rows = filterRelics(data.relics, frames, { ...st, sort, equipmentParts: st.equipment ? equipmentParts : null }, byEra);
+      const rows = filterRelics(data.relics, frames, { ...st, open: st.open || st.tracked, sort, equipmentParts: st.equipment ? equipmentParts : null }, byEra);
       const counts = known ? rows.map(row => heldCopies(row.relic, st.refinement)) : [];
       const total = known && counts.every(n => n !== null) ? counts.reduce((sum, n) => sum + n, 0) : null;
       const copies = total === null ? "" : ` / ${fmt(total)} ${st.refinement ? st.refinement + " " : ""}${total === 1 ? "copy" : "copies"} held`;
@@ -247,7 +249,11 @@ export default {
           <button type="button" class="ghost relic-copy" data-copy-name="${esc(r.name)}" aria-label="Copy name of ${esc(r.name)}">Copy name</button></div>
           <details${st.showRewards || rewardHits.size && !spotlight.length ? " open" : ""}><summary>Rewards (${r.rewards.length})${rewardHits.size ? ` / ${rewardHits.size} matching` : ""}</summary>
           <ul>${r.rewards.map(x => rewardLine(x, rewardHits.has(x), known, canRankOdds, st.refinement)).join("")}</ul></details></article>`;
-      }).join("") || `<div class="empty">${st.equipment && !data.equipment ? "This equipment is unavailable in the catalog." : st.open && !rotation?.available ? "The active fissure filter needs a schedule." : st.refinement ? `No ${esc(st.refinement)} relics match these filters. <button type="button" class="ghost" data-any-refinement>Any refinement</button>` : known && owned ? 'No matching relics held. <button type="button" class="ghost" data-browse-all>Search all relics</button>' : "No relics match these filters."}</div>`;
+      }).join("") || `<div class="empty">${st.equipment && !data.equipment ? "This equipment is unavailable in the catalog."
+        : (st.open || st.tracked) && !rotation?.available ? "The active fissure filter needs a schedule."
+        : st.tracked && !missions.some(f => f.tracked) ? 'No tracked fissures are open. <a href="#fissures">View tracking filter</a>'
+        : st.refinement ? `No ${esc(st.refinement)} relics match these filters. <button type="button" class="ghost" data-any-refinement>Any refinement</button>`
+        : known && owned ? 'No matching relics held. <button type="button" class="ghost" data-browse-all>Search all relics</button>' : "No relics match these filters."}</div>`;
       el("[data-more]").hidden = rows.length <= limit;
     };
     draw();
@@ -295,6 +301,14 @@ export default {
         if (key === "frame" || key === "era") updateLink();
         reset();
       };
+    if (hasFissureFilter(rotation?.filter)) {
+      const showTracked = () => {
+        el("[data-open]").disabled = st.tracked;
+        el("[data-open]").checked = st.tracked || st.open;
+      };
+      el("[data-tracked]").onchange = e => { st.tracked = e.target.checked; showTracked(); reset(); };
+      showTracked();
+    }
     for (const key of ["open", "unvaulted", "missing"])
       el(`[data-${key}]`).onchange = e => { st[key] = e.target.checked; reset(); };
     el("[data-rewards]").onchange = e => { st.showRewards = e.target.checked; draw(); };
@@ -336,7 +350,10 @@ export default {
     app.every(() => { if (live() && activeMissions(rotation).map(f => f.id || f.node + f.expiry).join("|") !== missionKey) draw(true); }, 1000);
     app.every(async () => {
       const updated = await api("fissures/rotation").catch(() => ({ ...rotation, error: true }));
-      if (live() && JSON.stringify(updated) !== JSON.stringify(rotation)) { rotation = updated; draw(true); }
+      if (!live() || JSON.stringify(updated) === JSON.stringify(rotation)) return;
+      if (hasFissureFilter(updated?.filter) !== hasFissureFilter(rotation?.filter)) return app.refresh();
+      rotation = updated;
+      draw(true);
     }, 60000);
   }
 };

@@ -52,6 +52,38 @@
   border-top: 1px solid var(--hud-line);
   box-sizing: border-box;
 }
+.farming-hud__fissure {
+  display: grid;
+  align-content: center;
+  gap: calc(1 * var(--u));
+  height: calc(36 * var(--u));
+  box-sizing: border-box;
+  margin-inline: calc(-10 * var(--u));
+  padding-inline: calc(10 * var(--u));
+  border-top: 1px solid var(--hud-line);
+  background: var(--hud-raised);
+  font-size: calc(12 * var(--u));
+}
+.farming-hud__fissure-line {
+  display: flex;
+  align-items: center;
+  gap: calc(6 * var(--u));
+  min-width: 0;
+}
+.farming-hud__fissure-label, .farming-hud__fissure-node {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.farming-hud__fissure-label { font-weight: 600; }
+.farming-hud__fissure-mode, .farming-hud__fissure-time, .farming-hud__fissure-match {
+  flex: none;
+  white-space: nowrap;
+}
+.farming-hud__fissure-mode, .farming-hud__fissure-node, .farming-hud__fissure-match { color: var(--hud-muted); }
+.farming-hud__fissure-time { color: var(--hud-price); font-variant-numeric: tabular-nums; }
 .farming-placement {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(190px, 100%), 1fr));

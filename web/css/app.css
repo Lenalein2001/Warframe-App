@@ -373,16 +373,45 @@ input[type=number] { width: 90px; }
 .relic-entry .route-link { display: block; width: fit-content; margin-top: 3px; }
 button.route-link { background: transparent; border: 0; padding: 0; font: inherit; cursor: pointer; }
 .relic-page .toolbar, .fissure-page .toolbar { row-gap: 8px; }
+.fissure-page { container-type: inline-size; }
+.fissure-tracking { display: grid; gap: 10px; margin-bottom: 16px; }
+.fissure-tracking h2, .fissure-tracking p { margin: 0; }
+.fissure-saved { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 12px; }
+.fissure-saved strong { font-weight: 600; overflow-wrap: anywhere; }
+.fissure-tracking .muted { font-size: 13px; }
+.fissure-preset { justify-self: start; border-color: var(--line); }
+.fissure-tracking summary { cursor: pointer; color: var(--text-2); font-weight: 600; }
+.fissure-tracking summary span { margin-left: 8px; font-weight: 400; }
+.fissure-tracking summary:focus-visible { outline: 2px solid var(--gold); outline-offset: 3px; border-radius: 2px; }
+.fissure-editor { display: grid; gap: 10px; padding-top: 12px; }
+.fissure-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.fissure-chips button.ghost { border-color: var(--line); background: var(--bg-2); border-radius: var(--radius); }
+.fissure-chips button.on { color: var(--gold-2); border-color: var(--gold); background: var(--raise); }
+.fissure-fields label { display: inline-flex; align-items: center; flex-wrap: wrap; gap: 6px; color: var(--text-2); }
+.fissure-fields :is(input, select) { max-width: 100%; }
+.fissure-tracked { color: var(--gold-2); margin-left: 4px; white-space: nowrap; }
+.fissure-page .seg { flex-wrap: wrap; }
+.fissure-page .toolbar input[type=search] { max-width: 100%; }
 .relic-refinement-filter { flex-wrap: wrap; min-width: 0; }
 .relic-refinement-filter select { max-width: 100%; }
 .fis { display: grid; grid-template-columns: 112px minmax(0, 1.2fr) minmax(0, 1fr) 96px minmax(0, 1.3fr) 40px; gap: 12px; align-items: center; padding: 10px 14px; border-bottom: 1px solid var(--line); }
 .fis:last-child { border-bottom: none; }
-@media (max-width: 1040px) {
+@container (max-width: 880px) {
   .fis { grid-template-columns: auto minmax(0, 1fr) auto; gap: 8px 12px; }
   .fis .what { grid-column: 2; grid-row: 1; }
   .fis .watch { grid-column: 3; grid-row: 1; }
   .fis .mine { grid-column: 2; grid-row: 2; }
   .fis .num { grid-column: 3; grid-row: 2; }
+}
+@container (max-width: 450px) {
+  .fis { grid-template-columns: minmax(0, 1fr) auto; gap: 8px; padding: 10px; }
+  .fis .tier { grid-column: 1; grid-row: 1; }
+  .fis .what { grid-column: 1 / -1; grid-row: 2; }
+  .fis .watch { grid-column: 2; grid-row: 1; justify-self: end; }
+  .fis .fissure-faction { grid-column: 1; grid-row: 3; }
+  .fis .num { grid-column: 2; grid-row: 3; justify-self: end; }
+  .fis .mine { grid-column: 1 / -1; grid-row: 4; }
+  .fissure-page .toolbar input[type=search] { width: 100%; }
 }
 .fis .mission { font-weight: 600; }
 .fis .node { font-size: 13px; color: var(--muted); }

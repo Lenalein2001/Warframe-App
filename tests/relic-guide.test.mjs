@@ -203,6 +203,42 @@ test("relic guide pairs sources with compatible nodes, expires missions, and mas
   assert.match(view.innerHTML, /Updating selected account/);
 });
 
+test("tracked fissures prioritize compatible relics and expire without hiding the next account's catalog", async t => {
+  const { view, element } = surface(t);
+  const { default: relics } = await import("../web/js/pages/relics.js");
+  const { openingLocations } = await import("../web/js/relic-locations.js");
+  let now = 100000;
+  t.mock.method(Date, "now", () => now);
+  const mission = { node: "Other", tier: "Lith", eras: ["Lith"], mission: "Defense", expiry: 200 };
+  const rotation = { available: true, filter: { missions: ["Capture"] }, fissures: [mission,
+    { ...mission, node: "<Hepit>", mission: "Capture", tracked: true, expiry: 110, minLevel: 10, maxLevel: 15, levelSource: "node" }] };
+  const row = { name: "Lith A1", era: "Lith", ev: {}, counts: {}, rewards: [], needsCount: 0 };
+  const data = { accountKey: "tracking", inventoryKnown: false, relics: [row, { ...row, era: "Neo", name: "Neo B2" }], rotation };
+  const ticks = new Map();
+  globalThis.fetch = async path => ({ ok: true, json: async () => path.endsWith("rotation") ? rotation : data });
+  let refreshed = false;
+  const app = { state: { account: { key: data.accountKey } }, every: (f, ms) => ticks.set(ms, f), refresh() { refreshed = true; } };
+  const render = () => relics.render(view, new URLSearchParams(), app);
+  await render();
+  assert.match(openingLocations(rotation, "Lith"), /&lt;Hepit&gt;.*Tracked[\s\S]*Est\. Lv\. 10-15[\s\S]*Other/);
+  const list = element("[data-list]");
+  element("[data-tracked]").onchange({ target: { checked: true } });
+  assert.equal(element("[data-open]").disabled, true);
+  assert.match(list.innerHTML, /&lt;Hepit&gt; - Capture/);
+  assert.doesNotMatch(list.innerHTML, /Neo B2|Other - Defense/);
+  now = 111000;
+  ticks.get(1000)();
+  assert.match(list.innerHTML, /No tracked fissures are open/);
+  app.state.account.key = data.accountKey = "second";
+  await render();
+  assert.equal(element("[data-open]").disabled, false);
+  assert.match(list.innerHTML, /Neo B2/);
+  assert.match(list.innerHTML, /Other - Defense/);
+  globalThis.fetch = async () => ({ ok: true, json: async () => ({ ...rotation, filter: {} }) });
+  await ticks.get(60000)();
+  assert.equal(refreshed, true);
+});
+
 test("targeted drop comparison covers all refinements and copies a relic name without a detail request", async t => {
   const { view, element } = surface(t);
   const { default: relics } = await import("../web/js/pages/relics.js");

@@ -4,7 +4,7 @@ import { $, act, ago, api, art, countdown, duc, era, esc, fmt, icon, plat } from
 import * as drawer from "../drawer.js";
 import { ICON, PORTRAIT, arbTier, cycleTile, factionIcon, foeName, gimg, mrBadge } from "../game.js";
 import { sigil } from "./standing.js";
-import { activeMissions, missionKind } from "../relic-locations.js";
+import { activeMissions, hasFissureFilter, levelLabel, missionKind } from "../relic-locations.js";
 import { jobState, orderedJobs } from "../foundry-queue.js";
 
 
@@ -69,9 +69,17 @@ function hero(S, currencies) {
   </div>`;
 }
 
-function crackNow(data) {
+export function crackNow(data) {
   const groups = new Map();
-  for (const f of activeMissions(data)) {
+  const active = activeMissions(data);
+  const tracked = active.filter(f => f.tracked);
+  const matches = data?.available && hasFissureFilter(data.filter) ? `<div class="list">
+    <a class="route-link" href="#fissures">Tracked fissures (${tracked.length})</a>
+    ${tracked.slice(0, 3).map(f => `<div class="list-row"><div class="main">
+      <div class="t">${esc(f.tier)} ${esc(f.mission)} - ${esc(f.node)}</div>
+      <div class="s">${[missionKind(f), levelLabel(f)].filter(Boolean).join(" / ")}</div></div>
+      <span class="num">${countdown(f.expiry, "ending")}</span></div>`).join("")}</div>` : "";
+  for (const f of active) {
     if (!f.relics?.owned || !f.relics.best) continue;
     const key = `${f.tier}|${missionKind(f)}`;
     if (!groups.has(key)) groups.set(key, { tier: f.tier, mode: missionKind(f), best: f.relics.best, owned: f.relics.owned, missions: [] });
@@ -81,9 +89,9 @@ function crackNow(data) {
     .sort((a, b) => (b.best.needs || 0) - (a.best.needs || 0) || (b.best.ev || 0) - (a.best.ev || 0))
     .slice(0, 6);
   if (!rows.length) {
-    return `<p class="muted">${!data?.available ? "Fissure schedule unavailable." : !data.inventoryKnown ? "An inventory sync is needed to match your relics." : "No active mission matches your owned relics."}</p>`;
+    return matches + `<p class="muted">${!data?.available ? "Fissure schedule unavailable." : !data.inventoryKnown ? "An inventory sync is needed to match your relics." : "No active mission matches your owned relics."}</p>`;
   }
-  return `<div class="list">${rows.map((g) => `<div class="list-row click" data-relic="${esc(g.best.name)}">
+  return matches + `<div class="list">${rows.map((g) => `<div class="list-row click" data-relic="${esc(g.best.name)}">
       ${art(g.best.image, "sm")}${era(g.tier)}<div class="main"><div class="t"><button type="button" class="item-link">${esc(g.best.name)} Relic</button>${g.mode !== "Normal" ? ` <span class="pill">${g.mode}</span>` : ""}
           <span class="muted" style="font-weight:400;font-size:13px"> · ${g.best.needs ? `${g.best.needs} needed drops · ` : ""}${plat(g.best.ev)} radiant</span></div>
         <div class="s">${g.missions.map((f) => `${esc(f.mission)} <span class="faint">(${esc(f.node.replace(/ \(.*\)$/, ""))}, ${countdown(f.expiry, "ending")})</span>`).join(" · ")}</div></div>
@@ -262,7 +270,7 @@ export default {
         </div>
         <div class="stack">
           <div id="pinnedCard" ${details.pinned?.length ? "" : "hidden"}>${card("Pinned", pinned(details), null, "pinned")}</div>
-          ${card("Relics you can open", crackNow(fis), "fissures", "crack")}
+          ${card("Fissures and relics", crackNow(fis), "fissures", "crack")}
           ${card("Standing", standingCard(stand), "standing", "standingCard")}
           ${card("World", worldCard(world), "world", "world")}
           <details class="card overview-activity"><summary>Recent activity</summary><div id="activity"></div></details>

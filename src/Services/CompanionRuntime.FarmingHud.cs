@@ -32,7 +32,7 @@ public sealed partial class CompanionRuntime
         // Bind the reviewed list to this app session, login, account, and board contents.
         var revision = Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(
             new { farmingEditorSession, farmingEditorEpoch, accountSelectionVersion, gameSession, account?.Key, account?.Id, available, mode, keys })));
-        return J.Node(new { accountKey = account?.Key, revision, mode, keys,
+        return J.Node(new { accountKey = account?.Key, revision, mode, keys, fissure = FarmingFissure(20),
             goals = available.Select(key => new { key, name = view.HudGoalName(key, planner.Thing(key)) }) });
     }
 
@@ -149,9 +149,29 @@ public sealed partial class CompanionRuntime
             // Display confirmed game quantities. Hand-entered counts and pending projections belong on the board.
             var view = new GameView(Catalog, confirmed ? snapshot : null, null, new(), Market);
             var result = view.FarmingHudGoals(manual, confirmed);
-            if (result != null) result["anchor"] = anchor;
             var seconds = Math.Max(1, (int)Math.Ceiling((m.Until - FarmingClock()) / 1000.0));
+            if (result != null)
+            {
+                result["anchor"] = anchor;
+                result["fissure"] = FarmingFissure(seconds);
+            }
             return new(farmingRevision, m.Number, result, seconds, backend, anchor, display);
         }
+    }
+
+    private JsonNode? FarmingFissure(int seconds)
+    {
+        var filter = FissureFilter.Read(settings["fissure_filter"]);
+        return filter.Enabled ? TrackedFissure(World.CurrentFissures(Catalog, filter), J.Now, seconds) : null;
+    }
+
+    // Keep the post-mission card valid for its entire visible lifetime.
+    internal static JsonNode? TrackedFissure(FissureMission[] missions, double now, int seconds)
+    {
+        var matches = missions.Where(f => f.Tracked && WorldService.Epoch(f.Expiry) > now + seconds).ToArray();
+        if (matches.Length == 0) return null;
+        var first = matches[0];
+        return J.Node(new { first.Tier, first.Mission, first.Node, first.Hard, first.Storm,
+            minutes = (long)((WorldService.Epoch(first.Expiry)!.Value - now) / 60), more = matches.Length - 1 });
     }
 }

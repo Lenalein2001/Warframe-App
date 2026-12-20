@@ -18,16 +18,30 @@ public sealed partial class CompanionRuntime
             Event("Notification delivery failed: " + e.GetType().Name + ". It will be retried on the next refresh.", "error");
         }
     }
+    internal void NotifyFissures()
+    {
+        JsonObject config;
+        WorldService world;
+        lock (sync) { config = GetSettings(); world = World; }
+        if (!J.B(config["notify_fissures"])) return;
+        var filter = FissureFilter.Read(config["fissure_filter"]);
+        var watch = J.A(config, "fissure_watch").Select(J.S).OfType<string>().ToHashSet();
+        if (!filter.Enabled && watch.Count == 0) return;
+        foreach (var f in world.CurrentFissures(Catalog, filter))
+        {
+            // A saved filter supersedes earlier bells until the filter is cleared.
+            if (filter.Enabled ? !f.Tracked : !watch.Contains(f.Watch)) continue;
+            var mode = f.Storm ? (f.Hard ? "Steel Path Void Storm" : "Void Storm") : f.Hard ? "Steel Path" : "";
+            var levels = f.MaxLevel == null ? "" : $"{(f.LevelSource == "node" ? "Est. " : "")}Lv. {f.MinLevel}-{f.MaxLevel}";
+            var body = string.Join(" / ", new[] { f.Node, mode, levels, f.Enemy }.Where(s => !string.IsNullOrEmpty(s)));
+            Notify("fissure:" + J.S(config, "platform") + ":" + f.Identity, $"{f.Tier} {f.Mission} fissure", body);
+        }
+    }
+
     private void NotificationTick()
     {
         var config = GetSettings();
-        if (J.B(config["notify_fissures"]))
-        {
-            var watch = J.A(config, "fissure_watch").Select(J.S).OfType<string>().ToHashSet();
-            foreach (var fissure in J.A(World.Rotation(), "fissures"))
-                if (watch.Contains(J.S(fissure, "watch") ?? "") && J.S(fissure, "id") is { } id)
-                    Notify("fissure:" + J.S(config, "platform") + ":" + id, J.S(fissure, "tier") + " " + J.S(fissure, "mission") + " fissure", J.S(fissure, "node") + " · " + J.S(fissure, "enemy"));
-        }
+        if (J.B(config["notify_fissures"])) NotifyFissures();
         if (J.B(config["notify_baro"]))
         {
             var baro = World.Summary(Catalog)["baro"]; if (J.B(baro?["active"])) Notify("baro:" + J.S(baro, "activation"), "Baro Ki'Teer has arrived", J.S(baro, "location") ?? "A relay");

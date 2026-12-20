@@ -89,7 +89,7 @@ export const archonPortrait = (boss) => {
 // The codex's picture for each mission type (CodexGameModes); kinds without one draw nothing.
 const MISSION_SCENES = {
   Assassination: "Assassination", Capture: "Capture", Defense: "Defense", Excavation: "Excavation",
-  Extermination: "Exterminate", Hijack: "Hijack", Interception: "Interception", "Mobile Defense": "MobileDefense",
+  Exterminate: "Exterminate", Extermination: "Exterminate", Hijack: "Hijack", Interception: "Interception", "Mobile Defense": "MobileDefense",
   Rescue: "Rescue", Sabotage: "Sabotage", Spy: "Spy", Survival: "Survival", Recovery: "Recovery",
 };
 export const missionScene = (mission) => (MISSION_SCENES[mission] ? `CodexGameModes/${MISSION_SCENES[mission]}.png` : null);

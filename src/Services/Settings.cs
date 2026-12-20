@@ -11,7 +11,8 @@ public static class Settings
          "inventory_json_path":"","hotkey_rewards":"F9","hotkey_riven":"F10","riven_overlay_enabled":true,"riven_overlay_seconds":20,
          "memory_scan_enabled":false,"ocr_enabled":true,"screenshot_tool":"auto","notify":false,"notify_fissures":false,
          "kim_overlay_enabled":false,
-         "fissure_watch":[],"notify_baro":false,"notify_foundry":false,"overlay_enabled":true,"overlay_seconds":15,
+         "fissure_watch":[],"fissure_filter":{"missions":[],"below":0,"mode":"","tier":""},
+         "notify_baro":false,"notify_foundry":false,"overlay_enabled":true,"overlay_seconds":15,
          "ui_theme":"orbiter","ui_layout":"sidebar","reward_overlay_style":"detailed","farming_overlay_enabled":false,
          "farming_overlay_anchor":"top-right","farming_overlay_display":"primary",
          "overlay_position":"below","overlay_backend":"auto","price_cache_minutes":360}
@@ -21,6 +22,12 @@ public static class Settings
         var merged = Defaults();
         if (saved != null)
             foreach (var (key, value) in saved) merged[key] = value?.DeepClone();
+        try { merged["fissure_filter"] = J.Node(FissureFilter.Read(merged["fissure_filter"])); }
+        catch (InventoryException)
+        {
+            merged["fissure_filter"] = J.Node(FissureFilter.Empty);
+            merged["notify_fissures"] = false;
+        }
         return merged;
     }
 
@@ -50,6 +57,7 @@ public static class Settings
         if (!new[] { "below", "above" }.Contains(J.S(updated, "overlay_position"))) throw new InventoryException("Unknown overlay position.");
         if (!new[] { "auto", "layer-shell", "x11" }.Contains(J.S(updated, "overlay_backend"))) throw new InventoryException("Unknown overlay backend.");
         if (!new[] { "auto", "grim", "spectacle", "gnome-screenshot", "maim", "scrot", "import" }.Contains(J.S(updated, "screenshot_tool"))) throw new InventoryException("Unknown screenshot tool.");
+        if (fields.ContainsKey("fissure_filter")) updated["fissure_filter"] = J.Node(FissureFilter.Read(updated["fissure_filter"]));
         if (J.A(updated, "fissure_watch").Any(x => J.S(x) == null)) throw new InventoryException("Fissure watches must be strings.");
         return updated;
     }

@@ -80,6 +80,7 @@ public sealed class Catalog
     public Dictionary<string, string> Resources { get; } = [];
     public Dictionary<string, long> NodeXp { get; } = [];
     public JsonNode? Regions { get; set; }
+    internal FissureLevels? FissureLevels { get; set; }
     public JsonNode? SyndicateExport { get; set; }
     public JsonNode? UpgradeExport { get; set; }
     public JsonNode? Dictionary { get; set; }

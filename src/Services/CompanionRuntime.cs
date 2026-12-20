@@ -197,7 +197,7 @@ public sealed partial class CompanionRuntime : IAsyncDisposable
         if (path == "state") return Summary(); if (path == "settings") return GetSettings();
         if (path == "changelog") return Updates.Changelog();
         if (path == "farming/hud") { lock (sync) return FarmingHudChoices(); }
-        if (path == "fissures/rotation") return World.Rotation();
+        if (path == "fissures/rotation") return World.Rotation(Catalog, FissureFilter.Read(GetSettings()["fissure_filter"]));
         string Q(string key) => query.GetValueOrDefault(key) ?? "";
         var view = View(path == "inventory/changes", out var previous, out var accountKey,
             syncedCountsOnly: path is "primes/overview" or "overview/details" or "mastery/overview" or "relics/guide" or "relics" or "fissures" or "standing" or "syndicate" or "world"
@@ -208,7 +208,7 @@ public sealed partial class CompanionRuntime : IAsyncDisposable
             "mastery" => view.Mastery(), "primes" => view.Primes(), "inventory" => view.InventoryRows(),
             "mastery/overview" => J.Node(new { accountKey, items = view.Mastery(), inventoryKnown = view.Inventory?.Complete == true, masteryKnown = view.MasteryKnown }),
             "overview/details" => J.Node(new { accountKey, inventoryKnown = view.Inventory?.Complete == true, currencies = view.Inventory?.Currencies, collection = view.Collection(), pinned = view.Pinned(),
-                foundry = view.PendingFoundry(includeBuildOffers: false), foundryKnown = view.FoundryKnown, fissures = World.Fissures(view, GetSettings()["fissure_watch"]),
+                foundry = view.PendingFoundry(includeBuildOffers: false), foundryKnown = view.FoundryKnown, fissures = World.Fissures(view, GetSettings()),
                 world = WorldSummary(view), history = RewardSelections(accountKey), standing = Standing(view) }),
             "primes/overview" => J.Node(new { accountKey, sets = view.Primes(), inventoryKnown = view.Inventory?.Complete == true,
                 synced = view.Inventory?.SourceTimestamp, masteryKnown = view.Profile != null || view.Inventory?.Complete == true,
@@ -221,12 +221,12 @@ public sealed partial class CompanionRuntime : IAsyncDisposable
             "trade/review" => view.TradeReview(),
             "relics/guide" => J.Node(new { accountKey, inventoryKnown = view.Inventory?.Complete == true, frames = view.RelicFrames(), pending = view.Pending.Count,
                 equipment = view.RelicEquipment(Q("equipment")),
-                relics = view.Relics(Q("owned") == "1" && view.Inventory?.Complete == true, sources: true), coverage = view.Coverage, rotation = World.Rotation() }),
+                relics = view.Relics(Q("owned") == "1" && view.Inventory?.Complete == true, sources: true), coverage = view.Coverage, rotation = World.Rotation(view.Catalog, FissureFilter.Read(GetSettings()["fissure_filter"])) }),
             "find" => view.Find(Q("q"), Q("kind")), "find-task" => farming.Find(Q("q")), "tasks" => farming.Board(),
             "tasks/relics" => view.FarmingRelics(),
             "task" => farming.Detail(Q("uid"), World.OpenEras) ?? throw new InventoryException("Unknown farming task."),
             "item" => view.Detail(Q("key"), World.OpenEras, Q("actions") != "0") ?? throw new InventoryException("Unknown item."),
-            "search" => Market.Search(Q("q")), "world" => WorldSummary(view), "fissures" => World.Fissures(view, GetSettings()["fissure_watch"]),
+            "search" => Market.Search(Q("q")), "world" => WorldSummary(view), "fissures" => World.Fissures(view, GetSettings()),
             "rivens" => Rivens.Rows(Catalog), "riven" => RivenService.Table(Catalog, Q("weapon"), ParseCount(Q("pos"), 3), ParseCount(Q("neg"), 1)),
             "history" => RewardSelections(accountKey),
             "rewards" => RewardResult(accountKey), "riven/result" => RivenResult(accountKey), "hotkeys" => HotkeyStatus?.Invoke() ?? J.Node(new { compositor = (string?)null, lines = Array.Empty<string>(), note = "Open the desktop app to register global hotkeys." }),
@@ -304,7 +304,7 @@ public sealed partial class CompanionRuntime : IAsyncDisposable
                     }
                     if (oldMarket == null) store.Write("settings", updated); settings = updated;
                     if (J.Get(body, "farming_overlay_enabled") != null || J.Get(body, "farming_overlay_anchor") != null ||
-                        J.Get(body, "farming_overlay_display") != null) RefreshFarmingHud();
+                        J.Get(body, "farming_overlay_display") != null || J.Get(body, "fissure_filter") != null || oldMarket != null) RefreshFarmingHud();
                     if (!J.B(settings["memory_scan_enabled"]))
                     {
                         pendingMemory = null;

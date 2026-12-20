@@ -66,6 +66,18 @@ export function renderRewardPreview(style = "detailed") {
     <div class="reward-preview__track scan-hud">${renderRewards(previewResult, boxes, style)}</div></div>`;
 }
 
+function renderFissure(fissure) {
+  if (!fissure) return "";
+  const mission = `${fissure.tier} ${fissure.mission || "Fissure"}`;
+  const mode = fissure.storm ? (fissure.hard ? "Steel Path Void Storm" : "Void Storm") : fissure.hard ? "Steel Path" : "";
+  const time = fissure.minutes === 0 ? "<1 min left" : `${fissure.minutes} min left`;
+  const more = Number.isSafeInteger(fissure.more) && fissure.more > 0 ? fissure.more : 0;
+  return `<footer class="farming-hud__fissure">
+    <div class="farming-hud__fissure-line"><strong class="farming-hud__fissure-label" title="${esc(mission)}">${esc(mission)}</strong>${mode ? `<span class="farming-hud__fissure-mode">${mode}</span>` : ""}</div>
+    <div class="farming-hud__fissure-line"><span class="farming-hud__fissure-node" title="${esc(fissure.node)}">${esc(fissure.node)}</span><span class="farming-hud__fissure-time">${esc(time)}</span>${more ? `<span class="farming-hud__fissure-match" title="${more} more matching ${more === 1 ? "fissure" : "fissures"}">+${more}</span>` : ""}</div>
+  </footer>`;
+}
+
 export function renderFarming(result) {
   const rows = result.rows?.slice(0, 4) ?? [];
   if (!rows.length) return "";
@@ -78,6 +90,7 @@ export function renderFarming(result) {
       ${confirmed && row.detail ? `<span class="farming-hud__detail" title="${esc(row.detail)}">${esc(row.detail)}</span>` : ""}
     </li>`).join("")}</ul>
     ${more ? `<p class="farming-hud__more">+${more} more ${more === 1 ? "goal" : "goals"}</p>` : ""}
+    ${renderFissure(result.fissure)}
   </section>`;
 }
 

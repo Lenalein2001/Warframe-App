@@ -4,6 +4,7 @@ import { $, act, ago, api, esc, fmt, pickJson, toast } from "../lib.js";
 import { gimg, ICON, mrBadge } from "../game.js";
 
 import { sectionNav } from "../account-report.js";
+import { hasFissureFilter } from "../relic-locations.js";
 
 const groups = [["accounts", "Accounts and inventory"], ["appearance", "Appearance"], ["overlays", "Overlays and hotkeys"], ["notifications", "Notifications"], ["advanced", "Files and advanced"], ["changelog", "Changelog"]];
 const farmingAnchors = [
@@ -187,13 +188,13 @@ export default {
       ${section("notifications", "Notifications", `
         <p class="muted">Uses your desktop's native notifications and respects its notification settings.</p>
         ${S.desktop ? `<button id="testNotification" style="margin-bottom:12px">Send a test notification</button>` : `<p class="muted">Open the desktop app to receive notifications.</p>`}
-        ${toggle("notify_fissures", "Watched fissures", `Watch a tier and mission with the bell on the Fissures page. Watching ${s.fissure_watch.length}: <a href="#fissures">manage</a>.`)}
+        ${toggle("notify_fissures", "Fissure alerts", `${hasFissureFilter(s.fissure_filter) ? "Using your saved mission filter." : "Using individual watches (" + s.fissure_watch.length + ")."} <a href="#fissures">Manage tracking</a>`)}
         ${toggle("notify_baro", "Baro Ki'Teer arrives", "")}
         ${toggle("notify_foundry", "Foundry builds finish", "Needs an inventory.")}
         ${toggle("notify", "Every reward screen", "The overlay already shows the prices; this adds a desktop notification.")}`)}
 
       ${section("overlays", "Farming overlay", `
-        ${toggle("farming_overlay_enabled", "Show pinned goals after a mission", "Shows up to four goals. Remaining amounts update when your inventory syncs.")}
+        ${toggle("farming_overlay_enabled", "Show pinned goals after a mission", 'Shows up to four goals and the next expiring match for your <a href="#fissures">fissure filter</a>.')}
         ${overlay ? '<link rel="stylesheet" href="/css/farming-overlay.css">' : ""}
         <div class="farming-placement">
           ${select("farming_overlay_display", "Display", "", [["primary", "Primary display"], ["companion", "Display with the companion window"]])}

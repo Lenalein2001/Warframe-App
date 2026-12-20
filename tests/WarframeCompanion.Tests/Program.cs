@@ -196,6 +196,7 @@ Test("Inventory comparison retains the confirmed baseline across v1 migration, r
     Equal(200d, store.ConfirmedPair("other").Current!.SourceTimestamp);
 });
 ServiceTests.Register(Test);
+FissureTests.Register(Test);
 PendingInventoryTests.Register(Test);
 DuviriTests.Register(Test);
 IntegrationTests.Register(Test);

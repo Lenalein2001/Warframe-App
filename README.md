@@ -23,6 +23,7 @@ Track your collection, plan what to farm, and compare relic rewards on Windows a
 | **Weapons and crafting** | See what each weapon builds into, how many copies to keep, and which mastered weapons have no known crafting uses. Review jobs ready to claim in the Foundry. |
 | **Prime sets and farming** | Find missing parts, pin goals, and rank relic runs using the refinements you own. |
 | **Relics** | Pick a Prime part to compare all four refinement levels. Check the odds for one opening or all the copies you own. Find farming locations and active fissures, then copy the relic name for in-game search. |
+| **Fissures** | Track mission types, level, tier and mode. Save the Capture or Exterminate below 40 preset to see matches on Overview, in Relics and on the post-mission farming overlay. Optional alerts follow the saved filter. Clear it to go back to your individual watches. |
 | **Rewards and trading** | Compare reward prices, Ducats, and ownership in an optional overlay. Review spare Prime parts, market orders, and Riven rolls. |
 | **World and standing** | Follow fissures, cycles, reputation, and the Circuit reset. See when your farming goals appear in Teshin's Cave. |
 

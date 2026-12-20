@@ -130,7 +130,7 @@ export async function wireFarmingGoals(root, preview, account, isCurrent) {
       const rows = custom ? keys.map(key => byKey.get(key)) : saved.goals;
       if (!rows.length) previewMessage(custom ? "No goals selected" : "No pinned goals yet");
       else {
-        preview.innerHTML = renderFarming({ rows: rows.slice(0, limit), more: Math.max(0, rows.length - limit), confirmed: false });
+        preview.innerHTML = renderFarming({ rows: rows.slice(0, limit), more: Math.max(0, rows.length - limit), confirmed: false, fissure: saved.fissure });
         if (previousOrder && !matchMedia("(prefers-reduced-motion: reduce)").matches) {
           preview.querySelectorAll(".farming-hud__goal").forEach((row, i) => {
             const offset = previousOrder.indexOf(keys[i]) - i;

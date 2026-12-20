@@ -101,6 +101,14 @@ with tempfile.TemporaryDirectory(prefix='wfc-single-file-') as temporary:
             assert guide['accountKey'] is None and guide['relics'] == []
             rotation = request('api/fissures/rotation')
             assert not rotation['available'] and rotation['fissures'] == []
+            preset = {'missions': ['Capture', 'Exterminate'], 'below': 40, 'mode': '', 'tier': ''}
+            expected = preset if run else {'missions': [], 'below': 0, 'mode': '', 'tier': ''}
+            schedule = request('api/fissures')
+            assert not schedule['inventoryKnown'] and 'Exterminate' in schedule['missionTypes']
+            assert rotation['filter'] == schedule['filter'] == guide['rotation']['filter'] == details['fissures']['filter'] == expected
+            assert request('api/farming/hud')['fissure'] is None
+            assert b'data-fast-filter' in request('js/pages/fissures.js')
+            assert b'data-tracked' in request('js/pages/relics.js')
             changes = request('api/inventory/changes')
             assert changes['accountKey'] is None and changes['from'] is None and changes['to'] is None
             assert state['version'] == (Path(__file__).resolve().parents[1] / 'VERSION').read_text().strip()
@@ -110,7 +118,7 @@ with tempfile.TemporaryDirectory(prefix='wfc-single-file-') as temporary:
             if run:
                 assert settings['notify'] is True
             else:
-                request('api/settings', {'notify': True})
+                request('api/settings', {'notify': True, 'fissure_filter': preset})
             assert not (data / 'components').exists(), 'OCR downloaded without permission'
             assert {p.name for p in application.iterdir()} == {exe.name, 'data'}, 'Sidecar files appeared next to executable'
             native = list(extraction.rglob('*.dll'))
@@ -168,6 +176,7 @@ with tempfile.TemporaryDirectory(prefix='wfc-single-file-') as temporary:
                         time.sleep(.1)
                 try:
                     assert settings['notify'] is True, 'Updated portable restarted with the wrong profile'
+                    assert settings['fissure_filter'] == preset, 'Portable update lost the saved fissure filter'
                 finally:
                     request('api/quit', {})
                     while (data / f'api-{port}.auth').exists() and time.monotonic() < deadline:

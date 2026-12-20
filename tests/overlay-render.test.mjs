@@ -87,6 +87,35 @@ test("farming overlay keeps pinned goals visible and omits stale details while w
   assert.equal(renderFarming({ rows: [], confirmed: true }), "");
 });
 
+test("farming overlay includes public fissure matches while inventory sync is pending", () => {
+  const rows = [{ name: "Pinned Sword", detail: "Stale confirmation" }];
+  const fissure = { tier: "Lith", mission: "<Capture>", node: 'A & B "Planet"', hard: false, storm: false, minutes: 0, more: 2 };
+  const html = renderFarming({ rows, fissure, anchor: "bottom-right", confirmed: false });
+  assert.match(html, /data-edge="bottom"/);
+  assert.match(html, /Inventory sync pending/);
+  assert.match(html, /farming-hud__fissure/);
+  assert.match(html, /Lith &lt;Capture&gt;/);
+  assert.match(html, /A &amp; B &quot;Planet&quot;/);
+  assert.match(html, /&lt;1 min left/);
+  assert.match(html, /title="2 more matching fissures">\+2</);
+  assert.doesNotMatch(html, /Stale confirmation|<Capture>|farming-hud__fissure-mode/);
+  assert.doesNotMatch(renderFarming({ rows, confirmed: true }), /farming-hud__fissure/);
+  assert.equal(renderFarming({ rows: [], fissure, confirmed: false }), "");
+});
+
+test("farming overlay displays each fissure mode and retains the goal rows", () => {
+  const rows = Array.from({ length: 5 }, (_, i) => ({ name: `Goal ${i + 1}`, detail: "Confirmed" }));
+  const fissure = { tier: "Meso", mission: "Exterminate", node: "Mars", minutes: 12, more: 0 };
+  for (const [hard, storm, mode] of [[true, false, "Steel Path"], [false, true, "Void Storm"], [true, true, "Steel Path Void Storm"]]) {
+    const html = renderFarming({ rows, confirmed: true, fissure: { ...fissure, hard, storm } });
+    assert.match(html, new RegExp(`class="farming-hud__fissure-mode">${mode}<`));
+    assert.match(html, /12 min left/);
+    assert.equal(html.match(/class="farming-hud__goal"/g)?.length, 4);
+    assert.match(html, /\+1 more goal/);
+    assert.doesNotMatch(html, /farming-hud__fissure-match/);
+  }
+});
+
 test("collection cards distinguish confirmed zero, partial counts and missing quotes", () => {
   const html = renderRewards({ items: [
     { slot: 0, name: "<Part>", have: 0, price: 0 },
