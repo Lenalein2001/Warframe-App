@@ -40,8 +40,8 @@ test("likely owners follow original card slots across styles and never appear by
     assert.equal(renderRewardPreview(style, true).match(/Likely owner/g).length, 4);
     const ink = "data:image/png;base64,AAAA";
     const marked = renderRewards({ ...result, ownerHints: ["You", ink, "", ink + '" onload="bad'] }, boxes, style);
-    assert.equal(marked.match(/src="data:image\/png/g).length, 1);
-    assert.doesNotMatch(marked, /onload="bad/);
+    assert.doesNotMatch(marked, /data:image|onload="bad/);
+    assert.equal(marked.match(/Likely owner/g).length, 1);
   }
 });
 
@@ -49,6 +49,9 @@ test("owner status distinguishes pending and unclear picks without assigning oth
   for (const style of ["compact", "collection", "detailed"]) {
     const draw = state => renderRewards({ ...result, ownerSpace: true, ...state }, boxes, style);
     assert.equal(draw({ checkingOwners: true }).match(/Checking owner\.\.\./g).length, 3);
+    for (const [ownerStatus, text] of [["missed", "Opening missed"], ["player", "Player unknown"], ["incomplete", "Cards incomplete"]])
+      assert.equal(draw({ ownerStatus }).split(text).length - 1, 3);
+    assert.doesNotMatch(draw({ ownerStatus: "<script>" }), /<script>/);
     assert.equal(draw({}).match(/Owner unclear/g).length, 3);
     const resolved = draw({ ownerHints: ["", "You", "", "Snow"] });
     assert.equal(resolved.match(/Owner unclear/g).length, 1);

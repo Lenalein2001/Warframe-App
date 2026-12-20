@@ -169,6 +169,7 @@ public sealed partial class CompanionRuntime
                 {
                     if (rewardScreenId != null) InvalidateRewardScan();
                     rewardOpenedAt = at;
+                    rewardReadyAt = null;
                     rewardScreenId = Guid.NewGuid().ToString("N");
                     RefreshFarmingHud();
                     // The cards can already be visible even when the ready marker never arrives.
@@ -182,6 +183,7 @@ public sealed partial class CompanionRuntime
                 }
                 if (signal.Value == "ready")
                 {
+                    if (rewardReadyAt == null && at >= rewardOpenedAt) rewardReadyAt = at;
                     rewardReady?.TrySetResult();
                     rewardFallbackAt = 0;
                     if (rewardScanDue.HasValue) rewardScanDue = 0;

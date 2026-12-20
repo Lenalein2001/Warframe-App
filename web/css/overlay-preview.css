@@ -28,16 +28,11 @@
 }
 .scan-hud .slot.best { background: var(--hud-raised); box-shadow: inset calc(2 * var(--u)) 0 var(--hud-price); }
 .scan-hud .relic-owner {
+  display: flex; align-items: center; height: calc(18 * var(--u)); gap: calc(4 * var(--u));
   font-size: calc(12 * var(--u)); line-height: 1.2; color: var(--hud-muted);
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis; flex: none;
 }
-.scan-hud .relic-owner b { color: var(--hud-good); margin-left: calc(3 * var(--u)); }
-.scan-hud .relic-owner:has(img) {
-  display: flex; align-items: center; gap: calc(5 * var(--u)); height: calc(18 * var(--u));
-}
-.scan-hud .relic-owner img {
-  height: calc(21 * var(--u)); min-width: 0; max-width: 62%; object-fit: contain; object-position: left center;
-}
+.scan-hud .relic-owner b { color: var(--hud-good); overflow: hidden; text-overflow: ellipsis; unicode-bidi: isolate; }
 .scan-hud .kim-hud {
   box-sizing: border-box; max-height: 100%; padding: calc(8 * var(--u)) calc(10 * var(--u));
   background: var(--hud-surface); border: 1px solid var(--hud-line); border-radius: calc(5 * var(--u)); overflow: hidden;
@@ -57,7 +52,8 @@
 .scan-hud .name, .scan-hud .weapon, .scan-hud .stat, .scan-hud .info, .scan-hud .sub {
   min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
-.scan-hud .name { flex: 1; font: 600 calc(15 * var(--u))/1.15 Rajdhani, sans-serif; }
+.scan-hud .name { flex: 1; }
+.scan-hud .name, .scan-hud .relic-owner b { font: 600 calc(15 * var(--u))/1.15 Rajdhani, sans-serif; }
 .scan-hud .goal-pin { width: .85em; height: .85em; vertical-align: -.05em; margin-right: .25em; color: var(--hud-good); }
 .scan-hud .tag { flex: none; padding-inline: calc(4 * var(--u)); border: 1px solid var(--hud-line); border-radius: 3px; color: var(--hud-price); font: 600 calc(11 * var(--u))/1.15 Rajdhani,sans-serif; }
 .scan-hud .plat { font: 700 calc(26 * var(--u))/1 Rajdhani,sans-serif; color: var(--hud-price); }
@@ -79,7 +75,7 @@
 .scan-hud .compact.narrow > .info { flex: none; text-align: left; }
 .scan-hud .compact.narrow .ducats { margin-left: auto; }
 .scan-hud .slot.narrow { padding-inline: calc(6 * var(--u)); }
-.scan-hud .narrow .name { font-size: calc(14 * var(--u)); }
+.scan-hud .narrow .name, .scan-hud .narrow .relic-owner b { font-size: calc(14 * var(--u)); }
 .scan-hud .narrow .info, .scan-hud .narrow .relic-owner { font-size: calc(11 * var(--u)); }
 .scan-hud .narrow .money, .scan-hud .compact-meta { gap: calc(3 * var(--u)); }
 .scan-hud .narrow .money .plat { font-size: calc(21 * var(--u)); }

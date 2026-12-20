@@ -16,6 +16,21 @@ public static class ServiceTests
             Equal("", RewardOcr.SplitLabels(weak, 1, 100, 65)[0]);
             Equal("Alias", RewardOcr.SplitLabels(weak, 1, 100)[0]);
         });
+        test("Owner text needs a verified player and matching reads in the same slot", () =>
+        {
+            var passes = new List<string[]> {
+                new[] { "River", "Player-1", "Snow", "Lake" }, new[] { "River", "Player-1", "Snovv", "" }
+            };
+            Equal("River|You||", string.Join('|', RewardOcr.OwnerNames(passes, 1, "player-1")!));
+            Equal(true, RewardOcr.OwnerNames(passes, 0, "Player-1") == null);
+            passes.Add(["River", "", "Snow", "<i>"]);
+            passes.Add(["River", "", "Snovv", "<i>"]);
+            Equal("River|You||", string.Join('|', RewardOcr.OwnerNames(passes, 1, "Player-1")!));
+            Equal(true, RewardOcr.OwnerNames([["You", "Local"], ["you", "Local"]], 1, "Local") == null);
+            Equal(true, RewardOcr.OwnerNames([["Local", "Local"], ["Local", "Local"]], 1, "Local") == null);
+            string[] collision = ["River", "Player", "river", "Snow"];
+            Equal("|You||Snow", string.Join('|', RewardOcr.OwnerNames([collision, collision], 1, "Player")!));
+        });
         test("Slow Windows OCR yields to fallback and never reuses a late result", () =>
         {
             using var release = new ManualResetEventSlim();

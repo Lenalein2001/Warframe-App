@@ -309,6 +309,10 @@ public sealed partial class CompanionRuntime : IAsyncDisposable
                         store.Write("settings", updated); oldMarket = Market; Market = nextMarket; World = new(cache, platform); Rivens.SetPlatform(platform);
                     }
                     if (oldMarket == null) store.Write("settings", updated); settings = updated;
+                    if (!J.B(settings["ocr_enabled"]) || !J.B(settings["reward_owner_hints"]) || !J.B(settings["overlay_enabled"]))
+                        ClearOpeningPicks();
+                    if (J.Get(body, "reward_owner_hints") != null || J.Get(body, "overlay_enabled") != null)
+                        ScanContextChanged?.Invoke();
                     if (!J.B(settings["ocr_enabled"])) rewardSampleSession = null;
                     if (J.Get(body, "farming_overlay_enabled") != null || J.Get(body, "farming_overlay_anchor") != null ||
                         J.Get(body, "farming_overlay_display") != null || J.Get(body, "fissure_filter") != null || oldMarket != null) RefreshFarmingHud();
@@ -550,6 +554,7 @@ public sealed partial class CompanionRuntime : IAsyncDisposable
         if (automaticProfile != null) { try { await automaticProfile; } catch (OperationCanceledException) { } }
         if (memoryScan != null) { try { await memoryScan; } catch (OperationCanceledException) { } }
         if (automaticOcr != null) { try { await automaticOcr; } catch (OperationCanceledException) { } }
+        lock (sync) ClearOpeningPicks();
         foreach (var market in platformMarkets.Values) await market.DisposeAsync();
         Ocr.Dispose(); Art.Dispose(); cache.Dispose(); profileClient.Dispose(); stop.Dispose(); reload.Dispose(); profileGate.Dispose();
     }

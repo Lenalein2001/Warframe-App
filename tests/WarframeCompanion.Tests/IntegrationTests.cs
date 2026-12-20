@@ -1301,12 +1301,34 @@ public static class IntegrationTests
             var exe = ScreenCapture.Which("tesseract")!;
             string[]? Read(string alias) => RewardOcr.ReadOwners(frame.Bitmap, 2, 1, alias, exe, default).GetAwaiter().GetResult();
             var hints = Read("Fixture");
-            Check(hints is ["You", _] && hints[1].StartsWith("data:image/png;base64,"), "Missing opening names.");
+            Check(hints is ["You", "River"], "Missing opening names.");
             Check(Read("Other") == null, "Another player's selection was treated as local.");
             using var canvas = new SkiaSharp.SKCanvas(frame.Bitmap);
             using var paint = new SkiaSharp.SKPaint { Color = new SkiaSharp.SKColor(196, 169, 92) };
             canvas.DrawRect(960 + 159, 530, 17, 18, paint);
             Check(Read("Fixture") == null, "Stacked picks were labelled as owners.");
+        });
+        test("Gold owner text stays readable on a bright patterned background", () =>
+        {
+            using var frame = RewardCards(["First", "Second"], owners: ["Player-1", "River"], splitBadge: true);
+            // Alternating bands cross the teammate's name at nearly the same
+            // brightness as the lettering. The platform badge stays unchanged.
+            for (var y = 499; y < 526; y++)
+                for (var x = 961; x < 1117; x++)
+                    if (frame.Bitmap.GetPixel(x, y) == SkiaSharp.SKColors.Black)
+                    {
+                        byte light = (x + y) % 17 < 8 ? (byte)150 : (byte)185;
+                        frame.Bitmap.SetPixel(x, y, new SkiaSharp.SKColor(light, light, light));
+                    }
+            var hints = RewardOcr.ReadOwners(frame.Bitmap, 2, 1, "Player-1", ScreenCapture.Which("tesseract")!, default).GetAwaiter().GetResult();
+            Check(hints is ["You", "River"], "The textured crop or hyphenated alias suppressed the opening names.");
+        });
+        test("Solo owner hints also require the highlighted local name", () =>
+        {
+            var exe = ScreenCapture.Which("tesseract")!;
+            using var frame = RewardCards(["First"], owners: ["Fixture"]);
+            string[]? Read(string alias) => RewardOcr.ReadOwners(frame.Bitmap, 1, 1, alias, exe, default).GetAwaiter().GetResult();
+            Check(Read("Fixture") is ["You"] && Read("Other") == null, "Assumed a solo reward belonged to the player.");
         });
         test("Relic owners follow the unique highlighted badge in any slot", () =>
         {
@@ -1318,15 +1340,15 @@ public static class IntegrationTests
                 using var frame = RewardCards(["A", "B", "C"], owners: players, localSlot: slot, splitBadge: true);
                 string[]? Read() => RewardOcr.ReadOwners(frame.Bitmap, 3, 1, "Fixture", exe, default).GetAwaiter().GetResult();
                 var result = Read();
-                Check(result?.Length == 3 && result[slot] == "You" &&
-                    result.Count(value => value.StartsWith("data:image/png;base64,")) == 2, "Wrong local slot on a split badge.");
+                players[slot] = "You";
+                Check(result != null && result.SequenceEqual(players), "Wrong local slot on a split badge.");
                 using var canvas = new SkiaSharp.SKCanvas(frame.Bitmap);
                 using var paint = new SkiaSharp.SKPaint { Color = SkiaSharp.SKColors.White };
                 canvas.DrawRect(597 + 242 * ((slot + 1) % 3) + 159, 503, 17, 18, paint);
                 Check(Read() == null, "Accepted two highlighted picks.");
             }
         });
-        test("Owner lettering preserves lookalike names and rejects duplicate or missing picks", () =>
+        test("Owner recognition never assigns the same OCR alias to lookalike players", () =>
         {
             var exe = ScreenCapture.Which("tesseract")!;
             string[]? Read(string second, string third, CancellationToken token = default)
@@ -1334,19 +1356,22 @@ public static class IntegrationTests
                 using var frame = RewardCards(["First", "Second", "Third"], owners: ["Fixture", second, third]);
                 return RewardOcr.ReadOwners(frame.Bitmap, 3, 1, "Fixture", exe, token).GetAwaiter().GetResult();
             }
-            var first = Read("R1ver", "River") ?? throw new Exception("No opening hints");
-            var swapped = Read("River", "R1ver") ?? throw new Exception("No swapped hints");
-            Check(first[1] != first[2] && first[2] == swapped[1] && first[1] == swapped[2], "Lettering lost a digit or shifted slots.");
-            foreach (var mark in first.Skip(1))
-            {
-                using var ink = SkiaSharp.SKBitmap.Decode(Convert.FromBase64String(mark.Split(',')[1]));
-                Check(ink.Height == 27 && ink.Width is > 10 and < 120 && ink.Pixels.Any(p => p.Alpha == 0) &&
-                    ink.Pixels.Any(p => p.Alpha > 128) && ink.Pixels.Where(p => p.Alpha == 255)
-                        .All(p => p.Red == 218 && p.Green == 198 && p.Blue == 139), "Unmasked owner strip.");
-            }
+            Check(Read("R1ver", "River") is null or ["You", "R1ver" or "", "River" or ""], "Lookalike names confused.");
+            Check(Read("River", "R1ver") is null or ["You", "River" or "", "R1ver" or ""], "Swapped names confused.");
             Check(Read("River", "River") == null, "Duplicate opening picks accepted.");
             Check(Read("", "") == null, "Badges alone generated owner hints.");
             Check(Read("River", "Snow", new CancellationToken(true)) == null, "Cancelled read escaped.");
+        });
+        test("Relic owners stay aligned on split badges from 720p through 4K", () =>
+        {
+            var exe = ScreenCapture.Which("tesseract")!;
+            foreach (var width in new[] { 1280, 1600, 1920, 2560, 3840 })
+            {
+                using var frame = RewardCards(["A", "B", "C", "D"], width: width,
+                    owners: ["River", "Fixture", "Snow", "Lake"], localSlot: 1, splitBadge: true);
+                var hints = RewardOcr.ReadOwners(frame.Bitmap, 4, width / 1920d, "Fixture", exe, default).GetAwaiter().GetResult();
+                Check(hints is ["River", "You", "Snow", "Lake"], $"Missing or shifted owners at {width}px.");
+            }
         });
         test("Reward OCR skips uniform strips and retries only uncertain slots in screen order", () =>
         {
@@ -1665,8 +1690,7 @@ public static class IntegrationTests
                         J.B(overlay.Result["checkingOwners"]), "Names delayed the reward overlay.");
                     var annotated = updated.Task.WaitAsync(TimeSpan.FromSeconds(3)).GetAwaiter().GetResult();
                     var hints = J.A(annotated, "ownerHints").Select(J.S).ToArray();
-                    Check(hints is [_, "You", _] && hints[0] != hints[2] && !J.B(annotated["checkingOwners"]) &&
-                        hints.Where((_, i) => i != 1).All(value => value?.StartsWith("data:image/png;base64,") == true) &&
+                    Check(hints is ["River", "You", "Snow"] && !J.B(annotated["checkingOwners"]) &&
                         frames == 1 && requests == 1, "Names shifted or required another capture.");
                     Check(runtime.Get("rewards", new Dictionary<string, string>())["ownerHints"] == null &&
                         runtime.History.Entries.Single()!["ownerHints"] == null, "Squad name escaped the overlay.");
@@ -1676,6 +1700,12 @@ public static class IntegrationTests
                         using var replay = ScreenCapture.ReadSaved(Directory.GetFiles(Path.Combine(directory, "ocr-samples"), "*.png").Single());
                         Check(!replay.ForegroundGame && NativeEngine.Layout(replay.Bitmap, 1)?.Cards == 3, "Sample is not replayable.");
                     }
+                    Check(runtime.IsScanOverlayCurrent("rewards", annotated), "Active owner hints were rejected.");
+                    var invalidations = 0;
+                    runtime.ScanContextChanged += () => invalidations++;
+                    runtime.Post("settings", J.Node(new { reward_owner_hints = false }), default).GetAwaiter().GetResult();
+                    Check(invalidations > 0 && !runtime.IsScanOverlayCurrent("rewards", annotated), "Names survived opt-out.");
+                    runtime.Post("settings", J.Node(new { reward_owner_hints = true }), default).GetAwaiter().GetResult();
                     runtime.LogSignal(new("login", "Second", "abcdef1234567890abcdef12"));
                     Check(!runtime.IsScanOverlayCurrent("rewards", annotated), "Names survived a login.");
                     if (OperatingSystem.IsWindows()) Check(!J.B(SampleStatus()["enabled"]), "Sampling crossed accounts.");
@@ -1701,6 +1731,76 @@ public static class IntegrationTests
             }
             finally { runtime.DisposeAsync().AsTask().GetAwaiter().GetResult(); }
             if (scenario != "owner hints") Check(RewardSampleStore.Count(directory) == 0, "Saved a non-game or unrequested sample.");
+        }));
+        foreach (var reveal in new[] { "delayed cards", "late capture", "duplicate ready", "ready on first frame",
+            "label retry", "late swapped picks", "missing ready", "background", "disabled during retry" })
+        test($"Opening owner window ignores stale picks: {reveal}", () => InDirectory(directory =>
+        {
+            var log = Path.Combine(directory, "EE.log");
+            File.WriteAllText(log, "");
+            var settings = Settings.Defaults();
+            settings["ee_log_path"] = log;
+            settings["reward_owner_hints"] = true;
+            new StateStore(Path.Combine(directory, "state.sqlite")).Write("settings", settings);
+            var runtime = new CompanionRuntime(directory, offline: true) { FindGameProcess = () => 123 };
+            const string label = "Braton Prime Barrel";
+            var relic = new GameRelic("Lith T1");
+            relic.Rewards["/A"] = new("/A", label, null, null);
+            runtime.Catalog.Relics.Add(relic.Name, relic);
+            var frames = 0;
+            var shown = new TaskCompletionSource<OverlayRequest>(TaskCreationOptions.RunContinuationsAsynchronously);
+            var names = new TaskCompletionSource<JsonNode>(TaskCreationOptions.RunContinuationsAsynchronously);
+            try
+            {
+                runtime.CaptureRewardFrame = (_, _) =>
+                {
+                    frames++;
+                    if (frames == 1 && reveal is "ready on first frame" or "background") runtime.LogSignal(new("rewards", "ready"));
+                    var retry = reveal is "label retry" or "late swapped picks" or "disabled during retry";
+                    if (frames == 1 && (retry || reveal is "delayed cards" or "duplicate ready" or "missing ready"))
+                    {
+                        if (reveal == "duplicate ready") runtime.LogSignal(new("rewards", "ready", Time: J.Now - 3));
+                        if (reveal != "missing ready") runtime.LogSignal(new("rewards", "ready"));
+                        return Task.FromResult(RewardFrame(null, false) with { ForegroundGame = true });
+                    }
+                    var first = frames == 2 && retry;
+                    if (frames == 3 && reveal == "disabled during retry")
+                    {
+                        runtime.Post("settings", J.Node(new { reward_owner_hints = false }), default).GetAwaiter().GetResult();
+                        runtime.Post("settings", J.Node(new { reward_owner_hints = true }), default).GetAwaiter().GetResult();
+                    }
+                    var frame = RewardCards([label, first ? "" : label], owners: retry && !first ? ["Fixture", "Snow"] : ["Fixture", "River"]);
+                    if (first && reveal == "late swapped picks")
+                    {
+                        using var canvas = new SkiaSharp.SKCanvas(frame.Bitmap);
+                        using var paint = new SkiaSharp.SKPaint { Color = SkiaSharp.SKColors.White };
+                        canvas.DrawRect(960 + 159, 530, 17, 18, paint);
+                    }
+                    return Task.FromResult(frame with { ForegroundGame = reveal != "background" });
+                };
+                runtime.OverlayRequested += request => shown.TrySetResult(request);
+                runtime.OverlayUpdated += (_, data) => names.TrySetResult(data);
+                runtime.StartGameWatcher();
+                runtime.LogSignal(new("login", "Fixture", "1234567890abcdef12345678", Historical: true));
+                runtime.LogSignal(new("rewards", "open", Time: J.Now - 4));
+                File.AppendAllText(log, "OpenVoidProjectionRewardScreen\n");
+                var overlay = shown.Task.WaitAsync(TimeSpan.FromSeconds(5)).GetAwaiter().GetResult();
+                var expectedFrames = reveal switch { "late capture" or "ready on first frame" or "background" => 1,
+                    "label retry" or "late swapped picks" or "disabled during retry" => 3, _ => 2 };
+                Check(frames == expectedFrames, $"Expected {expectedFrames} frames, got {frames}.");
+                if (reveal is "late capture" or "duplicate ready" or "disabled during retry" || OperatingSystem.IsWindows() && reveal == "background")
+                    Check(!J.B(overlay.Result["checkingOwners"]) && J.S(overlay.Result, "ownerStatus") == "missed", "An old selection started a new owner scan.");
+                else
+                {
+                    var result = J.B(overlay.Result["checkingOwners"]) ?
+                        names.Task.WaitAsync(TimeSpan.FromSeconds(4)).GetAwaiter().GetResult() : overlay.Result;
+                    Check(reveal == "late swapped picks" ? result["ownerHints"] == null :
+                        J.A(result, "ownerHints").Select(J.S).ToArray() is ["You", "River"], "Lost opening names or read a later selection.");
+                    Check(runtime.History.Entries.Count == 1 && runtime.History.Entries.Single()!["ownerHints"] == null &&
+                        runtime.Get("rewards", new Dictionary<string, string>())["ownerHints"] == null, "Retry leaked names or duplicated history.");
+                }
+            }
+            finally { runtime.DisposeAsync().AsTask().GetAwaiter().GetResult(); }
         }));
         foreach (var boundary in new[] { "close", "switch" })
         test($"A delayed reward capture cannot outlive a screen {boundary}", () => InDirectory(directory =>

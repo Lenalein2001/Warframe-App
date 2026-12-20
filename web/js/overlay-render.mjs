@@ -28,14 +28,17 @@ export function renderRewards(result, boxes, style = "detailed", unit = 1) {
   }
   const slots = [];
   const highlight = rewardHighlight(result);
+  const ownerStatus = result.checkingOwners ? "Checking owner..." :
+    result.ownerStatus === "missed" ? "Opening missed" :
+    result.ownerStatus === "player" ? "Player unknown" :
+    result.ownerStatus === "incomplete" ? "Cards incomplete" : "Owner unclear";
   for (let k = 0; k < boxes.length; k++) {
     const item = result.items.find((candidate, i) => (candidate.slot ?? i) === k);
     if (!item) continue;
     const alias = item.slot === k && result.ownerHints?.length === boxes.length ? result.ownerHints[k] : null;
-    const stencil = typeof alias === "string" && alias.length <= 43716 && /^data:image\/png;base64,[A-Za-z0-9+/]+={0,2}$/.test(alias);
-    const nameTag = stencil ? `<img alt="Player name from the opening pick" src="${alias}">` : `<b>${esc(alias)}</b>`;
-    const owner = alias ? `<div class="relic-owner">Likely owner ${nameTag}</div>`
-      : result.ownerSpace ? `<div class="relic-owner">${result.checkingOwners ? "Checking owner..." : "Owner unclear"}</div>` : "";
+    const owner = typeof alias === "string" && alias.length > 0 && alias.length <= 32 && !/^data:/i.test(alias)
+      ? `<div class="relic-owner">Likely owner <b>${esc(alias)}</b></div>`
+      : result.ownerSpace ? `<div class="relic-owner">${ownerStatus}</div>` : "";
     const narrow = boxes[k][2] < 200 * unit;
     const frameOwned = item.frameOwned === true && item.have != null;
     const separateCount = frameOwned && style === "compact" && !narrow;
