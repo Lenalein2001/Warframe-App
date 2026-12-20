@@ -27,6 +27,41 @@ test("World separates current events from weekly rotations and vendor stock", as
   assert.match(view.innerHTML, /Weekly Circuit rewards/); assert.match(view.innerHTML, /Schedule offline/);
 });
 
+test("Tau shows hand-ins, Bits and reserves without inventing missing balances or offers", async t => {
+  t.mock.method(globalThis, "setInterval", () => 0);
+  const { default: page } = await import("../web/js/pages/standing.js");
+  const { syndicate } = await import("../web/js/drawer.js");
+  const fornax = { tag: "TauFornaxSyndicate", region: "Tau", kind: "other", name: "Fornax Alliance", known: true,
+    title: 1, rankName: "Curiosity", guide: "Visit Garvon.", pool: "f", progress: 10, size: 22000,
+    next: { name: "Feature", credits: 25000, items: [{ name: "Jack Card", count: 2, have: 4 }] },
+    medallions: { standing: 4000, items: [{ count: 4, name: "Jack Card" }], capped: true } };
+  const data = { accountKey: "a", account: "First", loaded: true, reset: new Date(Date.now() + 100000).toISOString(),
+    pools: [{ key: "f", name: "Fornax Alliance", read: true, left: 0 }],
+    syndicates: [fornax, { tag: "HighMoonSyndicate", region: "Tau", kind: "other", name: "Cleaving Glaive", guide: "Visit Catulast." },
+      { tag: "HexSyndicate", kind: "other", name: "The Hex" }] };
+  globalThis.fetch = async () => ({ ok: true, json: async () => data });
+  globalThis.location = { hash: "#standing?show=tau" };
+  const app = { state: { account: { key: "a" } }, every() {}, refresh() {} };
+  const view = { querySelectorAll: () => [] };
+  const draw = show => page.render(view, new URLSearchParams({ show }), app);
+  await draw("tau");
+  assert.match(view.innerHTML, /Fornax Alliance/); assert.match(view.innerHTML, /Cleaving Glaive/);
+  assert.match(view.innerHTML, /25,000 Bits/); assert.match(view.innerHTML, /4 \/ 2 Jack Card/);
+  assert.match(view.innerHTML, /Standing unknown/); assert.match(view.innerHTML, /capped today/);
+  assert.doesNotMatch(view.innerHTML, /The Hex|credits.png/);
+  await draw("all");
+  assert.equal(view.innerHTML.match(/data-syn="TauFornaxSyndicate"/g)?.length, 1);
+  assert.match(view.innerHTML, /The Hex/);
+  await draw("review");
+  assert.match(view.innerHTML, /Fornax Alliance/); assert.doesNotMatch(view.innerHTML, /Cleaving Glaive/);
+  const detail = syndicate({ ...fornax, pools: data.pools, exchanges: [
+    { name: "Jack Card", each: 1000, have: 4, keep: 2 }, { name: "<Ace>", each: 3000, have: null, keep: 5 }] });
+  assert.match(detail, /2 spare/); assert.match(detail, /&lt;Ace&gt;/);
+  assert.match(detail, /Held unknown/); assert.doesNotMatch(detail, /0 spare|Nothing this syndicate offers/);
+  assert.doesNotMatch(syndicate({ ...fornax, known: false, exchanges: [
+    { name: "Jack Card", each: 1000, have: 3, keep: null }] }), /3 spare/);
+});
+
 test("World and Standing discard a late initial reply, stale minute refresh and previous navigation", async t => {
   t.mock.method(globalThis, "setInterval", () => 0);
   for (const name of ["standing", "world"]) {

@@ -78,7 +78,7 @@
     ]
   },
   "web": {
-    "web/css/app.css": "c4d88600ee9c0a82b3ae532e3f027a403b6f93c19a5236966a884185818c1224",
+    "web/css/app.css": "14bebc057e7675b3074324f0153534f422bf06fb3d9a7e9912c0c22ee6ef8dc1",
     "web/css/appearance.css": "6a16a63ac4298e498f0f9d8f5a936ea49c40c2a41ef58e4511925a3949b829c1",
     "web/css/farming-overlay.css": "0332e0298c596a15d27672e659d587c413ca143ee479262f9c7a2e2bd15a5d5b",
     "web/css/overlay-preview.css": "476acd7111d83993a5bf62659e416b6ffa4a12a40f6f5e2b4354f31c7cb5f68f",
@@ -112,7 +112,7 @@
     "web/js/account-report.js": "934c7376e6b56424dcf76afdfc982f238656cf203626a2f9378090d830e13461",
     "web/js/changelog.js": "a0bf44d5abb9f1124a74763cad1255602462e34be3a47559eab1f44d5402d3a1",
     "web/js/clipboard.js": "d02f9d5d55c769a061536b8cd1888e0828d6b40e7ecd920b2b5cbd9e386f77b8",
-    "web/js/drawer.js": "2bbc8ee7e794a1c11cc200215806353e731bb43b50d82dd653b470d76c834760",
+    "web/js/drawer.js": "12e636bf5a043da96548de35e63e46af5b974231ceddb7f70cca7fef90a95957",
     "web/js/farming-hud-settings.js": "6687393554716c1b8470d8e5c292d72278c2ee4e34d756238a33ac38aff0d3c7",
     "web/js/farming-relics.js": "438aa49c832b2fa26dc8dabffac09562eb2cce876f321fab5fd7567a9e93e694",
     "web/js/foundry-queue.js": "c30af92f2507008ec1f3ca07d24301f6613fe7c32baa5e8f29a13372bce062c7",
@@ -135,8 +135,8 @@
     "web/js/pages/relics.js": "e2608e7be5477099bf828b6fe78533c6a7249c12b91ebecca56c759b9bfa4263",
     "web/js/pages/rivens.js": "dfddf0e94b6c252b7baad7f5b637085929c62425aff8931a059d35c9e63cd46b",
     "web/js/pages/settings.js": "204980d56c4d50f613735bbd615dad05cd795e5595189b13f7351d41c3849361",
-    "web/js/pages/standing.js": "9753b4af081f03ef82f37127d089011867bd3afb346e4208beb2d46c837f07a2",
-    "web/js/pages/world.js": "e936b302f447bf7fc475a6881b0cf7d51162c253782a98c233abb89a6d1385eb",
+    "web/js/pages/standing.js": "70cbfc18af7905df88e0f40931834c4eda60449d5e9e6b7f14ce7738dfbacc8c",
+    "web/js/pages/world.js": "492106fd1dd0f95f1942a7f062c0dc36d85d9244e9549dd2cc793055e7832fb5",
     "web/js/palette.js": "8a696245df58212777524ea7e61fd0981d4b8f0d898af0ff1dc1203b58dfcd24",
     "web/js/relic-filters.js": "0dac1c04f07e8cf30a360eb0031f16ea1e56eaf2a7b4d4ae0fa7434d044fb4d5",
     "web/js/relic-locations.js": "130ad801645861ec3d278d7d96947a5e8d440aad7a210d067583fa6de6eef583",

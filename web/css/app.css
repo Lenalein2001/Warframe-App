@@ -616,6 +616,10 @@ a.list-row.plain { color: inherit; text-decoration: none; }
 .bar.syn i { background: color-mix(in srgb, var(--syn, var(--gold)) 70%, #fff 30%); }
 .bar.syn.neg i { background: var(--warn); }
 .syn-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 12px; }
+.tau-title { margin: 18px 0 10px; }
+.tau-grid { grid-template-columns: repeat(auto-fit, minmax(min(100%, 360px), 1fr)); margin-bottom: 16px; }
+.tau-grid .syn-head { flex-wrap: wrap; }
+.tau-grid .chip.res { white-space: normal; overflow-wrap: anywhere; }
 .syn-card { position: relative; display: grid; gap: 8px; align-content: start; padding: 14px 16px; border-radius: var(--radius-lg); background: linear-gradient(180deg, var(--panel) 0%, var(--card-end) 100%); border: 1px solid var(--line); border-top: 3px solid var(--syn, var(--line-2)); cursor: pointer; min-width: 0; transition: border-color .12s, transform .12s; }
 .syn-card:hover { transform: translateY(-1px); border-color: var(--line-2); border-top-color: var(--syn, var(--line-2)); }
 .syn-card.unmet { border-top-color: var(--line-2); }

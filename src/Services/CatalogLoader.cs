@@ -97,6 +97,7 @@ public sealed class CatalogLoader(CachedJson cache)
                     kind is "Mods" or "Arcanes" ? J.N(entry, "fusionLimit") : null, J.S(entry, "rarity"), J.B(J.Get(entry, "excludeFromCodex")));
                 if (cleaned != null) cat.Names.TryAdd(uid, cleaned);
             }
+        TauStanding.AddMissing(cat);
         foreach (var (uid, recipe) in cat.Recipes)
         {
             var built = cat.Inventory.GetValueOrDefault(recipe.Result);

@@ -128,7 +128,21 @@ function craftingUses(x) {
 
 const syndicateArt = (url, px) => (url ? `<img class="gi" alt="" width="${px}" height="${px}" src="${esc(artUrl(url, px))}" onerror="this.remove()">` : "");
 
-function syndicate(x) {
+function exchanges(x) {
+  if (!x.exchanges?.length) return "";
+  const rows = x.exchanges.map(i => {
+    const spare = i.have == null || i.keep == null ? null : Math.max(0, i.have - i.keep);
+    const held = i.have == null ? "Held unknown" : `${fmt(i.have)} held`;
+    const reserve = i.keep == null ? "" : ` / ${fmt(i.keep)} needed for ranks`;
+    return `<div class="list-row"><div class="main"><div class="t">${esc(i.name)}</div>
+      <div class="s">${fmt(i.each)} standing each / ${held}${reserve}</div></div>
+      ${spare == null ? "" : `<span class="num ${spare ? "" : "muted"}">${fmt(spare)} spare</span>`}</div>`;
+  }).join("");
+  return `<div class="dsec"><h2>Hand-ins</h2><p class="muted">${x.known ? "Spare counts exclude what you need for all remaining ranks." : "Your rank is unknown. Save hand-ins for rank-ups until it syncs."}</p>
+    <div class="list">${rows}</div></div>`;
+}
+
+export function syndicate(x) {
   const offers = x.offers || [];
   const priced = offers.filter((o) => o.available && o.perK != null);
   // What sells on warframe.market is the point here; the rest (cosmetics, consumables, parts that
@@ -142,6 +156,7 @@ function syndicate(x) {
         ${o.perK != null ? `<div class="faint num" style="font-size:12.5px">${o.perK}p / 1k</div>` : ""}</div></div>`;
   const ranks = (x.ranks || []).filter((r) => r.level > 0).map((r) => `<div class="list-row ${r.level === x.title ? "here" : ""}">
       ${syndicateArt(r.icon, 28)}<div class="main"><div class="t">${esc(r.name)}</div></div><span class="faint num">rank ${r.level}</span></div>`).join("");
+  const pool = x.pools?.find(p => p.key === x.pool);
   return `<div class="dhead">${syndicateArt(x.rankIcon || x.icon, 96)}<div class="grow">
       <h2>${esc(x.name)}</h2>
       <div class="row wrap"><span class="pill" style="${x.colour ? `color:${esc(x.colour)}` : ""}">${x.known ? esc(x.rankName) : "No rank recorded"}</span>
@@ -149,14 +164,17 @@ function syndicate(x) {
     <div class="kv">
       <div><span>Standing</span><b>${x.known ? fmt(x.standing) : "Unknown"}</b></div>
       <div><span>This rank</span><b>${!x.known ? "Unknown" : x.steps ? `${x.progress} / ${x.size}` : x.size ? `${fmt(x.progress)} / ${fmt(x.size)}` : "–"}</b></div>
-      <div><span>Best value</span><b>${priced.length ? `${priced[0].perK}p / 1k` : "–"}</b></div>
+      ${!offers.length && x.guide ? `<div><span>Left today</span><b>${pool?.left == null ? "Unknown" : fmt(pool.left)}</b></div>` :
+        `<div><span>Best value</span><b>${priced.length ? `${priced[0].perK}p / 1k` : "–"}</b></div>`}
     </div>
+    ${x.guide ? `<p class="muted">${esc(x.guide)}</p>` : ""}
+    ${exchanges(x)}
     ${(x.allies || []).length ? `<div class="dsec"><h2>Standing earned here also changes</h2><div class="chips">${x.allies.map((a) =>
       `<span class="chip res ${a.share > 0 ? "owned" : ""}">${a.share > 0 ? "+" : "−"}${Math.abs(Math.round(a.share * 100))}% ${esc(a.name)}</span>`).join("")}</div></div>` : ""}
-    <div class="dsec"><h2>What standing buys <span class="count">${tradable.length} tradable</span>${x.pricing ? ` <span class="muted" style="letter-spacing:0;text-transform:none;font-weight:400">pricing ${x.pricing}…</span>` : ""}</h2>
+    ${!offers.length && x.guide ? "" : `<div class="dsec"><h2>What standing buys <span class="count">${tradable.length} tradable</span>${x.pricing ? ` <span class="muted" style="letter-spacing:0;text-transform:none;font-weight:400">pricing ${x.pricing}…</span>` : ""}</h2>
       <p class="muted" style="margin:-4px 0 8px;font-size:13px">${x.known ? "Offers at your rank appear first, sorted by platinum per 1,000 standing." : "Your rank is unknown. Each offer shows its rank requirement."}</p>
       <div class="list">${tradable.map(row).join("") || `<div class="muted">Nothing this syndicate offers sells on warframe.market.</div>`}</div>
-      ${other.length ? `<details class="more"><summary>${other.length} more that cannot be traded</summary><div class="list">${other.map(row).join("")}</div></details>` : ""}</div>
+      ${other.length ? `<details class="more"><summary>${other.length} more that cannot be traded</summary><div class="list">${other.map(row).join("")}</div></details>` : ""}</div>`}
     ${ranks ? `<div class="dsec"><h2>Ranks</h2><div class="list">${ranks}</div></div>` : ""}`;
 }
 

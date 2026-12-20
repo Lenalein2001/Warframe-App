@@ -335,6 +335,66 @@ internal static class PendingInventoryTests
             Check(f.Raw == null && f.View.Profile != null, "Reviewed clear removed more than the current inventory");
         });
 
+        test("Tau standing uses independent daily pools, cumulative ranks and account-specific hand-ins", () =>
+        {
+            using var f = new Fixture();
+            TauStanding.AddMissing(f.View.Catalog);
+            f.Send("inventory/import", JsonNode.Parse($$"""
+                {"LastInventorySync":{{f.At}},"XPInfo":[],"Recipes":[],"Suits":[],
+                 "Affiliations":[{"Tag":"TauFornaxSyndicate","Title":1,"Standing":27000},
+                                 {"Tag":"HighMoonSyndicate","Title":3,"Standing":71012}],
+                 "DailyAffiliationTauFornax":0,"DailyAffiliationHighMoon":2500,
+                 "MiscItems":[{"ItemType":"/Lotus/Types/Gameplay/TauFornax/Resources/TauFornaxDogTagJack","ItemCount":4},
+                              {"ItemType":"/Lotus/Types/Gameplay/TauHighMoon/Pickups/HMSyndicateMedallionF","ItemCount":3}]}
+                """)!);
+            JsonNode Detail(string tag) => f.Query("syndicate", "tag", tag);
+            JsonNode Pool(JsonNode row) => J.A(row, "pools").Single(p => J.S(p, "key") == J.S(row, "pool"));
+            var cards = Detail("TauFornaxSyndicate");
+            var bugs = Detail("HighMoonSyndicate");
+            Check(J.S(cards, "rankName") == "Curiosity" && J.B(cards["atCap"]) && J.N(cards, "progress") == 22000 &&
+                J.S(cards, "region") == "Tau" && J.S(bugs, "region") == "Tau" &&
+                J.S(cards["next"], "name") == "Feature" && J.N(cards["next"], "credits") == 25000 &&
+                J.N(J.A(cards["next"], "items").First(), "have") == 4, "Fornax rank or next sacrifice missing");
+            Check(J.N(Pool(cards), "left", -1) == 0 && J.N(Pool(bugs), "left") == 2500 &&
+                J.S(bugs, "rankName") == "Tolerated" && J.N(bugs, "progress") == 12 && J.N(bugs, "size") == 70000,
+                "Tau shared a daily pool or used the wrong rank boundaries");
+            Check(J.N(cards["medallions"], "standing") == 4000 && J.N(bugs["medallions"], "standing") == 15000 &&
+                J.A(cards, "exchanges").Count() == 5 && J.A(bugs, "exchanges").Count() == 6 &&
+                J.N(J.A(bugs, "exchanges").Single(i => J.S(i, "name") == "Vespidae Lashalus"), "keep") == 2,
+                "Hand-in totals or multi-rank reserves incorrect");
+            Check(J.A(f.View.Find("Cleaving Glaive")).Any(i => J.S(i, "key") == "syndicate:HighMoonSyndicate"),
+                "Search did not open the Tau syndicate");
+            f.Switch("second");
+            f.Import(f.At, complete: false);
+            var other = Detail("HighMoonSyndicate");
+            Check(!J.B(other["known"]) && other["next"] == null && Pool(other)["left"] == null &&
+                J.A(other, "exchanges").All(i => i["keep"] == null && i["have"] == null), "Second account inherited standing or reserves");
+            f.Switch("first");
+            Check(J.N(Detail("HighMoonSyndicate")["medallions"], "standing") == 15000, "Switch back lost hand-ins");
+            f.Restart();
+            TauStanding.AddMissing(f.View.Catalog);
+            Check(J.N(Pool(Detail("HighMoonSyndicate")), "left") == 2500, "Restart lost the daily pool");
+        });
+
+        test("Tau fills only missing syndicates and leaves fresh exports intact", () =>
+        {
+            using var f = new Fixture();
+            var cat = f.View.Catalog;
+            cat.SyndicateExport = JsonNode.Parse("""{"TauFornaxSyndicate":{"name":"fresh","titles":[{"level":1,"minStanding":8000,"maxStanding":30000}],"favours":[{"storeItem":"/Gun"}]},"HexSyndicate":{}}""");
+            cat.Dictionary = JsonNode.Parse("""{"fresh":"Updated name"}""");
+            TauStanding.AddMissing(cat);
+            TauStanding.AddMissing(cat);
+            var rows = J.A(f.Get("standing"), "syndicates").ToArray();
+            Check(rows.Length == 3 && J.N(rows.Single(r => J.S(r, "name") == "Updated name"), "offers") == 1 &&
+                rows.Any(r => J.S(r, "name") == "Cleaving Glaive"), "Fallback duplicated or replaced an exported entry");
+            var glaive = cat.SyndicateExport!["HighMoonSyndicate"]!;
+            var neutral = StandingService.Progress(glaive, new Affiliation(5000, 0));
+            Check(neutral.AtCap && neutral.Size == 5000 && StandingService.Pool("STANDING_LIMIT_BIN_HIGHMOON") == "DailyAffiliationHighMoon" &&
+                StandingService.Pool("STANDING_LIMIT_BIN_FORNAX") == "DailyAffiliationTauFornax", "Neutral rank or pool mapping incorrect");
+            var max = StandingService.Progress(glaive, new Affiliation(372000, 5));
+            Check(max.Full && !max.AtCap && max.Size == 132000, "Final rank should fill, not offer another rank");
+        });
+
         test("Standing merges each daily pool independently and keeps unread, undated and pre-reset balances unknown", () =>
         {
             using var f = new Fixture();
