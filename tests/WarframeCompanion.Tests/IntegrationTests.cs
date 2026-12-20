@@ -1368,6 +1368,23 @@ public static class IntegrationTests
             Check(found.Select(m => m.Name).SequenceEqual(new string?[] { left, null, left, right }) &&
                 text.Count == 11, "Retry changed a confirmed slot, lost a duplicate or shifted a name into a gap");
         });
+        test("Reward OCR keeps a pale selection between two gold labels in the original slot", () =>
+        {
+            const string first = "Braton Prime Barrel", selected = "Bronco Prime Barrel";
+            var matcher = new RewardMatcher([first, selected]);
+            using var frame = RewardCards([first, null, first]);
+            using var white = RewardCards([null, selected, null], gold: false);
+            var labels = Enumerable.Range(0, 3).Select(i => new SkiaSharp.SKRectI(597 + i * 242, 390, 839 + i * 242, 462)).ToArray();
+            using (var canvas = new SkiaSharp.SKCanvas(frame.Bitmap))
+            {
+                canvas.ClipRect(labels[1]);
+                canvas.DrawBitmap(white.Bitmap, 0, 0, new SkiaSharp.SKSamplingOptions());
+            }
+            var exe = ScreenCapture.Which("tesseract")!;
+            var (_, rows) = RewardOcr.ReadCards(frame.Bitmap, labels, matcher, exe, default).GetAwaiter().GetResult();
+            var found = RewardOcr.ResolveCards(frame.Bitmap, labels, rows, matcher, exe, [], default).GetAwaiter().GetResult();
+            Check(found.Select(m => m.Name).SequenceEqual([first, selected, first]), "Pale reward missing or shifted.");
+        });
         test("Reward frame ownership follows the player across logins with zero spare blueprints", () => InDirectory(directory =>
         {
             const string first = "1234567890abcdef12345678", second = "abcdef1234567890abcdef12";

@@ -51,11 +51,10 @@ internal static class RewardOcr
         // Keep lettering at a consistent size across game resolutions. Exclude
         // the bottom of the artwork, but keep both lines of wrapped names.
         var sourceWidth = labels.Max(r => r.Width);
-        // Avoid enlarging compression artifacts on particularly small cards.
-        var scale = (sourceWidth < 160 ? 352 : 448) / (double)sourceWidth;
-        // Pair thin strokes with a wider gold mask on compressed small cards.
-        // On larger cards local contrast separates strokes from nearby artwork.
-        int[] variants = luminance ? [0] : sourceWidth < 160 ? [7, 6] : [8, 6];
+        // Pair thin strokes with a wider gold mask. Limit magnification of
+        // artwork and compression artifacts on the first Tesseract sheet.
+        var scale = (sourceWidth < 160 ? 352 : 384) / (double)sourceWidth;
+        int[] variants = luminance ? [0] : [7, 6];
         var strips = variants.SelectMany(v => labels.Select(label => (TextArea(label), v))).ToArray();
         var reads = await ReadStrips(frame, strips, scale, executable, cancellation);
         return GroupBySlot(reads, labels.Length);
@@ -114,6 +113,7 @@ internal static class RewardOcr
         var (width, height) = labels[0].Width switch
         {
             < 160 => (448, 100),
+            < 200 => (576, 118),
             < 242 => (640, 110),
             _ => (640, 132)
         };
@@ -128,8 +128,9 @@ internal static class RewardOcr
             : labels[0].Width < 160 ? [(6, null), (0, null), (5, null)]
             : labels[0].Width > 320 ? [(5, null), (5, 288), (6, null), (8, null)]
             : [(5, null), (6, null), (8, null), (0, null)];
-        foreach (var (variant, prefilterWidth) in passes)
+        for (var pass = 0; pass < passes.Length; pass++)
         {
+            var (variant, prefilterWidth) = passes[pass];
             // JPEG compression can remove gold from otherwise clear strokes.
             // Try luminance before the narrow mask on small cards.
             if (variant == 5 && labels[0].Width < 160 && exact.Count(string.IsNullOrEmpty) != 1) break;
@@ -145,6 +146,22 @@ internal static class RewardOcr
             cancellation.ThrowIfCancellationRequested();
             if (result == null || !MergeExact(exact, result, matcher)) return null;
             if (exact.All(s => s != null)) return exact;
+            // A selected card can have pale lettering while the others are gold.
+            // Isolate its highlights before processing the entire sheet again.
+            if (pass == 0 && !neutral && labels.Length > 1 && exact.Count(string.IsNullOrEmpty) == 1)
+            {
+                var missing = Array.IndexOf(exact, null);
+                using var single = new SKBitmap(sheet.Width, stride, SKColorType.Gray8, SKAlphaType.Opaque);
+                using var one = new SKCanvas(single);
+                one.Clear(SKColors.White);
+                using var pale = ScreenCapture.PrepareCrop(frame, TextArea(labels[missing]), 9, size: new SKSizeI(width, height));
+                one.DrawBitmap(pale, padding, padding, new SKSamplingOptions());
+                if (await Windows.Read(single, 1, cancellation) is [var word] && matcher.ExactName(word) is { } name)
+                {
+                    exact[missing] = name;
+                    return exact;
+                }
+            }
         }
         return exact.Length > 1 && exact.Count(string.IsNullOrEmpty) == 1 ? exact : null;
     }, cancellation);
@@ -176,7 +193,7 @@ internal static class RewardOcr
             var width = slots.Max(i => labels[i].Width);
             // Cover the filters omitted from the first sheet before falling
             // back to plain luminance on non-gold themes.
-            int[] variants = width < 160 ? [4, 7, 6, 8, 0] : [5, 4, 7, 0];
+            int[] variants = width < 160 ? [4, 7, 6, 8, 0] : [9, 4, 8, 0];
             var strips = variants.SelectMany(v => slots.Select(i => (TextArea(labels[i], width < 160), v))).ToArray();
             var scale = (width < 160 ? 352.0 : 448.0) / width;
             var reads = GroupBySlot(await ReadStrips(frame, strips, scale, executable, cancellation), slots.Length);
