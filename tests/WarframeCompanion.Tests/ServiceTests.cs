@@ -16,6 +16,44 @@ public static class ServiceTests
             Equal("", RewardOcr.SplitLabels(weak, 1, 100, 65)[0]);
             Equal("Alias", RewardOcr.SplitLabels(weak, 1, 100)[0]);
         });
+        test("Slow Windows OCR yields to fallback and never reuses a late result", () =>
+        {
+            using var release = new ManualResetEventSlim();
+            using var sheet = new SkiaSharp.SKBitmap(64, 32, SkiaSharp.SKColorType.Gray8, SkiaSharp.SKAlphaType.Opaque);
+            sheet.Erase(SkiaSharp.SKColors.White);
+            var oldPixel = new TaskCompletionSource<byte>(TaskCreationOptions.RunContinuationsAsynchronously);
+            var calls = 0;
+            var reader = new RewardOcr.WindowsReader((labels, _) =>
+            {
+                if (Interlocked.Increment(ref calls) != 1) return ["new"];
+                release.Wait(TimeSpan.FromSeconds(5));
+                oldPixel.SetResult(labels.GetPixel(0, 0).Red);
+                return ["late"];
+            });
+            string[]? Read() => reader.Read(sheet, 1, default).WaitAsync(TimeSpan.FromSeconds(2)).GetAwaiter().GetResult();
+            try
+            {
+                Equal(true, Read() == null);
+                sheet.Erase(SkiaSharp.SKColors.Black);
+                Equal(true, Read() == null);
+            }
+            finally { release.Set(); }
+            Equal((byte)255, oldPixel.Task.WaitAsync(TimeSpan.FromSeconds(2)).GetAwaiter().GetResult());
+            Equal(true, SpinWait.SpinUntil(() => Read() is ["new"], 2000));
+            Equal(2, calls);
+        });
+        test("One unreadable reward keeps its slot and two gaps keep the entire fallback sheet", () =>
+        {
+            string[][] rows = [[], [], [], []];
+            var pending = RewardOcr.PendingSlots(rows, [0, 2, 3], ["Same", null, "Same"]);
+            Equal("2", string.Join(',', pending));
+            Equal("Same|||Same", string.Join('|', rows.Select(r => string.Join(',', r))));
+            rows = [[], [], [], []];
+            Equal("0,2,3", string.Join(',', RewardOcr.PendingSlots(rows, [0, 2, 3], ["Known", "", ""])));
+            Equal(true, rows.All(row => row.Length == 0));
+            Equal(0, RewardOcr.PendingSlots(rows, [0, 2], ["A", "B"]).Length);
+            Equal("A||B|", string.Join('|', rows.Select(r => string.Join(',', r))));
+        });
         test("Reward OCR keeps empty slots, multiline text and duplicate rewards in screen order", () =>
         {
             static string Word(int y, int h, string text) => $"5\t1\t1\t1\t1\t1\t15\t{y}\t28\t{h}\t90\t{text}\n";
@@ -28,7 +66,7 @@ public static class ServiceTests
         {
             const string barrel = "Bronco Prime Barrel", receiver = "Bronco Prime Receiver";
             var matcher = new RewardMatcher([barrel, receiver]);
-            var slots = new string[3];
+            var slots = new string?[3];
             Equal(true, RewardOcr.MergeExact(slots, [barrel, "", "Bronco Prime Barrei"], matcher));
             Equal(barrel + "||", string.Join('|', slots));
             Equal(true, RewardOcr.MergeExact(slots, ["BroncoPrimeBarrel", receiver, barrel], matcher));

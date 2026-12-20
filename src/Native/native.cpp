@@ -223,11 +223,20 @@ struct Frame {
             ++judged; if (dark >= 2) ++breaks;
             if (j > 0 && j < cards) {
                 ++inner_judged;
-                if (dark >= 2) ++inner_breaks;
-                else if (faint >= 2) ++faint_inner;
-                else if (dark == 1 && c < 128 && y+1 < h && dark_x > 0 && dark_x+1 < w &&
-                         luma(dark_x, y) * 5 <= level * 3 && luma(dark_x, y+1) * 5 <= level * 3 &&
-                         std::min(luma(dark_x-1, y+1), luma(dark_x+1, y+1)) * 4 >= level * 3) ++thin_inner;
+                if (dark >= 2) { ++inner_breaks; continue; }
+                if (faint >= 2) { ++faint_inner; continue; }
+                if (c >= 128) continue;
+                // Either row can carry the strongest contrast. A single
+                // pixel gap must persist on a neighboring row with lit pixels
+                // on both sides, so a black background or a speck cannot pass.
+                if (dark != 1 || dark_x <= 0 || dark_x+1 >= w) continue;
+                for (int other : {y-1, y+1}) {
+                    if (other < 0 || other >= h || luma(dark_x, other)*20 >= level*13) continue;
+                    if (std::min(luma(dark_x-1, other), luma(dark_x+1, other))*10 >= level*7) {
+                        ++thin_inner;
+                        break;
+                    }
+                }
             }
         }
         // Glare lifts the black level. Accept softer internal gaps only
@@ -237,6 +246,7 @@ struct Frame {
         // rows, plus a regular break at every other interior boundary.
         if (c < 128 && cards >= 3 && inner_judged == cards - 1) {
             if (thin_inner == 1 && inner_breaks == cards - 2) return true;
+            if (judged == cards+1 && breaks-inner_breaks == 2 && thin_inner+inner_breaks == cards-1) return true;
             // A neighboring scale may align with both outside edges but
             // cannot explain a continuous bar at an interior boundary.
             if (inner_breaks + faint_inner < inner_judged) return false;
@@ -252,6 +262,7 @@ int wfc_reward_layout(const std::uint8_t* pixels, int w, int h, int stride, doub
         if (configured > 0) { if (configured < .3 || configured > 2) return -1; std::erase(scales, configured); scales.insert(scales.begin(), configured); }
         // Keep the original thin-rail check first. A downsampled four-pixel
         // rail may bleed into both rows used for contrast at small scales.
+        double solo = 0;
         for (int edge : {2, 3}) for (auto s : scales) {
             auto u = std::min(w / 1920.0, h / 1080.0) * s; auto c = 242 * u; auto mid = w / 2.0;
             if (edge == 3 && std::round(3.2 * u) >= 3) continue;
@@ -260,8 +271,17 @@ int wfc_reward_layout(const std::uint8_t* pixels, int w, int h, int stride, doub
             int cards = seen(-2) || seen(1) ? 4 : seen(-1.5) || seen(.5) ? 3 : seen(-1) || seen(0) ? 2 : seen(-.5) ? 1 : 0;
             if (!cards) continue;
             auto left = mid - cards * c / 2; auto row = frame.bar(u, left, left + cards * c).second;
-            if (row >= 0 && frame.edges(row, left, c, cards)) { *scale = s; return cards; }
+            if (row < 0 || !frame.edges(row, left, c, cards)) continue;
+            // A bright middle card can pass the solo check before the
+            // neighboring rails resolve at their actual scale.
+            if (cards == 1) {
+                if (!solo) solo = s;
+                continue;
+            }
+            *scale = s;
+            return cards;
         }
+        if (solo) { *scale = solo; return 1; }
         return 0;
     } catch (...) { return -1; }
 }

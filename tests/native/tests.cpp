@@ -17,7 +17,10 @@
 #include <signal.h>
 #endif
 static void check(bool ok, const std::source_location where = std::source_location::current()) {
-    if (!ok) throw std::runtime_error("native regression failed at line " + std::to_string(where.line()));
+    if (!ok) {
+        std::cerr << "Native regression failed at line " << where.line() << std::endl;
+        throw std::runtime_error("Native regression failed");
+    }
 }
 static void memory_test() {
     // Heap allocation exercises real OS reads without inspecting another application's data.
@@ -138,6 +141,39 @@ int main(int argc, char** argv) {
     check(narrow(2, true)==3);
     check(narrow(1, true)==0);
     check(narrow(2, false)==0);
+    // At small scales, accept one compressed gap alongside a thin one
+    // only when both rows agree and the outer edges are visible.
+    auto compressed = [&](int rows, bool outside) {
+        std::vector<std::uint8_t> image(1024*576*4);
+        for (int y=259; y<=260; ++y) for (int x=outside ? 350 : 300; x<674; ++x) {
+            int level = 72;
+            if (x==457) level = 45;
+            if (y < 259+rows && x>=565 && x<=567) level = x==566 ? 46 : 51;
+            auto p = image.data() + (y*1024+x)*4;
+            p[0]=p[1]=p[2]=static_cast<std::uint8_t>(level);
+        }
+        return wfc_reward_layout(image.data(), 1024, 576, 4096, .85, &scale);
+    };
+    check(compressed(2, true)==3);
+    check(compressed(1, true)==0);
+    check(compressed(2, false)==0);
+    // A plausible solo rail at the configured scale must not obscure
+    // the three actual cards at the game's current scale.
+    std::vector<std::uint8_t> overlapping(pixels.size());
+    auto draw = [&](int count, double u) {
+        for (int k=0; k<count; ++k) {
+            const double x0 = 960 + (k-count*.5)*242*u;
+            const int row = int(std::round(540 - 62.5*u));
+            for (int y=row-1; y<=row+1; ++y) for (int x=int(x0)+3; x<int(x0+242*u)-3; ++x) {
+                auto p = overlapping.data() + (y*1920+x)*4;
+                p[0]=p[1]=p[2]=105;
+            }
+        }
+    };
+    draw(1, 1);
+    check(wfc_reward_layout(overlapping.data(),1920,1080,7680,1,&scale)==1);
+    draw(3, .85);
+    check(wfc_reward_layout(overlapping.data(),1920,1080,7680,1,&scale)==3);
     std::uint8_t gray[]{40,100,200,0, 20,30,40,0};
     check(wfc_prepare_bgra(gray, 2, 1, 8, 1)==1 && gray[0]==0 && gray[4]==255 && gray[3]==255);
     check(wfc_prepare_bgra(gray, 2, 1, 7, 0)==0);

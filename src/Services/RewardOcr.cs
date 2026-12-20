@@ -19,14 +19,30 @@ internal static class RewardOcr
         var fast = OperatingSystem.IsWindows() ? await TryFastLabels(frame, visible, matcher, neutral, cancellation) : null;
         if (fast != null)
         {
-            for (var i = 0; i < slots.Length; i++) rows[slots[i]] = [fast[i]];
-            return ("Windows OCR", rows);
+            slots = PendingSlots(rows, slots, fast);
+            if (slots.Length == 0) return ("Windows OCR", rows);
+            visible = slots.Select(i => labels[i]).ToArray();
+            neutral = slots.All(i => kinds[i] == NativeEngine.LabelKind.Neutral);
         }
         var reads = await ReadLabels(frame, visible, executable, cancellation, neutral);
         if (!neutral && reads.All(row => row.All(string.IsNullOrWhiteSpace)))
             reads = await ReadLabels(frame, visible, executable, cancellation, luminance: true);
         for (var i = 0; i < slots.Length; i++) rows[slots[i]] = reads[i];
-        return ("Tesseract", rows);
+        return (fast == null ? "Tesseract" : "Windows OCR + Tesseract", rows);
+    }
+
+    // Keep a single gap in its original slot. When several names are
+    // unclear, Tesseract does better with the context of the whole sheet.
+    internal static int[] PendingSlots(string[][] rows, int[] slots, string?[] exact)
+    {
+        if (exact.Length != slots.Length || exact.Count(string.IsNullOrEmpty) > 1) return slots;
+        var missing = -1;
+        for (var i = 0; i < slots.Length; i++)
+        {
+            if (exact[i] is { Length: > 0 } name) rows[slots[i]] = [name];
+            else missing = slots[i];
+        }
+        return missing < 0 ? [] : [missing];
     }
 
     private static async Task<string[][]> ReadLabels(SKBitmap frame, SKRectI[] labels, string executable, CancellationToken cancellation,
@@ -55,10 +71,44 @@ internal static class RewardOcr
         return label;
     }
 
-    // Run WinRT off the log watcher so a login or screen-close event can
-    // invalidate this read even while Windows is recognizing the labels.
-    private static Task<string[]?> TryFastLabels(SKBitmap frame, SKRectI[] labels, RewardMatcher matcher,
-        bool neutral, CancellationToken cancellation) => Task.Run(() =>
+    // The native timeout starts after Windows has created its OCR engine.
+    // Bound initialization too, and skip WinRT while a timed-out call drains.
+    internal sealed class WindowsReader(Func<SKBitmap, int, string[]?> recognize)
+    {
+        private int busy;
+
+        internal async Task<string[]?> Read(SKBitmap sheet, int cards, CancellationToken cancellation)
+        {
+            cancellation.ThrowIfCancellationRequested();
+            if (Interlocked.Exchange(ref busy, 1) != 0) return null;
+            // Only the prepared grayscale strips can outlive the caller.
+            // The caller can safely reuse its canvas or dispose the frame.
+            SKBitmap? copy = null;
+            Task<string[]?> pending;
+            try
+            {
+                copy = sheet.Copy() ?? throw new IOException("Could not copy the OCR labels.");
+                pending = Task.Run(() =>
+                {
+                    try { using (copy) return recognize(copy, cards); }
+                    finally { Volatile.Write(ref busy, 0); }
+                });
+            }
+            catch
+            {
+                copy?.Dispose();
+                Volatile.Write(ref busy, 0);
+                throw;
+            }
+            try { return await pending.WaitAsync(TimeSpan.FromMilliseconds(210), cancellation); }
+            catch (TimeoutException) { return null; }
+        }
+    }
+
+    private static readonly WindowsReader Windows = new(NativeEngine.ReadRewardLabels);
+
+    private static Task<string?[]?> TryFastLabels(SKBitmap frame, SKRectI[] labels, RewardMatcher matcher,
+        bool neutral, CancellationToken cancellation) => Task.Run(async () =>
     {
         const int padding = 16;
         var (width, height) = labels[0].Width switch
@@ -73,18 +123,16 @@ internal static class RewardOcr
         // Keep the visible labels together. On large
         // cards average the antialiased strokes before isolating gold on
         // the retry. Only the label strips need the extra resize.
-        var exact = new string[labels.Length];
-        ReadOnlySpan<(int Variant, int? PrefilterWidth)> passes = neutral ? [(0, null)]
-            : labels[0].Width < 160 ? [(6, null), (5, null), (7, null)]
+        var exact = new string?[labels.Length];
+        (int Variant, int? PrefilterWidth)[] passes = neutral ? [(0, null)]
+            : labels[0].Width < 160 ? [(6, null), (0, null), (5, null)]
             : labels[0].Width > 320 ? [(5, null), (5, 288), (6, null), (8, null)]
-            : [(5, null), (6, null), (8, null)];
+            : [(5, null), (6, null), (8, null), (0, null)];
         foreach (var (variant, prefilterWidth) in passes)
         {
-            // Thin strokes disappear under the narrower gold filter. If even
-            // the wide filter found no names, go straight to the small-card sheet.
-            if (variant == 5 && labels[0].Width < 160 && exact.All(string.IsNullOrEmpty)) break;
-            // Only try the brightness-independent filter for one missing name.
-            if (variant == 7 && exact.Count(string.IsNullOrEmpty) != 1) break;
+            // JPEG compression can remove gold from otherwise clear strokes.
+            // Try luminance before the narrow mask on small cards.
+            if (variant == 5 && labels[0].Width < 160 && exact.Count(string.IsNullOrEmpty) != 1) break;
             canvas.Clear(SKColors.White);
             for (var i = 0; i < labels.Length; i++)
             {
@@ -93,17 +141,17 @@ internal static class RewardOcr
                     size: new SKSizeI(width, height), prefilterWidth: prefilterWidth);
                 canvas.DrawBitmap(crop, padding, i * stride + padding, new SKSamplingOptions());
             }
-            var result = NativeEngine.ReadRewardLabels(sheet, labels.Length);
+            var result = await Windows.Read(sheet, labels.Length, cancellation);
             cancellation.ThrowIfCancellationRequested();
-            if (result == null || !MergeExact(exact, result, matcher)) break;
+            if (result == null || !MergeExact(exact, result, matcher)) return null;
             if (exact.All(s => s != null)) return exact;
         }
-        return null;
+        return exact.Length > 1 && exact.Count(string.IsNullOrEmpty) == 1 ? exact : null;
     }, cancellation);
 
     // Both passes describe the same frame and slot geometry. Never combine
     // partial words or choose between two different complete catalog names.
-    internal static bool MergeExact(string[] exact, string[] reads, RewardMatcher matcher)
+    internal static bool MergeExact(string?[] exact, string[] reads, RewardMatcher matcher)
     {
         if (exact.Length != reads.Length) return false;
         for (var i = 0; i < reads.Length; i++)
@@ -128,9 +176,9 @@ internal static class RewardOcr
             var width = slots.Max(i => labels[i].Width);
             // Cover the filters omitted from the first sheet before falling
             // back to plain luminance on non-gold themes.
-            int[] variants = width < 160 ? [4, 7, 6, 5, 0] : [5, 4, 7, 0];
-            var strips = variants.SelectMany(v => slots.Select(i => (TextArea(labels[i], width < 128), v))).ToArray();
-            var scale = (width < 128 ? 352.0 : 448.0) / width;
+            int[] variants = width < 160 ? [4, 7, 6, 8, 0] : [5, 4, 7, 0];
+            var strips = variants.SelectMany(v => slots.Select(i => (TextArea(labels[i], width < 160), v))).ToArray();
+            var scale = (width < 160 ? 352.0 : 448.0) / width;
             var reads = GroupBySlot(await ReadStrips(frame, strips, scale, executable, cancellation), slots.Length);
             for (var i = 0; i < slots.Length; i++)
             {
