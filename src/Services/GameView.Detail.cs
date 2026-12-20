@@ -31,6 +31,16 @@ public sealed partial class GameView
         if (Pending.Count > 0 || Inventory?.Complete != true) return (null, null);
         return (HeldStack(rewardUid), RewardBalance(componentUid, part).Needed);
     }
+
+    // A zero shortage can also mean mastered, queued, or enough loose parts.
+    // Only the finished suit in the playing account confirms frame ownership.
+    internal bool RewardFrameOwned(GamePart? part, string? playingKey) =>
+        playingKey != null && playingKey == Owner && Pending.Count == 0 &&
+        Inventory is { Complete: true, IdentityVerified: true } &&
+        part?.Items is [var frameUid] &&
+        Catalog.Items.GetValueOrDefault(frameUid) is { IsPrime: true, Category: "Warframes" } &&
+        Owned(frameUid) > 0;
+
     public JsonNode? PartRecipe(string uid)
     {
         var recipe = RecipeForPart(uid); if (recipe == null) return null;

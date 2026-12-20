@@ -81,7 +81,20 @@ static bool plain_dark_panel(const std::uint8_t* pixels, int w, int h, int strid
     return gold;
 }
 int wfc_prepare_bgra(std::uint8_t* pixels, int w, int h, int stride, int threshold) noexcept {
-    if (!valid(pixels, w, h, stride) || threshold<0 || threshold>8) return 0;
+    if (!valid(pixels, w, h, stride) || threshold<0 || threshold>9) return 0;
+    if (threshold == 9) {
+        // The local pick is cream or white. Stretch just the highlights so
+        // a bright scene behind the name doesn't turn into a block of ink.
+        for (int y = 0; y < h; ++y) {
+            auto p = pixels + std::size_t(y) * stride;
+            for (int x = 0; x < w; ++x, p += 4) {
+                const int light = (p[2] + 2*p[1]) / 3;
+                p[0] = p[1] = p[2] = static_cast<std::uint8_t>(std::clamp((224-light)*4, 0, 255));
+                p[3] = 255;
+            }
+        }
+        return 1;
+    }
     if (threshold == 8 && plain_dark_panel(pixels, w, h, stride)) threshold = 4;
     if (threshold == 8) {
         // A thin gold stroke stands out against its neighbors even where the

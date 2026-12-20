@@ -201,14 +201,14 @@ internal static class RewardOcr
     // The platform badge moves with the length of the name. Sample seven
     // rows through its solid strokes, allowing for the split in the PC icon.
     // Other badges that lack a clear boundary are deliberately unsupported.
-    private static int? BadgeLeft(SKBitmap frame, double center, double row, double unit)
+    private static (int Left, bool Highlighted)? OwnerBadge(SKBitmap frame, double center, double row, double unit)
     {
-        int start = -1, last = -1, ink = 0;
-        int? edge = null;
+        int start = -1, last = -1, ink = 0, light = 0;
+        (int Left, bool Highlighted)? edge = null;
         for (var col = 0; col <= 117; col++)
         {
             var x = (int)Math.Round(center + col * unit);
-            var hits = 0;
+            int hits = 0, bright = 0;
             if (col < 114 && x >= 0 && x < frame.Width)
                 for (var offset = -6; offset <= 6; offset += 2)
                 {
@@ -216,23 +216,30 @@ internal static class RewardOcr
                     if (y < 0 || y >= frame.Height) return null;
                     var c = frame.GetPixel(x, y);
                     if (c.Red >= 155 && c.Green >= 132 && c.Red - c.Green is >= -5 and < 55 &&
-                        (c.Red - c.Blue > 45 || c.Blue > 205)) hits++;
+                        (c.Red - c.Blue > 45 || c.Blue > 205))
+                    {
+                        hits++;
+                        if (c.Green >= 196 && c.Blue >= 125) bright++;
+                    }
                 }
-            if (hits >= 5)
+            // Downsampling can erase one horizontal stroke and widen the
+            // split in the PC badge. Still require the full badge span.
+            if (hits >= (unit < 1 ? 4 : 5))
             {
                 if (start < 0) start = col;
                 last = col;
                 ink++;
+                if (bright >= 4) light++;
             }
-            else if (start >= 0 && col - last >= 3)
+            else if (start >= 0 && col - last >= 4)
             {
                 if (ink >= 11 && last - start is >= 11 and <= 24)
                 {
                     if (edge != null) return null;
-                    edge = (int)Math.Round(center + (start - 1) * unit);
+                    edge = ((int)Math.Round(center + (start - 1) * unit), light * 2 > ink);
                 }
                 start = -1;
-                ink = 0;
+                ink = light = 0;
             }
         }
         return edge;
@@ -243,58 +250,67 @@ internal static class RewardOcr
     internal static async Task<string[]?> ReadOwners(SKBitmap frame, int cards, double unit, string player,
         string executable, CancellationToken cancellation)
     {
-        if (cards is < 2 or > 4 || !(unit is >= .4 and <= 6)) return null;
+        if (cards is < 2 or > 4 || !(unit is >= .4 and <= 6) || string.IsNullOrWhiteSpace(player)) return null;
         using var limit = CancellationTokenSource.CreateLinkedTokenSource(cancellation);
         limit.CancelAfter(900);
         try
         {
             var areas = new SKRectI[cards];
+            var localSlot = -1;
             for (var i = 0; i < cards; i++)
             {
                 var center = frame.Width / 2.0 + (i - (cards - 1) / 2.0) * 242 * unit;
                 var mid = frame.Height / 2.0;
-                if (BadgeLeft(frame, center, mid - 26 * unit, unit) is not { } right ||
-                    BadgeLeft(frame, center, mid, unit) != null) return null;
+                if (OwnerBadge(frame, center, mid - 26 * unit, unit) is not { } badge ||
+                    OwnerBadge(frame, center, mid, unit) != null) return null;
+                if (badge.Highlighted)
+                {
+                    if (localSlot >= 0) return null;
+                    localSlot = i;
+                }
                 var area = new SKRectI((int)(center - 120 * unit), (int)(mid - 41 * unit),
-                    right, (int)Math.Round(mid - 14 * unit));
+                    badge.Left, (int)Math.Round(mid - 14 * unit));
                 if (area.Left < 0 || area.Right > frame.Width || area.Top < 0 ||
                     NativeEngine.ClassifyLabel(frame, area) == NativeEngine.LabelKind.Uniform) return null;
                 areas[i] = area;
             }
-            if (string.IsNullOrWhiteSpace(player)) return null;
+            if (localSlot < 0) return null;
             // Verify the known local player. Dictionary OCR "corrects" aliases like
             // R1ver to River, so preserve the other players' glyphs instead.
-            var local = areas[0];
-            var verified = OperatingSystem.IsWindows() ? await Task.Run(() =>
+            var local = areas[localSlot];
+            var verified = OperatingSystem.IsWindows() ? await Task.Run(async () =>
             {
-                // Two scales in one request cover narrow strokes and small screens.
-                using var sheet = new SKBitmap(640, 192, SKColorType.Gray8, SKAlphaType.Opaque);
+                // Small badges need a larger luminance pass. Keep both
+                // contrast variants in one request and in separate rows.
+                var small = unit < .8;
+                using var sheet = new SKBitmap(small ? 752 : 640, 192, SKColorType.Gray8, SKAlphaType.Opaque);
                 using var canvas = new SKCanvas(sheet);
                 canvas.Clear(SKColors.White);
-                using var crop = ScreenCapture.PrepareCrop(frame, local, 0, scale: 2.5 / unit);
+                using var crop = ScreenCapture.PrepareCrop(frame, local, 9, scale: (small ? 1.75 : 2.5) / unit);
                 canvas.DrawBitmap(crop, 12, 12, new SKSamplingOptions());
-                using var small = ScreenCapture.PrepareCrop(frame, local, 0, scale: 1.75 / unit);
-                canvas.DrawBitmap(small, 12, 108, new SKSamplingOptions());
-                var names = NativeEngine.ReadRewardLabels(sheet, 2);
+                using var luma = ScreenCapture.PrepareCrop(frame, local, 0, scale: (small ? 3 : 1.75) / unit);
+                canvas.DrawBitmap(luma, 12, small ? 102 : 108, new SKSamplingOptions());
+                var names = await Windows.Read(sheet, 2, limit.Token);
                 return names != null && names.Contains(player, StringComparer.OrdinalIgnoreCase);
             }, limit.Token) : false;
             if (!verified)
             {
-                // Low-resolution aliases benefit from a smaller copy on the
-                // same sheet, without a second Tesseract process.
-                var reads = await ReadStrips(frame, unit < .8 ? [(local, 0), (local, 1), (local, 0)] : [(local, 0), (local, 1)],
-                    3 / unit, executable, limit.Token, minimumConfidence: 65, lastScaleFactor: unit < .8 ? .75 : 1);
+                // Preserve fine alias strokes at high resolution. On small
+                // screens include a second size in the same Tesseract call.
+                var reads = await ReadStrips(frame, unit < .8 ? [(local, 0), (local, 1), (local, 9)] : [(local, 0), (local, 9)],
+                    Math.Max(2, 3 / unit), executable, limit.Token, minimumConfidence: 65, lastScaleFactor: unit < .8 ? .75 : 1);
                 if (!reads.Contains(player, StringComparer.OrdinalIgnoreCase)) return null;
             }
             var hints = new string[cards];
-            hints[0] = "You";
-            for (var i = 1; i < cards; i++)
+            hints[localSlot] = "You";
+            for (var i = 0; i < cards; i++)
             {
                 limit.Token.ThrowIfCancellationRequested();
+                if (i == localSlot) continue;
                 hints[i] = OwnerStencil(frame, areas[i], unit);
                 if (hints[i] != "" && Array.IndexOf(hints, hints[i]) != i) return null;
             }
-            return hints.Skip(1).Any(s => s.Length > 0) ? hints : null;
+            return hints.Count(s => s.Length > 0) > 1 ? hints : null;
         }
         catch (Exception e) when (e is IOException or Core.InventoryException or OperationCanceledException or
             System.ComponentModel.Win32Exception or UnauthorizedAccessException)

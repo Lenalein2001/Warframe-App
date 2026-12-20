@@ -63,7 +63,7 @@ The companion uses public catalogs and services for item data, drops, market quo
 
 The optional reward and Riven overlays read pixels locally. When game-window capture is unavailable, those scans can include other visible desktop content. The automatic KIM overlay checks only the foreground Warframe window.
 
-**Show likely relic owners** in **Settings > Overlays and hotkeys** uses the first visible picks to estimate who opened each relic. A fast swap can make the estimate wrong. The app checks your own name and shows your squadmates' original lettering, so similar characters like 1 and I keep their shape. It skips stacked picks. This option is off by default. Reward history never includes player names.
+**Show likely relic owners** in **Settings > Overlays and hotkeys** uses the first visible picks to estimate who opened each relic. A fast swap can make the estimate wrong. The app checks your highlighted name in any slot and shows your squadmates' original lettering. **Owner unclear** means the opening picks were stacked, late or unreadable. The option is off by default. Reward history never includes player names.
 
 On Windows, you can save samples from automatic scans while Warframe is in front. Select your in-game account and click **Start saving** for one of these options.
 

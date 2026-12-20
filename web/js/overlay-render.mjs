@@ -17,7 +17,7 @@ function rewardCounts(item, compact) {
   const owned = item.have == null ? "owned ?" : `owned ${esc(item.have)}`;
   const need = item.needed > 0 ? `<span class="needed">needed ${esc(item.needed)}</span>`
     : item.needed == null ? "needed ?" : "needed 0";
-  if (compact) return item.needed > 0 || item.have == null ? need : owned;
+  if (compact) return item.needed > 0 || item.have == null || item.needed == null ? need : owned;
   return owned + " | " + need;
 }
 
@@ -34,19 +34,28 @@ export function renderRewards(result, boxes, style = "detailed", unit = 1) {
     const alias = item.slot === k && result.ownerHints?.length === boxes.length ? result.ownerHints[k] : null;
     const stencil = typeof alias === "string" && alias.length <= 43716 && /^data:image\/png;base64,[A-Za-z0-9+/]+={0,2}$/.test(alias);
     const nameTag = stencil ? `<img alt="Player name from the opening pick" src="${alias}">` : `<b>${esc(alias)}</b>`;
-    const owner = alias ? `<div class="relic-owner">Likely owner ${nameTag}</div>` : "";
+    const owner = alias ? `<div class="relic-owner">Likely owner ${nameTag}</div>`
+      : result.ownerSpace ? `<div class="relic-owner">${result.checkingOwners ? "Checking owner..." : "Owner unclear"}</div>` : "";
     const narrow = boxes[k][2] < 200 * unit;
+    const frameOwned = item.frameOwned === true && item.have != null;
+    const separateCount = frameOwned && style === "compact" && !narrow;
+    const blueprints = frameOwned ? `<span class="bp-count" aria-label="Blueprints owned: ${esc(item.have)}">BP ${esc(item.have)}</span>` : "";
+    const balance = frameOwned
+      ? `<span class="frame-owned">Frame owned</span>${separateCount ? "" : " | " + blueprints}`
+      : rewardCounts(item, style === "compact" && !narrow);
     const best = highlight(item);
     const pin = item.goal === true ? '<svg class="goal-pin" viewBox="0 0 16 16" role="img" aria-label="Farming goal"><path fill="currentColor" d="M3 1h10v14l-5-3.5L3 15z"/></svg>' : "";
-    const short = narrow ? item.name?.replace(/ Blueprint$/, " BP") : item.name;
+    const short = separateCount ? item.name?.replace(/ Blueprint$/, "")
+      : narrow ? item.name?.replace(/ Blueprint$/, " BP") : item.name;
     const name = pin + esc(short);
     const label = best ? `<span class="tag">${best}</span>` : "";
     const ducats = item.ducats > 0 ? `<span class="ducats"><img src="/icons/ducats.png" alt="Ducats">${esc(item.ducats)}</span>` : "";
     if (style === "collection") {
+      const set = frameOwned ? '<div class="frame-owned"><dt>Frame</dt><dd>Owned</dd></div>'
+        : `<div${item.needed > 0 ? ' class="needed"' : ""}><dt>Set need</dt><dd>${esc(item.needed ?? "Unknown")}</dd></div>`;
       const counts = item.have == null && item.needed == null
         ? '<div class="collection-wait">Awaiting sync</div>'
-        : `<dl class="collection-counts"><div><dt>Owned</dt><dd>${esc(item.have ?? "Unknown")}</dd></div>
-            <div${item.needed > 0 ? ' class="needed"' : ""}><dt>Set need</dt><dd>${esc(item.needed ?? "Unknown")}</dd></div></dl>`;
+        : `<dl class="collection-counts"><div><dt>${frameOwned ? "Blueprints" : "Owned"}</dt><dd>${esc(item.have ?? "Unknown")}</dd></div>${set}</dl>`;
       slots.push(`<div class="slot collection${narrow ? " narrow" : ""}${best ? " best" : ""}" style="${at(boxes[k])}">
         ${owner}<div class="name">${name}</div>${counts}
         <div class="collection-quote"><img class="p" src="/icons/platinum.png" alt="Platinum"><b>${esc(item.price ?? "?")}</b>${label}
@@ -54,13 +63,13 @@ export function renderRewards(result, boxes, style = "detailed", unit = 1) {
       continue;
     }
     if (style === "compact") {
-      const info = `<span class="info">${rewardCounts(item, !narrow)}${item.vaulted === true ? ' | <span class="vaulted">vaulted</span>' : ""}</span>`;
+      const info = `<span class="info">${balance}${item.vaulted === true ? ' | <span class="vaulted">vaulted</span>' : ""}</span>`;
       slots.push(`<div class="slot compact${narrow ? " narrow" : ""}${best ? " best" : ""}" style="${at(boxes[k])}">
-        ${owner}<div class="top"><span class="name">${name}</span></div>
+        ${owner}<div class="top"><span class="name">${name}</span>${separateCount ? blueprints : ""}</div>
         <div class="compact-meta"><span class="compact-price"><img src="/icons/platinum.png" alt="Platinum"><b class="plat${item.price == null ? " none" : ""}">${item.price == null ? "?" : esc(item.price)}</b></span>${label}${ducats}${narrow ? "" : info}</div>${narrow ? info : ""}</div>`);
       continue;
     }
-    const info = [rewardCounts(item, false)];
+    const info = [balance];
     if (item.vaulted === true) info.push(`<span class="vaulted">vaulted</span>`);
     slots.push(`<div class="slot${narrow ? " narrow" : ""}${best ? " best" : ""}" style="${at(boxes[k])}">
       ${owner}<div class="top"><span class="name">${name}</span></div>
@@ -74,7 +83,7 @@ const previewResult = {
   cards: 4, best: "Ash Prime Systems Blueprint",
   items: [
     { slot: 0, name: "Ash Prime Systems Blueprint", price: 25, ducats: 65, have: 0, needed: 1, goal: true },
-    { slot: 1, name: "Citrine Prime Blueprint", price: 4, ducats: 100, have: 2, needed: 0 },
+    { slot: 1, name: "Citrine Prime Blueprint", price: 4, ducats: 100, have: 2, needed: 0, frameOwned: true },
     { slot: 2, name: "Forma Blueprint", price: 0, ducats: 0, have: 3, needed: 0 },
     { slot: 3, name: "Fragor Prime Head", price: 6, ducats: 45, have: 0, needed: 1, vaulted: true }
   ]

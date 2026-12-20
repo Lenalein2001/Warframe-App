@@ -1308,6 +1308,24 @@ public static class IntegrationTests
             canvas.DrawRect(960 + 159, 530, 17, 18, paint);
             Check(Read("Fixture") == null, "Stacked picks were labelled as owners.");
         });
+        test("Relic owners follow the unique highlighted badge in any slot", () =>
+        {
+            var exe = ScreenCapture.Which("tesseract")!;
+            foreach (var slot in new[] { 0, 1, 2 })
+            {
+                string[] players = ["River", "Snow", "Lake"];
+                players[slot] = "Fixture";
+                using var frame = RewardCards(["A", "B", "C"], owners: players, localSlot: slot, splitBadge: true);
+                string[]? Read() => RewardOcr.ReadOwners(frame.Bitmap, 3, 1, "Fixture", exe, default).GetAwaiter().GetResult();
+                var result = Read();
+                Check(result?.Length == 3 && result[slot] == "You" &&
+                    result.Count(value => value.StartsWith("data:image/png;base64,")) == 2, "Wrong local slot on a split badge.");
+                using var canvas = new SkiaSharp.SKCanvas(frame.Bitmap);
+                using var paint = new SkiaSharp.SKPaint { Color = SkiaSharp.SKColors.White };
+                canvas.DrawRect(597 + 242 * ((slot + 1) % 3) + 159, 503, 17, 18, paint);
+                Check(Read() == null, "Accepted two highlighted picks.");
+            }
+        });
         test("Owner lettering preserves lookalike names and rejects duplicate or missing picks", () =>
         {
             var exe = ScreenCapture.Which("tesseract")!;
@@ -1350,6 +1368,47 @@ public static class IntegrationTests
             Check(found.Select(m => m.Name).SequenceEqual(new string?[] { left, null, left, right }) &&
                 text.Count == 11, "Retry changed a confirmed slot, lost a duplicate or shifted a name into a gap");
         });
+        test("Reward frame ownership follows the player across logins with zero spare blueprints", () => InDirectory(directory =>
+        {
+            const string first = "1234567890abcdef12345678", second = "abcdef1234567890abcdef12";
+            const string suit = "/Lotus/Powersuits/Cowgirl/MesaPrime";
+            const string blueprint = "/Lotus/Types/Recipes/WarframeRecipes/MesaPrimeBlueprint";
+            var store = new StateStore(Path.Combine(directory, "state.sqlite"));
+            store.Write("registry", new RegistryState { Active = "two", Accounts = [
+                new() { Key = "one", Id = first, Name = "First" }, new() { Key = "two", Id = second, Name = "Second" }
+            ] });
+            var snapshots = new SnapshotStore(Path.Combine(directory, "companion.sqlite"));
+            foreach (var id in new[] { first, second })
+            {
+                var data = new { AccountId = id, LastInventorySync = 100, MiscItems = Array.Empty<object>(),
+                    Suits = new[] { new { ItemType = id == first ? suit : "/Mesa" } } };
+                snapshots.Commit(InventoryParser.Parse(System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(data), id, true));
+            }
+            var runtime = new CompanionRuntime(directory, offline: true);
+            try
+            {
+                const string label = "Mesa Prime Blueprint";
+                var relic = new GameRelic("Lith T1");
+                relic.Rewards[blueprint] = new(blueprint, label, null, null);
+                runtime.Catalog.Relics.Add(relic.Name, relic);
+                runtime.Catalog.Items[suit] = new() { Uid = suit, Name = "Mesa Prime", Category = "Warframes", Kind = "Warframe", IsPrime = true };
+                runtime.Catalog.Parts[blueprint] = new(blueprint, label, null, null) { Items = { suit } };
+                runtime.CaptureRewardFrame = (_, _) => Task.FromResult(RewardCards([label]));
+                var shown = new List<OverlayRequest>();
+                runtime.OverlayRequested += shown.Add;
+                foreach (var id in new[] { first, second, first })
+                {
+                    runtime.LogSignal(new("login", id == first ? "First" : "Second", id, Historical: true));
+                    if (shown.Count > 0) Check(!runtime.IsScanOverlayCurrent("rewards", shown[^1].Result), "Old overlay survived login.");
+                    runtime.ScanRewards(false, default).GetAwaiter().GetResult();
+                    var item = J.A(shown[^1].Result, "items").Single();
+                    Check(J.N(item, "have", -1) == 0 && J.B(item["frameOwned"]) == (id == first),
+                        "Frame ownership followed spare blueprints or the selected profile.");
+                }
+                Check(shown.Count == 3, "Missing or duplicate reward overlay.");
+            }
+            finally { runtime.DisposeAsync().AsTask().GetAwaiter().GetResult(); }
+        }));
         test("Manual reward regions require clear text and never write unconfirmed results to history", () => InDirectory(directory =>
         {
             const string name = "Braton Prime Barrel";
@@ -1504,7 +1563,7 @@ public static class IntegrationTests
                 {
                     var number = Interlocked.Increment(ref frames);
                     if (scenario == "solo gold") return Task.FromResult(RewardCards([first]));
-                    if (scenario is "owner hints" or "name crops") return Task.FromResult(RewardCards([first, last, first], owners: ["Fixture", "River", "Snow"]) with { ForegroundGame = true });
+                    if (scenario is "owner hints" or "name crops") return Task.FromResult(RewardCards([first, last, first], owners: ["River", "Fixture", "Snow"], localSlot: 1) with { ForegroundGame = true });
                     if (scenario == "two cards") return Task.FromResult(RewardCards([first, last]));
                     if (scenario == "1440p") return Task.FromResult(RewardCards([first, last, first], width: 2560));
                     if (scenario == "4K") return Task.FromResult(RewardCards([first, last, first, last], width: 3840));
@@ -1585,11 +1644,12 @@ public static class IntegrationTests
                 }
                 if (scenario == "owner hints")
                 {
-                    Check(overlay.Result["ownerHints"] == null && J.B(overlay.Result["ownerSpace"]), "Names delayed the reward overlay.");
+                    Check(overlay.Result["ownerHints"] == null && J.B(overlay.Result["ownerSpace"]) &&
+                        J.B(overlay.Result["checkingOwners"]), "Names delayed the reward overlay.");
                     var annotated = updated.Task.WaitAsync(TimeSpan.FromSeconds(3)).GetAwaiter().GetResult();
                     var hints = J.A(annotated, "ownerHints").Select(J.S).ToArray();
-                    Check(hints is ["You", _, _] && hints[1] != hints[2] &&
-                        hints.Skip(1).All(value => value?.StartsWith("data:image/png;base64,") == true) &&
+                    Check(hints is [_, "You", _] && hints[0] != hints[2] && !J.B(annotated["checkingOwners"]) &&
+                        hints.Where((_, i) => i != 1).All(value => value?.StartsWith("data:image/png;base64,") == true) &&
                         frames == 1 && requests == 1, "Names shifted or required another capture.");
                     Check(runtime.Get("rewards", new Dictionary<string, string>())["ownerHints"] == null &&
                         runtime.History.Entries.Single()!["ownerHints"] == null, "Squad name escaped the overlay.");
@@ -1767,7 +1827,8 @@ public static class IntegrationTests
     }
     private static CapturedScreen RewardFrame(string? name, bool showCards = true) => RewardCards([name], showCards, gold: false);
 
-    private static CapturedScreen RewardCards(string?[] labels, bool showCards = true, bool gold = true, int width = 1920, string[]? owners = null)
+    private static CapturedScreen RewardCards(string?[] labels, bool showCards = true, bool gold = true, int width = 1920,
+        string[]? owners = null, int localSlot = 0, bool splitBadge = false)
     {
         var bitmap = new SkiaSharp.SKBitmap(width, width * 9 / 16, SkiaSharp.SKColorType.Bgra8888, SkiaSharp.SKAlphaType.Opaque);
         using var canvas = new SkiaSharp.SKCanvas(bitmap);
@@ -1788,9 +1849,14 @@ public static class IntegrationTests
             canvas.DrawText(name, x + 16, 447, SkiaSharp.SKTextAlign.Left, font, paint);
             if (owners != null)
             {
-                paint.Color = i == 0 ? SkiaSharp.SKColors.White : new SkiaSharp.SKColor(196, 169, 92);
+                paint.Color = i == localSlot ? SkiaSharp.SKColors.White : new SkiaSharp.SKColor(196, 169, 92);
                 canvas.DrawText(owners[i], x + 154, 521, SkiaSharp.SKTextAlign.Right, font, paint);
                 canvas.DrawRect(x + 159, 503, 17, 18, paint);
+                if (splitBadge)
+                {
+                    paint.Color = SkiaSharp.SKColors.Black;
+                    canvas.DrawRect(x + 166, 503, 3, 18, paint);
+                }
             }
         }
         return new(bitmap, 0, 0);

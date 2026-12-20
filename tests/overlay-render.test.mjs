@@ -45,6 +45,53 @@ test("likely owners follow original card slots across styles and never appear by
   }
 });
 
+test("owner status distinguishes pending and unclear picks without assigning other slots", () => {
+  for (const style of ["compact", "collection", "detailed"]) {
+    const draw = state => renderRewards({ ...result, ownerSpace: true, ...state }, boxes, style);
+    assert.equal(draw({ checkingOwners: true }).match(/Checking owner\.\.\./g).length, 3);
+    assert.equal(draw({}).match(/Owner unclear/g).length, 3);
+    const resolved = draw({ ownerHints: ["", "You", "", "Snow"] });
+    assert.equal(resolved.match(/Owner unclear/g).length, 1);
+    assert.match(resolved, /left:240px[^]*Likely owner <b>You<\/b>/);
+    assert.doesNotMatch(renderRewards(result, boxes, style), /relic-owner/);
+  }
+});
+
+test("frame ownership stays separate from blueprint counts and squad owner hints", () => {
+  const neuroptics = { slot: 1, name: "Mesa Prime Neuroptics Blueprint", frameOwned: true,
+    price: 14, ducats: 45, have: 0, needed: 0, vaulted: true, goal: true };
+  const other = { slot: 0, name: "Mesa Prime Systems Blueprint", have: 3, needed: 0 };
+  for (const style of ["compact", "detailed", "collection"]) {
+    for (const width of [168, 234]) {
+      const render = item => renderRewards({ items: [other, item], best: item.name, ownerHints: ["You", "Ember"] },
+        [[0, 0, width, 104], [242, 0, width, 104]], style);
+      const html = render(neuroptics);
+      assert.equal(html.match(/class="frame-owned"/g).length, 1);
+      assert.match(html, /left:242px[^]*Likely owner <b>Ember<\/b>[^]*Mesa Prime Neuroptics[^]*frame-owned/);
+      assert.match(html, /Top quote/);
+      assert.match(html, /Farming goal/);
+      assert.match(html, /vaulted/);
+      if (style === "collection") {
+        assert.match(html, /Blueprints<\/dt><dd>0<\/dd>[^]*Frame<\/dt><dd>Owned/);
+      } else {
+        assert.match(html, /Frame owned/);
+        assert.equal(html.match(/>BP 0</g).length, 1);
+      }
+      assert.doesNotMatch(render({ ...neuroptics, frameOwned: false }), /frame-owned/);
+      assert.doesNotMatch(render({ ...neuroptics, have: null, needed: null }), /frame-owned/);
+    }
+    assert.match(renderRewardPreview(style), /frame-owned/);
+  }
+});
+
+test("compact counts distinguish a missing set balance from a confirmed zero", () => {
+  const draw = (width, needed) => renderRewards({ items: [{ have: 2, needed }] }, [[0, 0, width, 66]], "compact");
+  assert.match(draw(234, null), /needed \?/);
+  assert.match(draw(234, 0), /owned 2/);
+  assert.match(draw(168, null), /owned 2 \| needed \?/);
+  assert.match(draw(168, 1), /owned 2 \| <span class="needed">needed 1/);
+});
+
 test("compact reward renderer preserves correct card slots and available signals", () => {
   const html = renderRewards(result, boxes, "compact");
   assert.equal((html.match(/class="slot/g) || []).length, 3);

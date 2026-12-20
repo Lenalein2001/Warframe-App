@@ -187,7 +187,10 @@ int main(int argc, char** argv) {
     std::uint8_t strokes[]{92,169,196,0, 32,109,136,0, 155,155,155,0, 0,0,255,0, 23};
     check(wfc_prepare_bgra(strokes, 4, 1, 17, 7)==1);
     check(strokes[0]==0 && strokes[3]==255 && strokes[4]==0 && strokes[8]==255 && strokes[12]==255 && strokes[16]==23);
-    check(wfc_prepare_bgra(strokes, 4, 1, 17, 9)==0);
+    check(wfc_prepare_bgra(strokes, 4, 1, 17, 10)==0);
+    std::uint8_t alias[]{173,227,245,0, 146,145,141,0, 170,198,204,0, 255,255,255,0};
+    check(wfc_prepare_bgra(alias, 4, 1, 16, 9)==1);
+    check(alias[0]==0 && alias[3]==255 && alias[4]==255 && alias[8]==96 && alias[12]==0);
     // The same muted stroke has more contrast on a dark field. A cropped
     // row may have padding and be smaller than the neighborhood radius.
     std::uint8_t muted[]{0,0,0,0, 0,0,0,0, 72,149,176,0, 0,0,0,0, 0,0,0,0, 31};

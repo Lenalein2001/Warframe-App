@@ -427,6 +427,41 @@ public static class ServiceTests
             Equal<(long?, long?)>((null, null), pending.RewardBalance(component.Uid, part));
             Equal(true, pending.RelicRow(relic)["needsCount"] == null);
         }));
+        test("Frame owned requires the matching Prime suit in the playing account's verified inventory", () => WithView((view, manual) =>
+        {
+            var catalog = view.Catalog;
+            var component = catalog.Items["/Frame"].Components.Single();
+            var part = catalog.Parts[component.Uid];
+            var owned = view.Inventory! with { Complete = true, IdentityVerified = true,
+                Equipment = new() { ["/Frame"] = new(1, 0) } };
+            GameView Account(InventorySnapshot? snapshot, string key = "first") =>
+                new(catalog, snapshot, null, manual, view.Market) { Owner = key };
+            var playing = Account(owned);
+            Equal(true, playing.RewardFrameOwned(part, "first"));
+            Equal(true, playing.RewardFrameOwned(catalog.Parts[catalog.Aliases[part.Alt!]], "first"));
+            Equal(false, playing.RewardFrameOwned(part, null));
+            Equal(false, playing.RewardFrameOwned(part, "second"));
+            Equal(false, Account(owned, "second").RewardFrameOwned(part, "first"));
+            Equal(false, Account(null).RewardFrameOwned(part, "first"));
+            Equal(false, Account(owned with { Complete = false }).RewardFrameOwned(part, "first"));
+            Equal(false, Account(owned with { IdentityVerified = false }).RewardFrameOwned(part, "first"));
+            var pending = new GameView(catalog, owned, null, manual, view.Market)
+                { Owner = "first", Pending = [new("pick", 105, component.Uid, [])] };
+            Equal(false, pending.RewardFrameOwned(part, "first"));
+            // A mastered and sold frame, a queued replacement, spare parts and a base suit are insufficient.
+            var sold = Account(owned with { Equipment = new() { ["/Base"] = new(1, 0) },
+                Xp = new() { ["/Frame"] = 900000 }, Foundry = [new("/Frame", null)], FoundryCaptured = true });
+            Equal(0L, sold.RewardCardBalance(part.Uid, component.Uid, part).Needed);
+            Equal(false, sold.RewardFrameOwned(part, "first"));
+            Equal(false, playing.RewardFrameOwned(null, "first"));
+            part.Items.Add("/Other");
+            Equal(false, playing.RewardFrameOwned(part, "first"));
+            part.Items.Remove("/Other");
+            catalog.Items["/Frame"] = new() { Uid = "/Frame", Name = "Test Prime", Category = "Primary", Kind = "Rifle", IsPrime = true };
+            Equal(false, playing.RewardFrameOwned(part, "first"));
+            catalog.Items["/Frame"] = new() { Uid = "/Frame", Name = "Test", Category = "Warframes", Kind = "Warframe" };
+            Equal(false, playing.RewardFrameOwned(part, "first"));
+        }));
         test("Reward pins follow the playing profile and resolve both sets and component aliases without inventory", () => WithView((view, manual) =>
         {
             var part = view.Catalog.Parts[view.Catalog.Items["/Frame"].Components.Single().Uid];
