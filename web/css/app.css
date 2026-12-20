@@ -313,6 +313,7 @@ input[type=number] { width: 90px; }
 .relic-filters :is(input, select) { width: 100%; font-size: 14px; }
 .relic-parts { max-width: 100%; flex-wrap: wrap; margin-bottom: 12px; }
 .relic-parts[hidden] { display: none; }
+.relic-page [data-reward-target][hidden] { display: none; }
 .relic-parts button { overflow-wrap: anywhere; min-width: 0; }
 .relic-parts button.on { box-shadow: inset 0 -2px var(--gold-2); }
 .relic-odds { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; margin-top: 12px; color: var(--muted); font-size: 13px; font-variant-numeric: tabular-nums; }
@@ -700,6 +701,9 @@ details.more summary:hover { color: var(--text); }
 .task-card.done { --c: var(--good); }
 .task-card.no-art { grid-template-columns: minmax(0,1fr); }
 .task-board { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 280px), 1fr)); gap: 12px; }
+.task-cell { display: flex; flex-direction: column; min-width: 0; gap: 6px; }
+.task-cell .task-card { flex: 1; }
+.task-cell > .route-link { align-self: flex-start; margin-inline-start: 12px; }
 .task-card {
   --c: var(--line-2);
   display: grid; grid-template-columns: 62px minmax(0, 1fr); gap: 14px; align-items: center; width: 100%; min-height: 98px;

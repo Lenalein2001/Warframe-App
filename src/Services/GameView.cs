@@ -213,6 +213,21 @@ public sealed partial class GameView(Catalog catalog, InventorySnapshot? invento
     }
     // Send the frame index once, including parts from relics the player doesn't
     // own. Component IDs have already been resolved to their blueprint aliases.
+    internal IEnumerable<string> RelicPartIds(GameItem item) =>
+        item.Components.Where(c => c.Kind == "part")
+            .Select(c => Catalog.Aliases.GetValueOrDefault(c.Uid) ?? c.Uid)
+            .Where(id => Catalog.Parts.GetValueOrDefault(id)?.Relics.Count > 0).Distinct();
+
+    internal JsonNode? RelicEquipment(string? uid)
+    {
+        if (string.IsNullOrEmpty(uid) || !Catalog.Items.TryGetValue(uid, out var item) || !item.IsPrime) return null;
+        return J.Node(new { name = item.Name, parts = RelicPartIds(item).Select(id =>
+        {
+            var part = Catalog.Parts[id];
+            return new { uid = id, name = part.Name, missing = RewardBalance(id, part).Needed };
+        }) });
+    }
+
     internal JsonArray RelicFrames() => J.Array(Catalog.Items.Values
         .Where(item => item.IsPrime && item.Category == "Warframes")
         .Select(item => new

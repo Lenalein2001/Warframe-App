@@ -13,6 +13,18 @@ public sealed partial class GameView
     internal string[] HudGoalKeys(ManualState goals) =>
         goals.Pinned.Concat(goals.Tasks.Select(t => t.Uid)).Select(HudGoalKey).Distinct().ToArray();
 
+    // A pin describes intent, even before a sync. Never infer a shortage
+    // from it or show another profile's goals while login is unresolved.
+    internal HashSet<string> RewardGoalIds(string? playingKey)
+    {
+        if (playingKey == null || playingKey != Owner) return [];
+        var goals = HudGoalKeys(Manual);
+        var ids = goals.ToHashSet(StringComparer.Ordinal);
+        foreach (var key in goals)
+            if (Catalog.Items.TryGetValue(key, out var item)) ids.UnionWith(RelicPartIds(item));
+        return ids;
+    }
+
     internal string HudGoalName(string uid, FarmingThing? thing) => thing?.Name ??
         (Catalog.Relics.ContainsKey(uid) ? uid + " Relic" : Catalog.Crafts.FirstOrDefault(c => c.Uid == uid)?.Name ?? Catalog.NameOf(uid));
 

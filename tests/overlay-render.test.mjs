@@ -18,6 +18,17 @@ const result = { cards: 4, best: "C", items: [
   { slot: 3, name: "D", price: null, ducats: 0, have: 0, needed: 1 }
 ] };
 
+test("reward previews and live styles separate farming goals from unknown quantities", () => {
+  for (const style of ["compact", "collection", "detailed"]) {
+    const html = renderRewards({ items: [{ slot: 1, name: "<Part>", goal: true }, { slot: 3, name: "Other" }] }, boxes, style);
+    assert.match(renderRewardPreview(style), /aria-label="Farming goal"/);
+    assert.equal(html.match(/aria-label="Farming goal"/g)?.length, 1);
+    assert.match(html, /left:240px.*[\s\S]*<\/svg>&lt;Part&gt;/);
+    assert.match(html, /Awaiting sync/);
+    assert.doesNotMatch(html, /needed|owned \d|Top quote|left:480px/);
+  }
+});
+
 test("compact reward renderer preserves correct card slots and available signals", () => {
   const html = renderRewards(result, boxes, "compact");
   assert.equal((html.match(/class="slot/g) || []).length, 3);

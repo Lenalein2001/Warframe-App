@@ -93,8 +93,10 @@ public sealed class FarmingPlanner(GameView view)
         var t = Thing(task.Uid);
         if (t == null) return (JsonObject)J.Node(new { uid = task.Uid, kind = "unknown", name = view.Catalog.NameOf(task.Uid), image = (string?)null, sub = "Unknown", state = "missing", note = "Not in the loaded game data", have = 0, need = 1 });
         string state, note; long have, need;
+        var hasRelics = false;
         if (t.Kind == "item" && view.Catalog.Items.GetValueOrDefault(task.Uid) is { } item)
         {
+            hasRelics = item.IsPrime && view.RelicPartIds(item).Any();
             var plan = Plan(item); var st = view.Status(item);
             need = plan.Parts.Sum(p => p.Need) + plan.Requires.Sum(r => r.Count); have = plan.Parts.Sum(p => Math.Min(p.Have, p.Need)) + plan.Requires.Sum(r => Math.Min(r.Owned ?? 0, r.Count));
             var missing = plan.Parts.Where(p => p.Have < p.Need).Select(p => p.Name.StartsWith(item.Name, StringComparison.Ordinal) ? p.Name[item.Name.Length..].TrimStart() : p.Name)
@@ -128,7 +130,7 @@ public sealed class FarmingPlanner(GameView view)
         }
         if (state == "done" && view.Pending.Any(a => a.Effects.Any(e => e.Uid == task.Uid && e.Change > 0)))
         { state = "pending"; note = "Waiting for inventory confirmation"; }
-        return (JsonObject)J.Node(new { uid = task.Uid, kind = t.Kind, name = t.Name, image = t.Image, sub = t.Sub, state, note, have, need });
+        return (JsonObject)J.Node(new { uid = task.Uid, kind = t.Kind, name = t.Name, image = t.Image, sub = t.Sub, state, note, have, need, hasRelics });
     }
     public JsonNode Board(bool summary = false)
     {

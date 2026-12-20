@@ -322,6 +322,28 @@ public static class ServiceTests
             Equal("/Cell", J.S(J.A(Changes(missing, before), "items").Single(), "uid"));
             Equal(-1L, J.N(J.A(Changes(before, empty), "items").Single(r => J.S(r, "uid") == "/pistol"), "delta"));
         }));
+        test("Equipment links resolve only the selected Prime's distinct relic parts without a sync", () => WithView((view, manual) =>
+        {
+            var catalog = view.Catalog;
+            var offline = new GameView(catalog, null, null, manual, view.Market);
+            var frame = catalog.Items["/Frame"];
+            var component = frame.Components.Single();
+            frame.Components.Add(component with { Uid = catalog.Parts[component.Uid].Alt! });
+            frame.Components.Add(component with { Uid = "/Cell" });
+            var target = offline.RelicEquipment(frame.Uid);
+            Equal(frame.Name, J.S(target, "name"));
+            var targetPart = J.A(target, "parts").Single();
+            Equal(component.Uid, J.S(targetPart, "uid"));
+            Equal(catalog.Parts[component.Uid].Name, J.S(targetPart, "name"));
+            Equal(true, targetPart["missing"] == null);
+            Equal(true, offline.RelicEquipment(null) == null);
+            Equal(true, offline.RelicEquipment("/Mech") == null);
+            Equal(true, offline.RelicEquipment(frame.Name) == null);
+            var planner = new FarmingPlanner(offline);
+            Equal(true, J.B(planner.Row(new(frame.Uid, null, 1))["hasRelics"]));
+            frame.Components.Clear();
+            Equal(false, J.B(planner.Row(new(frame.Uid, null, 1))["hasRelics"]));
+        }));
         test("Reward overlays count a part shortage once and keep incomplete syncs unknown", () => WithView((view, manual) =>
         {
             var frame = view.Catalog.Items["/Frame"];
@@ -354,6 +376,18 @@ public static class ServiceTests
                 { Pending = [new("pick", 105, component.Uid, [])] };
             Equal<(long?, long?)>((null, null), pending.RewardBalance(component.Uid, part));
             Equal(true, pending.RelicRow(relic)["needsCount"] == null);
+        }));
+        test("Reward pins follow the playing profile and resolve both sets and component aliases without inventory", () => WithView((view, manual) =>
+        {
+            var part = view.Catalog.Parts[view.Catalog.Items["/Frame"].Components.Single().Uid];
+            var offline = new GameView(view.Catalog, null, null, manual, view.Market) { Owner = "first" };
+            manual.Tasks.Add(new("/Frame", null, 1));
+            Equal(true, offline.RewardGoalIds("first").Contains(part.Uid));
+            Equal(0, offline.RewardGoalIds(null).Count);
+            Equal(0, offline.RewardGoalIds("second").Count);
+            manual.Tasks.Clear();
+            manual.Pinned.Add("lookup:" + part.Alt);
+            Equal(part.Uid, offline.RewardGoalIds("first").Single());
         }));
         test("Farming HUD names missing ingredients, caps pins and distinguishes missing equipment coverage", () => WithView((view, _) =>
         {

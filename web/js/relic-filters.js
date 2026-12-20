@@ -5,6 +5,11 @@ export const tiers = ["Common", "Uncommon", "Rare"];
 const frameSorts = new Set(["frame", "rare", "common"]);
 export const refinements = ["Intact", "Exceptional", "Flawless", "Radiant"];
 
+export function rewardShortage(reward) {
+  return Number.isFinite(reward.needed) && Number.isFinite(reward.have)
+    ? Math.max(0, reward.needed - reward.have) : null;
+}
+
 // One opening can yield only one of the matching drops. Compare the same
 // targets at each held refinement, without multiplying by the stack size.
 function ownedOdds(counts, targets) {
@@ -30,9 +35,10 @@ function tierOrder(rarity, sort) {
 // Each reward must satisfy the filters on its own. A rare weapon in another
 // slot says nothing about the rarity of the selected frame's blueprint.
 export function filterRelics(relics, frames, filters, byEra) {
-  const { era, frame, rarity, missing, sort, open, unvaulted, refinement } = filters;
+  const { era, frame, rarity, missing, sort, open, unvaulted, refinement, reward: rewardUid, equipmentParts } = filters;
+  const exactTarget = rewardUid || equipmentParts;
   const q = filters.q.trim().toLowerCase();
-  const requireFrame = frame || filters.part || missing;
+  const requireFrame = !exactTarget && (frame || filters.part || missing);
   const orderFrames = frameSorts.has(sort);
   const rankOdds = sort === "chance" || sort === "stock";
   const compareTargets = (a, b) => {
@@ -52,26 +58,34 @@ export function filterRelics(relics, frames, filters, byEra) {
     if (era && (era === "Omnia" ? !["Lith", "Meso", "Neo", "Axi"].includes(relic.era) : relic.era !== era)) continue;
     if (unvaulted && relic.vaulted || open && !byEra.get(relic.era)?.length) continue;
     if (refinement && !(heldCopies(relic, refinement) > 0)) continue;
-    if (!requireFrame && !orderFrames && !rankOdds && !rarity && !q) {
+    if (!requireFrame && !orderFrames && !rankOdds && !rarity && !q && !exactTarget) {
       rows.push({ relic, spotlight: [], hits: [], needed: relic.needsCount });
       continue;
     }
     const nameHit = !q || relic.name.toLowerCase().includes(q);
     const hits = [];
     for (const reward of relic.rewards) {
+      if (rewardUid && reward.uid !== rewardUid) continue;
+      if (equipmentParts && (!equipmentParts.has(reward.uid) || filters.part && filters.part !== reward.uid)) continue;
       const owner = parts.get(reward.uid);
-      if (requireFrame && !owner || missing && !(owner?.missing > 0) || rarity && reward.rarity !== rarity) continue;
+      if (requireFrame && !owner || rarity && reward.rarity !== rarity) continue;
       if (!nameHit && !reward.name.toLowerCase().includes(q)) continue;
-      hits.push({ reward, ...owner });
+      const shortage = equipmentParts ? equipmentParts.get(reward.uid) : owner ? owner.missing : rewardShortage(reward);
+      if (missing && !(shortage > 0)) continue;
+      hits.push({ reward, ...owner, missing: shortage });
     }
-    if (!hits.length && (requireFrame || rarity || !nameHit)) continue;
+    if (!hits.length && (requireFrame || rarity || !nameHit || exactTarget)) continue;
     const targets = orderFrames ? hits.filter(hit => hit.frame).sort(compareTargets) : [];
     // Ranking every reward together would put every full table at 100%.
     // A relic-name search narrows the rows but still needs a drop target.
     let spotlight = requireFrame || rarity ? hits : targets;
     if (requireFrame && orderFrames) spotlight = targets;
     if (rankOdds) spotlight = !requireFrame && !rarity && nameHit ? hits.filter(hit => hit.frame) : hits;
-    const needed = requireFrame ? hits.filter(hit => hit.missing > 0).length : relic.needsCount;
+    if (exactTarget) spotlight = hits;
+    let needed = relic.needsCount;
+    if (requireFrame || rarity || !nameHit || exactTarget) {
+      needed = hits.some(hit => hit.missing != null) ? hits.filter(hit => hit.missing > 0).length : null;
+    }
     const row = { relic, hits, spotlight, first: targets[0], needed };
     if (rankOdds) {
       const counts = refinement ? { [refinement]: heldCopies(relic, refinement) } : relic.counts;
@@ -83,7 +97,7 @@ export function filterRelics(relics, frames, filters, byEra) {
   }
   rows.sort((a, b) => {
     let order = 0;
-    if (sort === "need") order = (b.needed ?? 0) - (a.needed ?? 0);
+    if (sort === "need") order = (b.needed ?? -1) - (a.needed ?? -1);
     if (sort === "copies") order = (heldCopies(b.relic, refinement) ?? -1) - (heldCopies(a.relic, refinement) ?? -1);
     if (sort === "stock" && a.stock?.miss !== b.stock?.miss) {
       if (!a.stock || !b.stock) return a.stock ? -1 : 1;

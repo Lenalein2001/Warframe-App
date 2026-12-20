@@ -88,8 +88,13 @@ test("Farming files reached goals without writing, restores depleted goals and r
   assert.ok(requests.every(([url,body]) => url === "/api/tasks" && !body));
   board.accountKey = "another";
   app.state.account.key = "another";
+  board.inventoryKnown = false;
+  board.tasks = [{ uid: "prime", kind: "item", name: "Ash Prime", hasRelics: true, state: "pending", note: "Awaiting confirmation" }];
   await farming.render(view, {}, app);
   assert.equal(filter.value, "unfinished");
+  assert.match(control("#board").innerHTML, /Waiting for inventory sync/);
+  assert.match(control("#board").innerHTML, /href="#relics\?scope=all&amp;equipment=prime&amp;from=board"/);
+  assert.doesNotMatch(control("#board").innerHTML, /Cell|Zephyr/);
 });
 
 test("drawer controls submit the account from the detail response and reject invalid targets", async t => {
@@ -227,6 +232,8 @@ test("relic planner re-ranks actual refinements for a target and distinguishes u
   assert.match(rows, /Radiant \/ 1 owned/);
   assert.match(rows, /<b>10%<\/b>/);
   assert.match(rows, /href="#fissures\?era=Axi"/);
+  assert.match(rows, /href="#relics\?scope=all&amp;reward=%2FA%26B"/);
+  assert.match(view.innerHTML, /href="#relics\?scope=all&amp;reward=%2FA%26B">Browse relic catalog/);
   assert.doesNotMatch(rows, /Neo N3|31%/);
   assert.equal(more.hidden, true);
   rows = "";
@@ -244,6 +251,7 @@ test("relic planner re-ranks actual refinements for a target and distinguishes u
   assert.match(rows, /34\.39%/);
   assert.match(rows, /3\.94%/);
   assert.match(view.innerHTML, /show=sources&amp;part=%2FA%26B&amp;squad=4/);
+  assert.match(view.innerHTML, /scope=all&amp;reward=%2FA%26B&amp;squad=4/);
   squad.onchange({ target: { value: "2" } });
   assert.equal(location.hash, "#farming?plan=relics&part=%2FA%26B&squad=2");
   for (const [chance, label] of [[null,"Unknown"],[-5,"Unknown"],[101,"Unknown"],[0,"0%"],[100,"100%"],[99.999,"&gt;99.99%"],[0.00001,"&lt;0.01%"]]) {
@@ -251,6 +259,21 @@ test("relic planner re-ranks actual refinements for a target and distinguishes u
     relicPlan(view, { ...data, runs: [{ ...runs[0], chance }] }, false, "", "4");
     assert.ok(rows.includes("<b>" + label + "</b>"));
   }
+});
+
+test("planner catalog fallback keeps the selected reward when the account inventory is missing or pending", async t => {
+  const { relicPlan } = await import("../web/js/farming-relics.js");
+  const view = {};
+  for (const status of ["inventory", "pending", "goals", "catalog"]) {
+    relicPlan(view, { status }, true, "/Blade&A", "4");
+    assert.match(view.innerHTML, /href="#relics\?scope=all&amp;reward=%2FBlade%26A&amp;squad=4&amp;show=sources">Browse relic catalog/);
+    assert.doesNotMatch(view.innerHTML, /Ranked relic runs|in squad|owned/);
+  }
+  const controls = new Map();
+  const surface = { querySelector: key => { if (!controls.has(key)) controls.set(key, {}); return controls.get(key); } };
+  relicPlan(surface, { status: "ready", parts: [{ uid: "other", name: "Other", need: 1, goals: ["Goal"] }], runs: [] }, false, "/Blade&A");
+  assert.match(surface.innerHTML, /This reward is not among your listed missing parts/);
+  assert.match(surface.innerHTML, /reward=%2FBlade%26A/);
 });
 
 test("relic planner drops stale replies during account switches and refreshes after a covering sync", async t => {

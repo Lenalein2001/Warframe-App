@@ -213,11 +213,11 @@ export default {
           "Uses local OCR while Warframe is in front. You choose the reply.") : ""}
         ${toggle("ocr_enabled", "Read the reward screen when it opens", "Triggered by the game log; the hotkey below works any time.")}
         ${toggle("overlay_enabled", "Show prices over the game", "A panel under each reward card, gone when the reward screen closes. Clicks pass through to the game.")}
-        ${select("reward_overlay_style", "Reward display", "", [["detailed", "Detailed cards"], ["compact", "Compact strip"], ["collection", "Collection comparison"]])}
+        ${select("reward_overlay_style", "Reward display", "A bookmark marks rewards for your pins and farming goals.", [["detailed", "Detailed cards"], ["compact", "Compact strip"], ["collection", "Collection comparison"]])}
         ${overlay ? '<link rel="stylesheet" href="/css/overlay-preview.css">' : ""}
         <div id="rewardPreview" aria-label="Sample rewards">${overlay?.renderRewardPreview(s.reward_overlay_style) ?? ""}</div>
         ${select("overlay_position", "Price panels", "Above the cards leaves the row under them in view, where it shows what the squad picks.", [["below", "Under the cards"], ["above", "Above the cards"]])}
-        ${number("overlay_seconds", "Take the prices down at the latest after", "Seconds. They normally go with the reward screen.", { min: 3, max: 120 })}
+        ${number("overlay_seconds", "Maximum display time (seconds)", "The panels close with the reward screen.", { min: 3, max: 120 })}
         ${toggle("riven_overlay_enabled", "Show riven grades over the game", "After a riven scan with the hotkey.")}
         ${overlay ? `<details class="riven-preview"><summary>Preview Riven grades</summary><div class="scan-hud" aria-label="Sample Riven grades">${overlay.renderRivenPreview()}</div></details>` : ""}
         ${number("riven_overlay_seconds", "Hide the riven panel after", "Seconds.", { min: 3, max: 300 })}

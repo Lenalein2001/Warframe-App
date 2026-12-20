@@ -116,9 +116,13 @@ public sealed partial class CompanionRuntime
         // A previous scan may still be waiting for quotes after releasing the scanner.
         automaticOcr = automaticOcr is { IsCompletedSuccessfully: false } previous ? Task.WhenAll(previous, scan) : scan;
     }
-    private GameView PlayingView()
+    private GameView PlayingView(out string? player)
     {
-        lock (sync) return ViewOf(registry.Accounts.FirstOrDefault(a => a.Key == playingKey) ?? Active, false, out _, syncedCountsOnly: true);
+        lock (sync)
+        {
+            player = playingKey;
+            return ViewOf(registry.Accounts.FirstOrDefault(a => a.Key == playingKey) ?? Active, false, out _, syncedCountsOnly: true);
+        }
     }
     public async Task<JsonNode> ScanRewards(bool automatic, CancellationToken cancellation, string? savedImage = null, double? imageScale = null)
     {
@@ -186,7 +190,9 @@ public sealed partial class CompanionRuntime
                 cancellation.ThrowIfCancellationRequested();
             } while (true);
             if (generation != Interlocked.Read(ref rewardGeneration)) return new JsonObject();
-            var view = PlayingView(); var names = view.Catalog.Relics.Values.SelectMany(r => r.Rewards.Values).GroupBy(r => r.Name).Select(g => g.First()).ToDictionary(r => r.Name);
+            var view = PlayingView(out var player);
+            var goals = view.RewardGoalIds(player);
+            var names = view.Catalog.Relics.Values.SelectMany(r => r.Rewards.Values).GroupBy(r => r.Name).Select(g => g.First()).ToDictionary(r => r.Name);
             var matcher = new RewardMatcher(names.Keys);
             var market = view.Market;
             var items = new List<JsonNode>(); var text = new List<string>(); var cards = layout?.Cards ?? 4; var unit = layout?.Unit ?? Math.Min(screen.Bitmap.Width / 1920.0, screen.Bitmap.Height / 1080.0) * (imageScale ?? Log.Scale ?? 1);
@@ -245,7 +251,9 @@ public sealed partial class CompanionRuntime
                 if (best.Name == null || best.Score < .9 && items.Any(i => J.S(i, "name") == best.Name)) continue;
                 var reward = names[best.Name]; var uid = view.Catalog.Aliases.GetValueOrDefault(reward.Uid) ?? reward.Uid; var part = view.Catalog.Parts.GetValueOrDefault(uid); var slug = market.Slug(uid, reward.Slug, reward.Name);
                 var (have, needed) = view.RewardCardBalance(reward.Uid, uid, part);
-                items.Add(J.Node(new { name = reward.Name, uid, inventoryUid = reward.Uid, score = best.Score, slug, have, needed, vaulted = part?.Vaulted, ducats = market.Item(slug)?.Ducats, price = market.Price(slug, maxMinutes: quoteMaxAgeMinutes)?.Sell, slot = layout == null ? (int?)null : slot }));
+                items.Add(J.Node(new { name = reward.Name, uid, inventoryUid = reward.Uid, score = best.Score, slug, have, needed,
+                    goal = goals.Contains(uid), vaulted = part?.Vaulted, ducats = market.Item(slug)?.Ducats,
+                    price = market.Price(slug, maxMinutes: quoteMaxAgeMinutes)?.Sell, slot = layout == null ? (int?)null : slot }));
             }
             string? Best() => items.Where(i => J.N(i, "price") > 0).OrderByDescending(i => J.N(i, "price")).Select(i => J.S(i, "name")).FirstOrDefault();
             var result = J.Node(new { accountKey, t = started, screenId, items, best = Best(), engine, ocr = string.Join('\n', text), error = items.Count == 0 ? "No reward names could be read." : layout == null ? "Unconfirmed screen: these names are not recorded in history." : null, cards = layout?.Cards, scale = layout?.Scale });

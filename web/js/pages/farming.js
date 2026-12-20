@@ -14,7 +14,8 @@ let goalFilter = "unfinished", redrawVersion = 0;
 
 function card(t) {
   const pct = t.need ? Math.min(100, Math.round((100 * t.have) / t.need)) : 0;
-  return `<button type="button" class="task-card ${esc(t.state)}${t.image ? "" : " no-art"}" data-task="${esc(t.uid)}">
+  const relics = t.hasRelics && t.state !== "done";
+  return `<div class="task-cell"><button type="button" class="task-card ${esc(t.state)}${t.image ? "" : " no-art"}" data-task="${esc(t.uid)}">
     ${t.image ? `<span class="task-pic"><img alt="" loading="lazy" decoding="async" src="${esc(artUrl(t.image, 60))}" onerror="imgFail(this)" onload="imgDone(this)"></span>` : ""}
     <span class="task-body">
       <span class="task-top"><span class="task-kind">${esc(t.sub)}</span><span class="task-state">${esc(TASK_STATE[t.state] || t.state)}</span></span>
@@ -22,7 +23,7 @@ function card(t) {
       ${t.cave ? `<span class="pill ${t.cave === "current" ? "lotus" : ""}">${t.cave === "current" ? "Offered in Teshin's Cave" : t.cave === "stale" ? "Previous Cave roll" : "Last recorded Cave roll"}</span>` : ""}
       ${t.note !== TASK_STATE[t.state] ? `<span class="task-note">${esc(t.note)}</span>` : ""}
       ${["missing","resources"].includes(t.state) ? `<span class="bar thin"><i style="width:${pct}%"></i></span>` : ""}
-    </span></button>`;
+    </span></button>${relics ? `<a class="route-link" href="#relics?scope=all&amp;equipment=${encodeURIComponent(t.uid)}&amp;from=board" aria-label="Find relics for ${esc(t.name)}">Find relics</a>` : ""}</div>`;
 }
 
 function board(data, filter) {
@@ -111,7 +112,7 @@ export default {
       return;
     }
     view.innerHTML = `<div class="page"><div class="page-head"><div class="grow"><h1>Farming</h1><p>Goals move between active and reached as your inventory changes.</p></div>
-      <a class="btn ghost" href="#farming?plan=relics">Plan relic runs</a></div>
+      <div class="row wrap"><a class="btn ghost" href="#relics?scope=all">Relic catalog</a><a class="btn ghost" href="#farming?plan=relics">Plan relic runs</a></div></div>
       <div class="toolbar"><input id="taskSearch" type="search" aria-label="Find a goal to add" placeholder="Find a goal to add" value="${esc(query)}">
         <label>Show <select id="goalFilter"><option value="unfinished">Active goals</option><option value="reached">Reached goals</option><option value="all">All goals</option><option value="foundry">Foundry goals</option><option value="cave">Current Cave offers</option></select></label></div>
       <div id="taskResults"></div>

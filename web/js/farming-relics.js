@@ -4,7 +4,15 @@ import { chanceText, logMiss } from "./relic-odds.js";
 
 export function relicPlan(view, data, sources, target, squad) {
   const matching = [2, 3, 4].includes(Number(squad)) ? Number(squad) : 1;
-  const header = '<div class="page-head"><div><a href="#farming">Farming board</a><h1>Relic run planner</h1></div></div>';
+  const catalogRoute = part => {
+    const params = new URLSearchParams({ scope: "all" });
+    if (part) params.set("reward", part);
+    if (matching > 1) params.set("squad", matching);
+    if (sources) params.set("show", "sources");
+    return "#relics?" + params;
+  };
+  const header = `<div class="page-head"><div><a href="#farming">Farming board</a><h1>Relic run planner</h1></div>
+    <a class="btn ghost" href="${esc(catalogRoute(target))}">Browse relic catalog</a></div>`;
   const empty = {
     goals: 'Add equipment to your <a href="#farming">farming board</a> to plan a run.',
     inventory: "A confirmed inventory sync is needed to match your relics to your goals.",
@@ -16,7 +24,8 @@ export function relicPlan(view, data, sources, target, squad) {
     view.innerHTML = `<div class="page">${header}${coverage}<p role="status">${empty[data.status] || "No known relic drops are missing for the equipment goals covered by this inventory."}</p></div>`;
     return;
   }
-  if (!data.parts.some(p => p.uid === target)) target = "";
+  const unavailableTarget = target && !data.parts.some(p => p.uid === target);
+  if (unavailableTarget) target = "";
   const runs = target ? data.runs.flatMap(r => {
     const drop = r.parts.find(p => p.uid === target);
     return drop ? [{ ...r, chance: drop.chance, parts: [drop] }] : [];
@@ -29,8 +38,9 @@ export function relicPlan(view, data, sources, target, squad) {
   const tab = (other, label) => `<a class="btn ghost" href="${esc(route(other, target))}"${sources === other ? ' aria-current="page"' : ""}>${label}</a>`;
   view.innerHTML = `<div class="page">${header}
     ${coverage}${data.foundryKnown ? "" : '<p class="callout">Foundry coverage is unknown. Listed parts may already be building.</p>'}
+    ${unavailableTarget ? '<p class="callout">This reward is not among your listed missing parts. Showing all missing parts.</p>' : ""}
     <details class="finished-goals"><summary>Missing parts (${fmt(data.parts.length)})</summary>
-      <ul>${data.parts.map(p => `<li>${esc(p.name)} - need ${fmt(p.need)} for ${p.goals.map(esc).join(", ")}</li>`).join("")}</ul></details>
+      <ul>${data.parts.map(p => `<li><a href="${esc(catalogRoute(p.uid))}">${esc(p.name)}</a> - need ${fmt(p.need)} for ${p.goals.map(esc).join(", ")}</li>`).join("")}</ul></details>
     <div class="toolbar"><label>Target <select data-part><option value="">Any missing part</option>${data.parts.map(p =>
       `<option value="${esc(p.uid)}"${target === p.uid ? " selected" : ""}>${esc(p.name)}</option>`).join("")}</select></label>
     <label>Matching relics <select data-squad>${[1,2,3,4].map(n =>
@@ -53,10 +63,12 @@ export function relicPlan(view, data, sources, target, squad) {
       const tier = r.name.split(" ")[0];
       const fissures = ["Lith", "Meso", "Neo", "Axi", "Requiem"].includes(tier)
         ? `<a href="#fissures?era=${tier}" aria-label="View fissures for ${esc(r.name)}">View fissures</a>` : "";
+      const part = r.parts.length === 1 ? r.parts[0] : null;
+      const compare = part ? `<a href="${esc(catalogRoute(part.uid))}" aria-label="Compare relics for ${esc(part.name)}">Compare relics</a>` : "";
       return `<li><div><button type="button" class="relic-name" data-relic="${esc(r.name)}">${esc(r.name)}</button>
         <small>${esc(r.refinement)} / ${sources ? (r.vaulted ? "Vaulted" : "Unvaulted") : fmt(r.owned) + " owned"}</small></div>
         <div class="run-targets">${r.parts.map(p => esc(p.name)).join(", ")}<div class="row wrap">
-          <button class="route-link" type="button" data-acquire="${esc(r.name)}">Farm relic</button>${fissures}</div></div>
+          <button class="route-link" type="button" data-acquire="${esc(r.name)}">Farm relic</button>${fissures}${compare}</div></div>
         <div class="run-chance"><b>${esc(chanceText(logMiss(r.chance, matching)))}</b><small>per run</small></div></li>`;
     }).join(""));
     shown += batch.length;

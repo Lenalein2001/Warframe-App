@@ -12,6 +12,8 @@ export function renderRewards(result, boxes, style = "detailed") {
     const item = result.items.find((candidate, i) => (candidate.slot ?? i) === k);
     if (!item) continue;
     const best = topPrice > 0 && item.price === topPrice;
+    const pin = item.goal === true ? '<svg class="goal-pin" viewBox="0 0 16 16" role="img" aria-label="Farming goal"><path fill="currentColor" d="M3 1h10v14l-5-3.5L3 15z"/></svg>' : "";
+    const name = pin + esc(item.name);
     const label = best ? '<span class="tag">Top quote</span>' : "";
     const ducats = item.ducats > 0 ? `<span class="ducats"><img src="/icons/ducats.png" alt="Ducats">${esc(item.ducats)}</span>` : "";
     if (style === "collection") {
@@ -20,7 +22,7 @@ export function renderRewards(result, boxes, style = "detailed") {
         : `<dl class="collection-counts"><div><dt>Owned</dt><dd>${esc(item.have ?? "Unknown")}</dd></div>
             <div${item.needed > 0 ? ' class="needed"' : ""}><dt>Set need</dt><dd>${esc(item.needed ?? "Unknown")}</dd></div></dl>`;
       slots.push(`<div class="slot collection${best ? " best" : ""}" style="${at(boxes[k])}">
-        <div class="name">${esc(item.name)}</div>${counts}
+        <div class="name">${name}</div>${counts}
         <div class="collection-quote"><img class="p" src="/icons/platinum.png" alt="Platinum"><b>${esc(item.price ?? "?")}</b>${label}
         ${item.vaulted === true ? '<span class="vaulted">Vaulted</span>' : ""}${ducats}</div></div>`);
       continue;
@@ -32,7 +34,7 @@ export function renderRewards(result, boxes, style = "detailed") {
       else tags.push("Awaiting sync");
       if (item.vaulted === true) tags.push(`<span class="vaulted">vaulted</span>`);
       slots.push(`<div class="slot compact${best ? " best" : ""}" style="${at(boxes[k])}">
-        <div class="top"><span class="name">${esc(item.name)}</span></div>
+        <div class="top"><span class="name">${name}</span></div>
         <div class="compact-meta"><span class="compact-price"><img src="/icons/platinum.png" alt=""><b class="plat${item.price == null ? " none" : ""}">${item.price == null ? "?" : esc(item.price)}</b></span>${label}${ducats}<span class="info">${tags.join(" | ")}</span></div></div>`);
       continue;
     }
@@ -40,7 +42,7 @@ export function renderRewards(result, boxes, style = "detailed") {
     if (item.needed > 0) info.push(`<span class="needed">needed ${esc(item.needed)}</span>`);
     if (item.vaulted === true) info.push(`<span class="vaulted">vaulted</span>`);
     slots.push(`<div class="slot${best ? " best" : ""}" style="${at(boxes[k])}">
-      <div class="top"><span class="name">${esc(item.name)}</span></div>
+      <div class="top"><span class="name">${name}</span></div>
       <div class="money"><img class="p" src="/icons/platinum.png" alt=""><span class="plat${item.price == null ? " none" : ""}">${item.price == null ? "?" : esc(item.price)}</span>${label}${ducats}</div>
       <div class="info">${info.join(" | ")}</div></div>`);
   }
@@ -50,7 +52,7 @@ export function renderRewards(result, boxes, style = "detailed") {
 const previewResult = {
   cards: 4, best: "Ash Prime Systems Blueprint",
   items: [
-    { slot: 0, name: "Ash Prime Systems Blueprint", price: 25, ducats: 65, have: 0, needed: 1 },
+    { slot: 0, name: "Ash Prime Systems Blueprint", price: 25, ducats: 65, have: 0, needed: 1, goal: true },
     { slot: 1, name: "Braton Prime Barrel", price: 4, ducats: 15, have: 2, needed: 0 },
     { slot: 2, name: "Forma Blueprint", price: 0, ducats: 0, have: 3, needed: 0 },
     { slot: 3, name: "Fragor Prime Head", price: 6, ducats: 45, have: 0, needed: 1, vaulted: true }

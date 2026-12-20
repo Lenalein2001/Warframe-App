@@ -1400,7 +1400,11 @@ public static class IntegrationTests
             File.WriteAllText(log, "");
             var settings = Settings.Defaults();
             settings["ee_log_path"] = log;
-            new StateStore(Path.Combine(directory, "state.sqlite")).Write("settings", settings);
+            var store = new StateStore(Path.Combine(directory, "state.sqlite"));
+            store.Write("settings", settings);
+            store.Write("registry", new RegistryState { Active = "one", Accounts = [
+                new() { Key = "one", Name = "Fixture", Manual = new() { Pinned = ["/A"] } }
+            ] });
             const string first = "Braton Prime Barrel", last = "Bronco Prime Barrel";
             var frames = 0;
             var runtime = new CompanionRuntime(directory, offline: true)
@@ -1434,6 +1438,7 @@ public static class IntegrationTests
                 runtime.OverlayUpdated += (_, result) => updated.TrySetResult(result);
                 runtime.OverlayHidden += () => Interlocked.Increment(ref hidden);
                 runtime.StartGameWatcher();
+                if (scenario == "two cards") runtime.LogSignal(new("login", "Fixture", "1234567890abcdef12345678", Historical: true));
                 var elapsed = System.Diagnostics.Stopwatch.StartNew();
                 var partial = scenario is "unreadable slot without ready event" or "late ready event";
                 File.AppendAllText(log, partial ? "OpenVoidProjectionRewardScreen\n" : "ProjectionRewardChoice.lua: Got rewards\n");
@@ -1451,6 +1456,8 @@ public static class IntegrationTests
                 Check(frames == (partial || scenario == "late label" ? 2 : 1) && runtime.History.Entries.Count == 1 &&
                     items.Select(i => J.S(i, "name")).SequenceEqual(expected) &&
                     items.Select(i => J.N(i, "slot", -1)).SequenceEqual(slots), "A reward was skipped, shifted, or recorded twice");
+                Check(items.All(i => J.B(i["goal"]) == (scenario == "two cards" && J.S(i, "uid") == "/A")
+                    && i["needed"] == null && i["have"] == null), "Reward goals or quantities leaked from an unconfirmed profile");
                 if (scenario == "late ready event")
                 {
                     var hidesBefore = Volatile.Read(ref hidden);

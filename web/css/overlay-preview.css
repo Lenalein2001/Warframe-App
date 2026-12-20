@@ -47,6 +47,7 @@
   min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
 .scan-hud .name { flex: 1; font: 600 calc(15 * var(--u))/1.15 Rajdhani, sans-serif; }
+.scan-hud .goal-pin { width: .85em; height: .85em; vertical-align: -.05em; margin-right: .25em; color: var(--hud-good); }
 .scan-hud .tag { flex: none; padding-inline: calc(4 * var(--u)); border: 1px solid var(--hud-line); border-radius: 3px; color: var(--hud-price); font: 600 calc(11 * var(--u))/1.15 Rajdhani,sans-serif; }
 .scan-hud .plat { font: 700 calc(26 * var(--u))/1 Rajdhani,sans-serif; color: var(--hud-price); }
 .scan-hud .plat::after { content: none; }

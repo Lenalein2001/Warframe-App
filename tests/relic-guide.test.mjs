@@ -40,6 +40,23 @@ test("rarity order follows the selected frame and preserves one row per relic", 
   assert.equal(select({ frame: "*", sort: "rare", q: "A10" })[0].spotlight[0].frame, "Nova Prime");
 });
 
+test("needed-drop ranking uses only the matching rewards and retains the unrestricted relic count", () => {
+  const blade = reward("weapon", "Prime Blade", "Rare");
+  const catalog = [
+    { ...rows[0], needsCount: 3, rewards: [{ ...blade, needed: 2, have: 2 }, ...rows[0].rewards] },
+    { ...rows[1], needsCount: 1, rewards: [{ ...blade, needed: 2, have: 1 }, ...rows[1].rewards] },
+    { ...rows[2], needsCount: null, rewards: [{ ...blade, needed: null, have: 0 }] }
+  ];
+  const rank = filters => filterRelics(catalog, frames, { q: "", sort: "need", ...filters }, new Map());
+  assert.deepEqual(rank({}).map(r => r.needed), [3, 1, null]);
+  const search = rank({ q: "blade" });
+  assert.deepEqual(search.map(r => [r.relic.name, r.needed]), [["Lith A2", 1], ["Lith A10", 0], ["Meso B1", null]]);
+  assert.equal(search[0].hits[0].missing, 1);
+  assert.equal(search.at(-1).hits[0].missing, null);
+  assert.equal(rank({ q: "Lith A10" })[0].needed, 3);
+  assert.equal(rank({ frame: "Ash Prime", rarity: "Rare" })[0].needed, 1);
+});
+
 test("owned refinement and stack size combine with reward and fissure filters", () => {
   const catalog = rows.map((row, i) => ({ ...row, counts: [
     { Radiant: 2, Intact: 25 }, { Radiant: 5 }, { Radiant: 7 },
@@ -153,6 +170,7 @@ function surface(t) {
   globalThis.document = { querySelector: element, querySelectorAll: () => [] };
   globalThis.window = {};
   globalThis.location = { hash: "#relics" };
+  globalThis.history = { replaceState: (_, __, hash) => { location.hash = hash; } };
   t.mock.method(globalThis, "setInterval", () => 0);
   return { view: { querySelector: element, querySelectorAll: () => [] }, element };
 }
@@ -264,6 +282,7 @@ test("refinement controls show held copies, recover from no matching stacks and 
   const change = (el, value) => el.onchange({ target: { value } });
   change(element("[data-sort]"), "copies");
   change(refinement, "Radiant");
+  assert.equal(element("[data-owned]").checked, true);
   assert.equal(count.textContent, "2 relics / 7 Radiant copies held");
   assert.ok(list.innerHTML.indexOf("Lith T2") < list.innerHTML.indexOf("Lith T1"));
   assert.doesNotMatch(list.innerHTML, /Lith T3/);
@@ -276,6 +295,7 @@ test("refinement controls show held copies, recover from no matching stacks and 
   assert.equal(count.textContent, "3 relics / 21 copies held");
   assert.equal(refinement.value, "");
   assert.equal(focused, true);
+  assert.equal(element("[data-owned]").checked, false);
   change(refinement, "Radiant");
   data = { ...data, accountKey: "no-inventory", inventoryKnown: false, pending: 0 };
   app.state.account.key = data.accountKey;
@@ -284,6 +304,64 @@ test("refinement controls show held copies, recover from no matching stacks and 
   assert.doesNotMatch(view.innerHTML, /Most copies/);
   assert.equal(count.textContent, "3 relics");
   assert.doesNotMatch(list.innerHTML, /None held|12 Intact|6 Radiant/);
+});
+
+test("clearing Only mine clears the owned refinement while preserving linked era, target and reward display controls", async t => {
+  const { view, element } = surface(t);
+  const { default: relics } = await import("../web/js/pages/relics.js");
+  const catalog = [{ name: "Lith T1", counts: { Radiant: 1 }, total: 1 }, { name: "Lith T2", counts: {}, total: 0 }]
+    .map(r => ({ ...r, era: "Lith", ev: {}, rewards: [{ ...reward("blade", "Prime Blade", "Rare"), needed: 2, have: 1 }] }));
+  const data = { accountKey: "scope-controls", inventoryKnown: true, relics: catalog, rotation: { available: false } };
+  const calls = [];
+  globalThis.fetch = async path => {
+    calls.push(path);
+    return { ok: true, json: async () => ({ ...data, relics: path.includes("owned=1") ? catalog.slice(0, 1) : catalog }) };
+  };
+  const app = { state: { account: { key: data.accountKey } }, every() {}, refresh: () => relics.render(view, new URLSearchParams(location.hash.split("?")[1]), app) };
+  location.hash = "#relics?fit=Lith&scope=all";
+  await app.refresh();
+  const list = element("[data-list]"), refinement = element("[data-refinement]"), owned = element("[data-owned]");
+  assert.match(list.innerHTML, /<details>/);
+  element("[data-rewards]").onchange({ target: { checked: true } });
+  assert.equal((list.innerHTML.match(/<details open>/g) ?? []).length, 2);
+  element("[data-search]").oninput({ target: { value: "blade" } });
+  assert.match(list.innerHTML, /<span class="pill">Needed<\/span>/);
+  refinement.onchange({ target: { value: "Radiant" } });
+  assert.equal(owned.checked, true);
+  assert.doesNotMatch(list.innerHTML, /Lith T2/);
+  owned.onchange({ target: { checked: false } });
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(location.hash, "#relics?fit=Lith&scope=all&q=blade");
+  assert.equal(owned.checked, false);
+  assert.match(view.innerHTML, /data-refinement><option value="" selected>Any refinement/);
+  assert.match(view.innerHTML, /data-search[^>]+value="blade"/);
+  assert.match(view.innerHTML, /data-rewards type="checkbox" checked/);
+  assert.match(list.innerHTML, /Lith T2/);
+  assert.deepEqual(calls, ["/api/relics/guide", "/api/relics/guide"]);
+});
+
+test("expanded rewards show each selected drop chance and hide shortages until the sync settles", async t => {
+  const { view, element } = surface(t);
+  const { default: relics } = await import("../web/js/pages/relics.js");
+  const relic = { name: "Lith T3", era: "Lith", ev: {}, counts: { Flawless: 1 }, total: 1, needsCount: 1,
+    rewards: [
+      { ...reward("blade", "Prime Blade", "Rare"), needed: 3, have: 1, held: 1, chance: { Flawless: 6 } },
+      { ...reward("handle", "Prime Handle", "Common"), needed: null, have: 0, held: 0, chance: { Flawless: -1 } }
+    ] };
+  const data = { accountKey: "reward-list", inventoryKnown: true, relics: [relic], rotation: { available: false } };
+  globalThis.fetch = async () => ({ ok: true, json: async () => data });
+  const app = { state: { account: { key: data.accountKey } }, every() {}, refresh() {} };
+  const render = () => relics.render(view, new URLSearchParams(), app);
+  await render();
+  element("[data-rewards]").onchange({ target: { checked: true } });
+  element("[data-refinement]").onchange({ target: { value: "Flawless" } });
+  const list = element("[data-list]");
+  assert.match(list.innerHTML, /Prime Blade - Rare, Flawless 6%, 1 held, <strong>2 needed/);
+  assert.match(list.innerHTML, /Prime Handle - Common, Flawless odds unknown, 0 held<\/li>/);
+  data.pending = 1;
+  await render();
+  assert.doesNotMatch(list.innerHTML, /\d needed|>Needed</);
+  assert.match(list.innerHTML, /Flawless 6%/);
 });
 
 test("selected refinement scopes displayed chances, stack size and odds hints", async t => {
@@ -314,6 +392,118 @@ test("selected refinement scopes displayed chances, stack size and odds hints", 
   assert.match(list.innerHTML, /across 7 copies/);
   assert.match(list.innerHTML, /Intact 2%/);
   assert.match(list.innerHTML, /relic-refinement-grid/);
+});
+
+test("planner links target a reward by exact ID and preserve public drop comparisons across inventory changes", async t => {
+  const { view, element } = surface(t);
+  const { default: relics } = await import("../web/js/pages/relics.js");
+  const weapon = { ...reward("/blade&A", "Prime Blade", "Rare"), needed: 2, have: 1, chance: { Intact: 2, Radiant: 10 } };
+  const catalog = [
+    { name: "Lith T1", rewards: [weapon, { ...reward("ash-bp", "Ash Prime Blueprint", "Common"), chance: { Intact: 25.33, Radiant: 16.67 } }] },
+    { name: "Lith T2", rewards: [{ ...weapon, uid: "/blade&B" }] }
+  ].map(r => ({ ...r, era: "Lith", counts: { Intact: 2, Radiant: 1 }, total: 3, ev: {}, needsCount: 1 }));
+  let data = { accountKey: "exact", inventoryKnown: true, relics: catalog, frames, rotation: { available: false } };
+  globalThis.fetch = async path => {
+    assert.equal(path, "/api/relics/guide");
+    return { ok: true, json: async () => data };
+  };
+  location.hash = "#relics?scope=all&reward=%2Fblade%26A&squad=4&show=sources";
+  const app = { state: { account: { key: data.accountKey } }, every() {}, refresh() {} };
+  const rerender = () => relics.render(view, new URLSearchParams(location.hash.split("?")[1]), app);
+  await rerender();
+  const list = element("[data-list]"), plan = element("[data-plan]"), target = element("[data-reward-target]");
+  assert.match(target.innerHTML, /Prime Blade/);
+  assert.equal(plan.href, "#farming?plan=relics&part=%2Fblade%26A&squad=4&show=sources");
+  assert.match(list.innerHTML, /Lith T1/);
+  assert.match(list.innerHTML, /relic-odds.*Radiant 10%/);
+  assert.doesNotMatch(list.innerHTML, /Lith T2|relic-odds.*26\.67%/);
+  assert.match(list.innerHTML, /<span class="pill">Needed<\/span>/);
+  data = { ...data, pending: 1 };
+  await rerender();
+  assert.doesNotMatch(list.innerHTML, /relic-odds|<span class="pill">Needed<\/span>/);
+  assert.match(list.innerHTML, /Radiant<\/span><strong>10%/);
+  app.state.account.key = "exact-unknown";
+  data = { ...data, accountKey: "exact-unknown", inventoryKnown: false, pending: 0 };
+  await rerender();
+  assert.match(view.innerHTML, /Browsing the catalog/);
+  assert.doesNotMatch(list.innerHTML, /Lith T2|Radiant copies held|None held|relic-odds|<span class="pill">Needed<\/span>/);
+  assert.match(list.innerHTML, /Radiant<\/span><strong>10%/);
+  assert.equal(plan.href, "#farming?plan=relics&part=%2Fblade%26A&squad=4&show=sources");
+  element("[data-search]").focus = () => {};
+  target.onclick({ target: { closest: s => s === "[data-clear-reward]" ? {} : null } });
+  assert.equal(target.hidden, true);
+  assert.match(list.innerHTML, /Lith T2/);
+  assert.equal(new URLSearchParams(location.hash.split("?")[1]).has("reward"), false);
+  assert.equal(new URLSearchParams(plan.href.split("?")[1]).has("part"), false);
+});
+
+test("farming goal matches exact equipment components, including owned odds and unavailable inventory", async t => {
+  const { view, element } = surface(t);
+  const { default: relics } = await import("../web/js/pages/relics.js");
+  location.hash = "#relics?scope=all&equipment=%2FBronco%26Prime&from=board&part=wrong&frame=Ash+Prime";
+  const barrel = { ...reward("bronco-barrel", "Bronco Prime Barrel", "Rare"), chance: { Intact: 2, Radiant: 10 }, needed: 2, have: 1 };
+  const blueprint = { ...reward("bronco-bp", "Bronco Prime Blueprint", "Common"), chance: { Intact: 25.33, Radiant: 16.67 } };
+  const akbronco = { ...reward("akbronco-bp", "Akbronco Prime Blueprint", "Rare"), chance: { Intact: 2, Radiant: 10 } };
+  const catalog = [{ name: "Lith T1", rewards: [barrel, blueprint, akbronco] }, { name: "Lith T2", rewards: [akbronco] }]
+    .map(r => ({ ...r, era: "Lith", counts: { Intact: 1, Radiant: 2 }, total: 3, ev: {}, needsCount: 1 }));
+  let data = { accountKey: "goal-search", inventoryKnown: true, relics: catalog,
+    equipment: { name: "Bronco Prime", parts: [{ ...barrel, missing: 1 }, { ...blueprint, missing: 0 }] }, rotation: { available: false } };
+  globalThis.fetch = async path => { assert.equal(path, "/api/relics/guide?equipment=%2FBronco%26Prime"); return { ok: true, json: async () => data }; };
+  const app = { state: { account: { key: data.accountKey } }, every() {}, refresh() {} };
+  const render = () => relics.render(view, new URLSearchParams(location.hash.split("?")[1]), app);
+  await render();
+  const list = element("[data-list]"), target = element("[data-reward-target]");
+  assert.match(target.innerHTML, /Bronco Prime/);
+  assert.match(target.innerHTML, /data-clear-equipment/);
+  assert.match(view.innerHTML, /href="#farming">Farming board/);
+  assert.match(list.innerHTML, /Lith T1/);
+  assert.match(list.innerHTML, /Intact 27\.33%/);
+  assert.match(list.innerHTML, /Radiant 26\.67%/);
+  assert.doesNotMatch(list.innerHTML, /Lith T2|37\.33%|36\.67%|<strong>Akbronco Prime Blueprint/);
+  assert.equal(new URLSearchParams(element("[data-plan]").href.split("?")[1]).has("part"), false);
+  const missing = element("[data-missing]"), parts = element("[data-parts]");
+  assert.equal(missing.disabled, false);
+  assert.equal(element("[data-missing-label]").textContent, "Missing parts");
+  assert.match(parts.innerHTML, /Barrel \(needed\)/);
+  missing.onchange({ target: { checked: true } });
+  assert.match(list.innerHTML, /Radiant 10%/);
+  assert.doesNotMatch(list.innerHTML, /Radiant 26\.67%/);
+  missing.onchange({ target: { checked: false } });
+  parts.querySelectorAll = () => [];
+  parts.onclick({ target: { closest: () => ({ dataset: { framePart: "bronco-bp" } }) } });
+  assert.match(location.hash, /component=bronco-bp/);
+  assert.match(element("[data-plan]").href, /part=bronco-bp/);
+  await render();
+  assert.match(list.innerHTML, /Bronco Prime Blueprint/);
+  assert.doesNotMatch(list.innerHTML, /<strong>Bronco Prime Barrel/);
+  parts.onclick({ target: { closest: () => ({ dataset: { framePart: "" } }) } });
+  data = { ...data, pending: 1 };
+  await render();
+  assert.equal(missing.disabled, true);
+  assert.doesNotMatch(parts.innerHTML, /\(needed\)/);
+  assert.doesNotMatch(list.innerHTML, /relic-odds|Lith T2|<span class="pill">Needed<\/span>/);
+  app.state.account.key = "new-goal-account";
+  data = { ...data, accountKey: "new-goal-account", inventoryKnown: false, pending: 0 };
+  await render();
+  assert.match(view.innerHTML, /Browsing the catalog/);
+  assert.match(list.innerHTML, /Bronco Prime Barrel/);
+  assert.doesNotMatch(list.innerHTML, /Lith T2|relic-odds|None held|<span class="pill">Needed<\/span>/);
+  data = { ...data, equipment: null };
+  await render();
+  assert.match(list.innerHTML, /This equipment is unavailable in the catalog/);
+  assert.doesNotMatch(list.innerHTML, /Lith T1|Lith T2/);
+  let focused = false;
+  element("[data-search]").focus = () => { focused = true; };
+  target.onclick({ target: { closest: s => s === "[data-clear-equipment]" ? {} : null } });
+  assert.equal(target.hidden, true);
+  assert.equal(focused, true);
+  assert.match(list.innerHTML, /Lith T2/);
+  const cleared = new URLSearchParams(location.hash.split("?")[1]);
+  assert.equal(cleared.has("equipment"), false);
+  assert.equal(cleared.has("part"), false);
+  assert.equal(cleared.has("frame"), false);
+  assert.equal(cleared.has("component"), false);
+  assert.equal(parts.hidden, true);
 });
 
 test("fissures link to the full compatible catalog across modes, including Void Storms", async t => {
