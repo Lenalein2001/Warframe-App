@@ -184,6 +184,32 @@ int main(int argc, char** argv) {
     check(wfc_label_kind(strip, 2, 2, 9)==1); // Last pixel, one level of contrast.
     strip[15] = 196;
     check(wfc_label_kind(strip, 2, 2, 9)==2 && strip[15]==196);
+    {
+        constexpr int stride = 24*4 + 8;
+        std::array<std::uint8_t, stride*27> name{};
+        auto gold = [&](int x, int y) {
+            auto p = name.data() + (y+5)*stride + x*4;
+            p[0]=92; p[1]=169; p[2]=196;
+        };
+        // A 1 and a narrow 0. Check padding, ambiguous shapes and segmentation.
+        for (int y=0; y<14; ++y) gold(5,y);
+        for (int x=3; x<9; ++x) gold(x,13);
+        gold(3,0); gold(4,0);
+        for (int x=13; x<19; ++x) { gold(x,0); gold(x,13); }
+        for (int y=1; y<13; ++y) { gold(12,y); gold(19,y); }
+        const auto before = name;
+        auto scan = [&]{ return wfc_owner_digits(name.data(),24,27,stride,2); };
+        check(scan()==(1ull | (1ull<<33)) && before==name);
+        check(!wfc_owner_digits(nullptr,24,27,stride,2) && !wfc_owner_digits(name.data(),24,27,90,2));
+        check(!wfc_owner_digits(name.data(),24,27,stride,3) && !wfc_owner_digits(name.data(),24,27,stride,33));
+        gold(7,0); gold(8,0); // capital I
+        check(scan()==(1ull<<33));
+        gold(16,6);
+        check(!scan());
+        name=before;
+        gold(1,1);
+        check(!scan());
+    }
     std::uint8_t strokes[]{92,169,196,0, 32,109,136,0, 155,155,155,0, 0,0,255,0, 23};
     check(wfc_prepare_bgra(strokes, 4, 1, 17, 7)==1);
     check(strokes[0]==0 && strokes[3]==255 && strokes[4]==0 && strokes[8]==255 && strokes[12]==255 && strokes[16]==23);

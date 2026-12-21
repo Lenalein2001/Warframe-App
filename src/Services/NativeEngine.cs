@@ -50,6 +50,16 @@ public static class NativeEngine
     }
     [DllImport("warframe_native", EntryPoint = "wfc_label_kind", CallingConvention = CallingConvention.Cdecl)]
     private static extern int LabelKindNative(nint pixels, int width, int height, int stride);
+    internal static ulong OwnerDigits(SKBitmap frame, SKRectI area, int length)
+    {
+        using var crop = new SKBitmap();
+        if (frame.ColorType != SKColorType.Bgra8888 || !frame.ExtractSubset(crop, area)) return 0;
+        var digits = OwnerDigitsNative(crop.GetPixels(), crop.Width, crop.Height, crop.RowBytes, length);
+        GC.KeepAlive(crop);
+        return digits;
+    }
+    [DllImport("warframe_native", EntryPoint = "wfc_owner_digits", CallingConvention = CallingConvention.Cdecl)]
+    private static extern ulong OwnerDigitsNative(nint pixels, int width, int height, int stride, int length);
     public static void Prepare(SKBitmap bitmap, int variant)
     {
         if (bitmap.ColorType != SKColorType.Bgra8888) throw new ArgumentException("OCR requires BGRA pixels.");

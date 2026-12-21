@@ -160,12 +160,12 @@ internal static class RewardOcr
                 }
             }
         }
-        if (!neutral && labels[0].Width < 160)
+        if (!neutral)
         {
             var gaps = Enumerable.Range(0, labels.Length).Where(i => exact[i] == null).ToArray();
-            if (gaps.Length is 1 or 2)
+            if (gaps.Length == 1 || (gaps.Length == 2 && labels[0].Width < 160))
             {
-                var reads = await ReadSmallGaps(frame, labels, gaps, cancellation);
+                var reads = await ReadGaps(frame, labels, gaps, cancellation);
                 if (reads != null && !MergeGapReads(exact, gaps, reads, matcher)) return null;
                 if (exact.All(s => s != null)) return exact;
             }
@@ -173,9 +173,9 @@ internal static class RewardOcr
         return exact.Length > 1 && exact.Count(string.IsNullOrEmpty) == 1 ? exact : null;
     }, cancellation);
 
-    // At low resolution try a tighter crop on just the missing cards.
-    // One Windows OCR sheet holds up to four strips, grouped by filter.
-    private static async Task<string[]?> ReadSmallGaps(SKBitmap frame, SKRectI[] labels, int[] gaps, CancellationToken cancellation)
+    // Retry an isolated gap before starting Tesseract. Tiny cards can also
+    // benefit from two filters per gap when two names are missing.
+    private static async Task<string[]?> ReadGaps(SKBitmap frame, SKRectI[] labels, int[] gaps, CancellationToken cancellation)
     {
         const int padding = 16, width = 384, height = 80, stride = height + 2 * padding;
         int[] filters = gaps.Length == 1 ? [7, 6, 4, 8] : [7, 6];
@@ -315,11 +315,11 @@ internal static class RewardOcr
         if (cards is < 1 or > 4 || !(unit is >= .4 and <= 6) || string.IsNullOrWhiteSpace(player)) return null;
         using var limit = CancellationTokenSource.CreateLinkedTokenSource(cancellation);
         limit.CancelAfter(900);
+        var areas = new SKRectI[cards];
+        var localSlot = -1;
         string[]? fast = null;
         try
         {
-            var areas = new SKRectI[cards];
-            var localSlot = -1;
             for (var i = 0; i < cards; i++)
             {
                 var center = frame.Width / 2.0 + (i - (cards - 1) / 2.0) * 242 * unit;
@@ -343,17 +343,18 @@ internal static class RewardOcr
             var reads = new List<string[]>();
             if (OperatingSystem.IsWindows())
             {
-                // The narrow gold mask often erases dim names completely.
-                // Try edge contrast and luminance before launching Tesseract.
-                foreach (var (normal, highlighted, scale) in new[] { (7, 9, 2d), (8, 0, 2.5), (0, 0, 1.75) })
+                // Start with smaller edge and luminance sheets. The narrow
+                // gold mask often erases dim strokes in small names.
+                foreach (var (normal, highlighted, scale) in new[] { (8, 8, 2d), (0, 0, 1.75), (7, 9, 2d), (8, 0, 2.5) })
                 {
+                    if (reads.Count == 3 && fast == null) break;
                     limit.Token.ThrowIfCancellationRequested();
                     var pass = await ReadPlayerSheet(frame, areas, localSlot, normal, highlighted, scale / unit, limit.Token);
                     if (pass == null) break;
                     reads.Add(pass);
                     if (reads.Count < 2) continue;
                     fast = OwnerNames(reads, localSlot, player);
-                    if (fast != null && fast.All(s => s.Length > 0)) return fast;
+                    if (fast != null && fast.All(s => s.Length > 0)) return RefineNames(fast);
                 }
             }
 
@@ -373,15 +374,40 @@ internal static class RewardOcr
                 for (var i = 0; i < missing.Length; i++) row[missing[i]] = pass[i];
                 reads.Add(row);
             }
-            return OwnerNames(reads, localSlot, player);
+            return RefineNames(OwnerNames(reads, localSlot, player));
         }
         catch (Exception e) when (e is IOException or Core.InventoryException or OperationCanceledException or
             System.ComponentModel.Win32Exception or UnauthorizedAccessException)
         {
             // Fallback failure doesn't invalidate names already confirmed by
-            // both Windows passes. Cancellation by a screen change still wins.
-            return cancellation.IsCancellationRequested ? null : fast;
+            // Windows OCR. Cancellation by a screen change still wins.
+            return cancellation.IsCancellationRequested ? null : RefineNames(fast);
         }
+
+        // Only refine an agreed spelling within its lookalike family.
+        // This cannot establish the local identity or resolve a slot conflict.
+        string[]? RefineNames(string[]? names)
+        {
+            if (names == null) return null;
+            for (var i = 0; i < names.Length; ++i)
+            {
+                if (i == localSlot || names[i].AsSpan().IndexOfAny("iIlLoO") < 0 || !names[i].All(char.IsAscii)) continue;
+                var digits = NativeEngine.OwnerDigits(frame, areas[i], names[i].Length);
+                if (digits != 0) names[i] = RestoreDigits(names[i], digits);
+            }
+            return names;
+        }
+    }
+
+    internal static string RestoreDigits(string name, ulong digits)
+    {
+        var result = name.ToCharArray();
+        for (int i = 0; i < result.Length; ++i)
+        {
+            if (result[i] is 'I' or 'i' or 'l' or 'L' && (digits & (1UL << i)) != 0) result[i] = '1';
+            if (result[i] is 'O' or 'o' && (digits & (1UL << (32 + i))) != 0) result[i] = '0';
+        }
+        return new string(result);
     }
 
     private static async Task<string[]?> ReadPlayerSheet(SKBitmap frame, SKRectI[] areas, int localSlot,
@@ -416,20 +442,25 @@ internal static class RewardOcr
         }
         if (!passes.Any(row => string.Equals(row[localSlot], player, StringComparison.OrdinalIgnoreCase))) return null;
         var hints = new string[passes[0].Length];
-        var seen = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        var conflicts = new HashSet<string>(StringComparer.Ordinal);
         for (var i = 0; i < hints.Length; i++)
         {
             if (i == localSlot) { hints[i] = "You"; continue; }
             var groups = passes.Select(row => row[i])
                 .Where(s => s.Length is >= 2 and <= 32 && s.All(Valid))
                 .GroupBy(s => s, StringComparer.OrdinalIgnoreCase).ToArray();
+            // Count repeated evidence even in an unresolved slot. If one
+            // slot alternates between R1ver and River, a second slot reading
+            // River consistently still cannot safely claim that name.
+            foreach (var family in groups.GroupBy(g => Fold(g.Key)))
+                if (family.Sum(g => g.Count()) >= 2 && !seen.Add(family.Key))
+                    conflicts.Add(family.Key);
             var candidates = groups.Where(g => g.Count() >= 2).ToArray();
             if (candidates.Length != 1) { hints[i] = ""; continue; }
             var name = candidates[0].Key;
             if (name.Equals(player, StringComparison.OrdinalIgnoreCase) ||
                 name.Equals("You", StringComparison.OrdinalIgnoreCase)) return null;
-            // OCR can turn R1ver into River. Suppress both conflicting picks
-            // without discarding a separately verified teammate.
             var key = Fold(name);
             // A damaged fragment can veto a bare pair, but shouldn't erase
             // a third confirmation. A valid lookalike always vetoes the slot.
@@ -439,9 +470,10 @@ internal static class RewardOcr
                 hints[i] = "";
                 continue;
             }
-            if (seen.TryAdd(key, i)) hints[i] = name;
-            else hints[i] = hints[seen[key]] = "";
+            hints[i] = name;
         }
+        for (var i = 0; i < hints.Length; i++)
+            if (i != localSlot && conflicts.Contains(Fold(hints[i]))) hints[i] = "";
         return hints.Length == 1 || hints.Count(s => s.Length > 0) > 1 ? hints : null;
     }
 

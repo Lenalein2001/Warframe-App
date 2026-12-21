@@ -32,12 +32,29 @@ public static class ServiceTests
             Equal("|You||Snow", string.Join('|', RewardOcr.OwnerNames([collision, collision], 1, "Player")!));
             string[] similar = ["River", "Player", "R1ver", "Snow"];
             Equal("|You||Snow", string.Join('|', RewardOcr.OwnerNames([similar, similar], 1, "Player")!));
+            Equal("|You||Snow", string.Join('|', RewardOcr.OwnerNames([collision, similar], 1, "Player")!));
+            Equal("|You||Snow", string.Join('|', RewardOcr.OwnerNames(
+                [collision, ["R1ver", "Player", "River", "Snow"]], 1, "Player")!));
+            Equal("River|You||Snow", string.Join('|', RewardOcr.OwnerNames(
+                [similar, ["River", "Player", "", "Snow"]], 1, "Player")!));
             Equal("|You||Snow", string.Join('|', RewardOcr.OwnerNames(
                 [collision, collision, ["R1ver", "Player", "Rlver", "Snow"]], 1, "Player")!));
             Equal("You||Snow", string.Join('|', RewardOcr.OwnerNames(
                 [["Player", "River", "Snow"], ["Player", "River", "Snow"], ["", "R!1ver", "Sn ow"]], 0, "Player")!));
             Equal("You||Snow", string.Join('|', RewardOcr.OwnerNames(
                 [["Player", "River", "Snow"], ["Player", "River", "Snow"], ["", "River", "Snow"], ["", "R1ver", "Sno,v"]], 0, "Player")!));
+        });
+        test("Only matching numeral shapes refine a confirmed owner spelling", () =>
+        {
+            Equal("R1ver", RewardOcr.RestoreDigits("River", 1UL << 1));
+            Equal("B00m", RewardOcr.RestoreDigits("BOom", 6UL << 32));
+            Equal("Flux-01", RewardOcr.RestoreDigits("Flux-Ol", (1UL << 37) | (1UL << 6)));
+            Equal("Lily", RewardOcr.RestoreDigits("Lily", 15UL << 32));
+            Equal("Moon", RewardOcr.RestoreDigits("Moon", 15UL));
+            Equal("River", RewardOcr.RestoreDigits("River", 0));
+            Equal("Rider-22", RewardOcr.RestoreDigits("Rider-22", 0b11000000));
+            Equal(new string('a', 31) + '0', RewardOcr.RestoreDigits(new string('a', 31) + 'o', 1UL << 63));
+            Equal(true, RewardOcr.OwnerNames([["River", "Snow"], ["River", "Snow"]], 0, "R1ver") == null);
         });
         test("The last letter before a split badge stays in the owner crop", () =>
         {

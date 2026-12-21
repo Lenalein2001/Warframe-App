@@ -48,6 +48,71 @@ std::int64_t wfc_find(const std::uint8_t* data, std::size_t size, const std::uin
 static bool valid(const void* p, int w, int h, int stride) noexcept {
     return p && w > 0 && h > 0 && w <= 16384 && h <= 16384 && stride >= w * 4 && stride <= 262144 && std::int64_t(w) * h <= 40000000;
 }
+// Match only isolated, full-height numerals on a teammate's gold name.
+// Low bits mark ones, high bits mark zeroes. A fused glyph, a clipped
+// character or stray foreground usually invalidates the entire alignment.
+static std::uint64_t owner_digits(const std::uint8_t* pixels, int w, int h, int stride, int count, int threshold) noexcept {
+    auto ink = [&](int x, int y) {
+        const auto p = pixels + std::size_t(y)*stride + x*4;
+        return p[2] > p[1] && p[1]-p[0] >= threshold && p[2] >= 100;
+    };
+    auto blank = [&](int x) {
+        for (int y=0; y<h; ++y) if (ink(x,y)) return false;
+        return true;
+    };
+    std::uint64_t result = 0;
+    int index = 0;
+    for (int x=0; x<w;) {
+        if (blank(x)) { ++x; continue; }
+        if (index >= count || x == 0) return 0;
+        const int left = x;
+        while (x<w && !blank(x)) ++x;
+        if (x==w) return 0;
+        const int slot = index++, width = x-left;
+        int top=h, bottom=-1;
+        for (int u=left; u<x; ++u) for (int y=0; y<h; ++y) if (ink(u,y)) {
+            top=std::min(top,y);
+            bottom=std::max(bottom,y);
+        }
+        const int height=bottom-top+1;
+        if (height<10 || height*100<h*46 || height*100>h*58 || width*100<height*39 || width*100>height*63) continue;
+        // A 1 has a central stem, a left flag and a wide foot. An i has
+        // a gap, and a capital I either has two bars or no foot.
+        int foot=0, flag=0;
+        bool stem=true, ring=true;
+        for (int y=0; y<height; ++y) {
+            int first=width, last=-1, filled=0;
+            for (int u=0; u<width; ++u) if (ink(left+u,top+y)) {
+                first=std::min(first,u);
+                last=u;
+                ++filled;
+            }
+            if (!filled) { stem=ring=false; break; }
+            if (y<height/3) {
+                if (last*4>=width*3) stem=false;
+                flag=std::max(flag,last-first+1);
+            }
+            if (y>=height-height/5) foot=std::max(foot,filled);
+            if (y>=height/3 && y<height-height/5 &&
+                (first<width/4 || last*4>=width*3 || filled*2>width)) stem=false;
+            if (y>=height/4 && y<height-height/4 &&
+                (first>width/5 || last<width-1-width/5 || filled*4>width*3 || ink(left+width/2,top+y))) ring=false;
+            if ((y==0 || y==height-1) && (first==0 || last==width-1 || filled<2)) ring=false;
+        }
+        if (stem && flag*5>=width*2 && foot*5>=width*4) result |= std::uint64_t(1)<<slot;
+        if (ring && width*100>=height*51) result |= std::uint64_t(1)<<(32+slot);
+    }
+    return index==count ? result : 0;
+}
+
+std::uint64_t wfc_owner_digits(const std::uint8_t* pixels, int w, int h, int stride, int count) noexcept {
+    if (!valid(pixels,w,h,stride) || count<2 || count>32 || h<20 || h>168 || w>1536) return 0;
+    // Keep the antialiased edges of fine strokes, but require agreement
+    // when the foreground threshold moves from roughly 1/3 to 2/5 of gold.
+    const auto shapes = owner_digits(pixels,w,h,stride,count,25);
+    return shapes ? shapes & owner_digits(pixels,w,h,stride,count,32) : 0;
+}
+
 int wfc_label_kind(const std::uint8_t* pixels, int w, int h, int stride) noexcept {
     if (!valid(pixels, w, h, stride)) return -1;
     // Only skip a strip if every RGB pixel is identical. A single faint
