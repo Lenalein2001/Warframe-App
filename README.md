@@ -67,7 +67,7 @@ The optional reward and Riven overlays read pixels locally. When game-window cap
 
 On Windows, you can save samples from automatic scans while Warframe is in front. Select your in-game account and click **Start saving** for one of these options.
 
-- **Save reward names for OCR training** saves up to 200 individual item labels in `ocr-reward-names`. It excludes the player rows and skips duplicate images.
+- **Save reward names for OCR training** saves up to 2,000 individual item labels in `ocr-reward-names`. It excludes the player rows and skips duplicate images.
 - **Save reward samples for testing** saves up to 20 reward strips in `ocr-samples`, **including visible player names** even with owner hints off. The rest of each PNG is black.
 
 Saving stops when you click **Stop saving**, switch accounts, close the game or quit the app. Files stay in the local folder shown in Settings until you move or delete them. The app never uploads them.

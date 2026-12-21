@@ -22,14 +22,14 @@ function fixture(routeName = "rewards/samples") {
 test("reward name collection is separate from the player strip control", async () => {
   const f = fixture("rewards/name-samples");
   await f.init;
-  Object.assign(f.state, { busy: true, limit: 200 });
+  Object.assign(f.state, { busy: true, count: 200, limit: 2000 });
   await f.poll();
   assert.equal(f.button.disabled, true);
   assert.match(f.status.textContent, /other sample/);
   f.state.busy = false;
   await f.poll();
   await f.button.onclick();
-  assert.match(f.status.textContent, /Saving. 0 of 200/);
+  assert.equal(f.status.textContent, "Saving. 200 of 2000 saved.");
   assert.deepEqual(f.writes, [{ enabled: true, accountKey: "A" }]);
 });
 

@@ -6,7 +6,7 @@ namespace WarframeCompanion.Services;
 internal static class RewardSampleStore
 {
     internal const int Limit = 20;
-    internal const int NameLimit = 200;
+    internal const int NameLimit = 2_000;
     internal static string Folder(bool namesOnly) => namesOnly ? "ocr-reward-names" : "ocr-samples";
     private static readonly object Gate = new();
 

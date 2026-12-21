@@ -223,7 +223,7 @@ export default {
         <div id="rewardPreview" aria-label="Sample rewards">${overlay?.renderRewardPreview(s.reward_overlay_style, s.reward_owner_hints, s.overlay_position, s.reward_highlight) ?? ""}</div>
         ${number("overlay_seconds", "Maximum display time (seconds)", "The panels close with the reward screen.", { min: 3, max: 120 })}
         ${S.desktop && !linux ? `<div id="rewardNameSamples">${setting("Save reward names for OCR training",
-          'Saves only the item labels from automatic scans. Stops at 200 images, on account switch or when you quit. Files stay in <code style="overflow-wrap:anywhere"></code>.<div role="status"></div>',
+          'Saves only item labels from automatic scans. Stops when you switch accounts or end the session. Files stay in <code style="overflow-wrap:anywhere"></code>.<div role="status"></div>',
           '<button disabled>Start saving</button>')}</div>
         <div id="rewardSamples">${setting("Save reward samples for testing",
           'Saves the reward strip locally, including player names. Stops at 20 images, on account switch or when you quit. Files stay in <code style="overflow-wrap:anywhere"></code>.<div role="status"></div>',

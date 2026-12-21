@@ -28,9 +28,14 @@ internal static class RewardSampleStoreTests
             }
             frame.SetPixel(900, 507, SKColors.Blue);
             Check(!Save(), "Player row changed the crop hash");
-            for (var i = 2; i < RewardSampleStore.NameLimit - 1; i++)
+            for (var i = 2; i < 200; i++)
                 File.WriteAllText(Path.Combine(directory, i + ".png"), "placeholder");
             frame.SetPixel(900, 435, SKColors.Blue);
+            Check(Save() && RewardSampleStore.Count(root, namesOnly: true) == 201 && files.All(File.Exists),
+                "Could not continue collecting from the previous 200-crop limit");
+            for (var i = 201; i < RewardSampleStore.NameLimit - 1; i++)
+                File.WriteAllText(Path.Combine(directory, i + ".png"), "placeholder");
+            frame.SetPixel(900, 435, SKColors.Green);
             frame.SetPixel(1100, 435, SKColors.Blue);
             Check(Save() && Directory.GetFiles(directory).Length == RewardSampleStore.NameLimit && !Save(),
                 "A multi-card save exceeded the crop limit");
