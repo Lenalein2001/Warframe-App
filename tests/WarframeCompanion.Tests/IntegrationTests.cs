@@ -1373,6 +1373,16 @@ public static class IntegrationTests
                 Check(hints is ["River", "You", "Snow", "Lake"], $"Missing or shifted owners at {width}px.");
             }
         });
+        test("Owner badges tolerate a widened center split but reject disconnected marks", () =>
+        {
+            var exe = ScreenCapture.Which("tesseract")!;
+            foreach (var gap in new[] { 4, 6 })
+            {
+                using var frame = RewardCards(["A", "B"], owners: ["Fixture", "River"], splitBadge: true, gap: gap);
+                var hints = RewardOcr.ReadOwners(frame.Bitmap, 2, 1, "Fixture", exe, default).GetAwaiter().GetResult();
+                Check(gap == 4 ? hints is ["You", "River"] : hints == null, $"Unexpected owners for {gap}px split.");
+            }
+        });
         test("Reward OCR skips uniform strips and retries only uncertain slots in screen order", () =>
         {
             const string left = "Braton Prime Barrel", right = "Bronco Prime Barrel";
@@ -1945,7 +1955,7 @@ public static class IntegrationTests
     private static CapturedScreen RewardFrame(string? name, bool showCards = true) => RewardCards([name], showCards, gold: false);
 
     private static CapturedScreen RewardCards(string?[] labels, bool showCards = true, bool gold = true, int width = 1920,
-        string[]? owners = null, int localSlot = 0, bool splitBadge = false)
+        string[]? owners = null, int localSlot = 0, bool splitBadge = false, int gap = 3)
     {
         var bitmap = new SkiaSharp.SKBitmap(width, width * 9 / 16, SkiaSharp.SKColorType.Bgra8888, SkiaSharp.SKAlphaType.Opaque);
         using var canvas = new SkiaSharp.SKCanvas(bitmap);
@@ -1972,7 +1982,7 @@ public static class IntegrationTests
                 if (splitBadge)
                 {
                     paint.Color = SkiaSharp.SKColors.Black;
-                    canvas.DrawRect(x + 166, 503, 3, 18, paint);
+                    canvas.DrawRect(x + 166, 503, gap, 18, paint);
                 }
             }
         }

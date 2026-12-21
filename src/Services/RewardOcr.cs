@@ -218,13 +218,14 @@ internal static class RewardOcr
     // The platform badge moves with the length of the name. Sample seven
     // rows through its solid strokes, allowing for the split in the PC icon.
     // Other badges that lack a clear boundary are deliberately unsupported.
-    private static (int Left, bool Highlighted)? OwnerBadge(SKBitmap frame, double center, double row, double unit)
+    internal static (int Left, bool Highlighted)? OwnerBadge(SKBitmap frame, double center, double row, double unit)
     {
         int start = -1, last = -1, ink = 0, light = 0;
         (int Left, bool Highlighted)? edge = null;
-        // At fractional scales a three-pixel split can cover four sample
-        // positions. Still require solid strokes and a unique full badge.
-        var maxGap = unit < 1 ? 4 : 3;
+        // Antialiasing can dim both inside edges of a split badge. Bridge
+        // the extra column only between two substantial halves, once.
+        var maxGap = unit < 1 ? 5 : 4;
+        var firstHalf = 0;
         for (var col = 0; col <= 114 + maxGap; col++)
         {
             var x = (int)Math.Round(center + col * unit);
@@ -247,19 +248,22 @@ internal static class RewardOcr
             if (hits >= (unit < 1 ? 4 : 5))
             {
                 if (start < 0) start = col;
+                else if (col - last == maxGap + 1) firstHalf = firstHalf == 0 ? ink : -1;
                 last = col;
                 ink++;
                 if (bright >= 4) light++;
             }
-            else if (start >= 0 && col - last > maxGap)
+            // End a thin letter stroke before it can join the badge.
+            else if (start >= 0 && (col - last > maxGap || col - last == maxGap && ink < 5))
             {
-                if (ink >= 11 && last - start is >= 11 and <= 24)
+                if (ink >= 11 && last - start is >= 11 and <= 24 &&
+                    (firstHalf == 0 || firstHalf >= 5 && ink - firstHalf >= 5))
                 {
                     if (edge != null) return null;
                     edge = ((int)Math.Round(center + (start - 1) * unit), light * 2 > ink);
                 }
                 start = -1;
-                ink = light = 0;
+                ink = light = firstHalf = 0;
             }
         }
         return edge;
@@ -296,20 +300,23 @@ internal static class RewardOcr
                 areas[i] = area;
             }
             if (localSlot < 0) return null;
-            // Read the same opening frame twice. Never recover a name from a later
+            // Read only the opening frame. Never recover a name from a later
             // selection or let a fuzzy match between player names assign a slot.
             var reads = new List<string[]>();
             if (OperatingSystem.IsWindows())
             {
-                foreach (var color in new[] { true, false })
+                // The narrow gold mask often erases dim names completely.
+                // Try edge contrast and luminance before launching Tesseract.
+                foreach (var (normal, highlighted, scale) in new[] { (7, 9, 2d), (8, 0, 2.5), (0, 0, 1.75) })
                 {
                     limit.Token.ThrowIfCancellationRequested();
-                    var pass = await ReadPlayerSheet(frame, areas, localSlot, unit, color, limit.Token);
+                    var pass = await ReadPlayerSheet(frame, areas, localSlot, normal, highlighted, scale / unit, limit.Token);
                     if (pass == null) break;
                     reads.Add(pass);
+                    if (reads.Count < 2) continue;
+                    fast = OwnerNames(reads, localSlot, player);
+                    if (fast != null && fast.All(s => s.Length > 0)) return fast;
                 }
-                fast = OwnerNames(reads, localSlot, player);
-                if (fast != null && fast.All(s => s.Length > 0)) return fast;
             }
 
             // Batch fallback into one process. Keep ambiguous slots empty.
@@ -320,7 +327,7 @@ internal static class RewardOcr
             var strips = missing.Select(i => (areas[i], i == localSlot ? 9 : 7))
                 .Concat(missing.Select(i => (areas[i], i == localSlot ? 0 : 5)))
                 .Concat(missing.Select(i => (areas[i], i == localSlot ? 7 : 8))).ToArray();
-            var fallback = await ReadStrips(frame, strips, Math.Max(2, 3 / unit), executable, limit.Token,
+            var fallback = await ReadStrips(frame, strips, 3 / unit, executable, limit.Token,
                 minimumConfidence: 65);
             foreach (var pass in fallback.Chunk(missing.Length))
             {
@@ -340,18 +347,17 @@ internal static class RewardOcr
     }
 
     private static async Task<string[]?> ReadPlayerSheet(SKBitmap frame, SKRectI[] areas, int localSlot,
-        double unit, bool color, CancellationToken cancellation)
+        int normal, int highlighted, double scale, CancellationToken cancellation)
     {
-        var scale = color ? 2 : 1.75;
-        var stride = 32 + (int)(28 * scale);
-        var width = ((int)Math.Ceiling(areas.Max(a => a.Width) * scale / unit) + 35) & ~3;
+        var stride = 32 + (int)Math.Ceiling(areas.Max(a => a.Height) * scale);
+        var width = ((int)Math.Ceiling(areas.Max(a => a.Width) * scale) + 35) & ~3;
         using var sheet = new SKBitmap(width, stride * areas.Length, SKColorType.Gray8, SKAlphaType.Opaque);
         using var canvas = new SKCanvas(sheet);
         canvas.Clear(SKColors.White);
         for (var i = 0; i < areas.Length; i++)
         {
-            var variant = i == localSlot ? (color ? 9 : 0) : (color ? 7 : 5);
-            using var crop = ScreenCapture.PrepareCrop(frame, areas[i], variant, scale / unit);
+            var variant = i == localSlot ? highlighted : normal;
+            using var crop = ScreenCapture.PrepareCrop(frame, areas[i], variant, scale);
             canvas.DrawBitmap(crop, 16, i * stride + 16, new SKSamplingOptions());
         }
         return await Windows.Read(sheet, areas.Length, cancellation);
@@ -359,24 +365,44 @@ internal static class RewardOcr
 
     internal static string[]? OwnerNames(List<string[]> passes, int localSlot, string player)
     {
+        // A lookalike is evidence against a name, never a way to confirm one.
+        static string Fold(string name) => name.ToLowerInvariant().Replace('1', 'i').Replace('l', 'i').Replace('0', 'o');
+        static bool Valid(char c) => char.IsLetterOrDigit(c) || c is '.' or '_' or '-';
+        static bool ConflictingFragment(string raw, string name)
+        {
+            // A stray OCR symbol can split an otherwise complete competing
+            // reading. Don't use that reading as a vote for either spelling.
+            if (raw.Length <= name.Length || raw.Length > 32 || raw.All(Valid)) return false;
+            var clean = new string(raw.Where(Valid).ToArray());
+            return clean.Length == name.Length && !clean.Equals(name, StringComparison.OrdinalIgnoreCase);
+        }
         if (!passes.Any(row => string.Equals(row[localSlot], player, StringComparison.OrdinalIgnoreCase))) return null;
         var hints = new string[passes[0].Length];
         var seen = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
         for (var i = 0; i < hints.Length; i++)
         {
             if (i == localSlot) { hints[i] = "You"; continue; }
-            var candidates = passes.Select(row => row[i])
-                .Where(s => s.Length is >= 2 and <= 32 && s.All(c => char.IsLetterOrDigit(c) || c is '.' or '_' or '-'))
-                .GroupBy(s => s, StringComparer.OrdinalIgnoreCase)
-                .Where(g => g.Count() >= 2).ToArray();
+            var groups = passes.Select(row => row[i])
+                .Where(s => s.Length is >= 2 and <= 32 && s.All(Valid))
+                .GroupBy(s => s, StringComparer.OrdinalIgnoreCase).ToArray();
+            var candidates = groups.Where(g => g.Count() >= 2).ToArray();
             if (candidates.Length != 1) { hints[i] = ""; continue; }
             var name = candidates[0].Key;
             if (name.Equals(player, StringComparison.OrdinalIgnoreCase) ||
                 name.Equals("You", StringComparison.OrdinalIgnoreCase)) return null;
             // OCR can turn R1ver into River. Suppress both conflicting picks
             // without discarding a separately verified teammate.
-            if (seen.TryAdd(name, i)) hints[i] = name;
-            else hints[i] = hints[seen[name]] = "";
+            var key = Fold(name);
+            // A damaged fragment can veto a bare pair, but shouldn't erase
+            // a third confirmation. A valid lookalike always vetoes the slot.
+            if (groups.Any(g => g != candidates[0] && Fold(g.Key) == key) || key == Fold(player) ||
+                candidates[0].Count() == 2 && passes.Any(row => ConflictingFragment(row[i], name)))
+            {
+                hints[i] = "";
+                continue;
+            }
+            if (seen.TryAdd(key, i)) hints[i] = name;
+            else hints[i] = hints[seen[key]] = "";
         }
         return hints.Length == 1 || hints.Count(s => s.Length > 0) > 1 ? hints : null;
     }

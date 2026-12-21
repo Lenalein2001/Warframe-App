@@ -30,6 +30,25 @@ public static class ServiceTests
             Equal(true, RewardOcr.OwnerNames([["Local", "Local"], ["Local", "Local"]], 1, "Local") == null);
             string[] collision = ["River", "Player", "river", "Snow"];
             Equal("|You||Snow", string.Join('|', RewardOcr.OwnerNames([collision, collision], 1, "Player")!));
+            string[] similar = ["River", "Player", "R1ver", "Snow"];
+            Equal("|You||Snow", string.Join('|', RewardOcr.OwnerNames([similar, similar], 1, "Player")!));
+            Equal("|You||Snow", string.Join('|', RewardOcr.OwnerNames(
+                [collision, collision, ["R1ver", "Player", "Rlver", "Snow"]], 1, "Player")!));
+            Equal("You||Snow", string.Join('|', RewardOcr.OwnerNames(
+                [["Player", "River", "Snow"], ["Player", "River", "Snow"], ["", "R!1ver", "Sn ow"]], 0, "Player")!));
+            Equal("You||Snow", string.Join('|', RewardOcr.OwnerNames(
+                [["Player", "River", "Snow"], ["Player", "River", "Snow"], ["", "River", "Snow"], ["", "R1ver", "Sno,v"]], 0, "Player")!));
+        });
+        test("The last letter before a split badge stays in the owner crop", () =>
+        {
+            using var frame = new SkiaSharp.SKBitmap(160, 32);
+            using var canvas = new SkiaSharp.SKCanvas(frame);
+            using var paint = new SkiaSharp.SKPaint { Color = SkiaSharp.SKColors.White };
+            canvas.Clear(SkiaSharp.SKColors.Black);
+            canvas.DrawRect(54, 6, 2, 18, paint);
+            canvas.DrawRect(60, 6, 6, 18, paint);
+            canvas.DrawRect(70, 6, 6, 18, paint);
+            Equal((59, true), RewardOcr.OwnerBadge(frame, 0, 15, 1));
         });
         test("Slow Windows OCR yields to fallback and never reuses a late result", () =>
         {
