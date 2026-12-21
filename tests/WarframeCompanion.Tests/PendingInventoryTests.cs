@@ -448,6 +448,27 @@ internal static class PendingInventoryTests
             fixture.Switch("first");
             Review("done");
         });
+        test("Double Forma shares an inventory ID with single Forma and reconciles once", () =>
+        {
+            using var f = new Fixture();
+            f.Import(f.At - 100, reward: 3);
+            f.FormaScreen();
+            var screen = f.History.Single();
+            var id = J.S(screen, "id")!;
+            var two = J.S(screen["drops"]![1], "pickKey")!;
+            Check(two != null && two != "/Reward", "Both quantities have the same selection key");
+            Reject(() => f.Pick(id, "/Reward#3"), "Accepted an unoffered quantity");
+            f.Pick(id, two);
+            f.Pick(id, two);
+            Check(f.View.HeldStack("/Reward") == 5 && f.Raw!.Counts["/Reward"] == 3, "Incorrect pending double pick");
+            f.Pick(id, "/Reward");
+            Check(f.View.HeldStack("/Reward") == 4, "Switching to one left a second copy");
+            f.Pick(id, two);
+            f.Restart();
+            Check(J.S(f.History.Single(), "picked") == two && f.View.HeldStack("/Reward") == 5, "Restart lost quantity");
+            f.Import(f.At - 10, reward: 5);
+            Check(f.View.HeldStack("/Reward") == 5 && f.Raw!.Counts["/Reward"] == 5, "Double pick counted again on sync");
+        });
         test("Pending inventory picks correct and undo exactly one reward per screen", () =>
         {
             using var fixture = new Fixture();
@@ -831,6 +852,12 @@ internal static class PendingInventoryTests
             result.Catalog.Resources["/Metal"] = "Metal";
             return result;
         }
+
+        internal void FormaScreen() => runtime.History.Record(J.Node(new { t = At - 50, items = new[]
+        {
+            new { name = "Forma Blueprint", uid = "/Reward" },
+            new { name = "2X Forma Blueprint", uid = "/Reward" }
+        } }), account);
 
         internal string Screen(long time, string? screenId = null)
         {

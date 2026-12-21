@@ -33,9 +33,9 @@ public sealed partial class CompanionRuntime
             InventoryEffect[] effects = [];
             if (uid != null)
             {
-                var drop = J.A(screen, "drops").FirstOrDefault(d => J.S(d, "uid") == uid)
+                var drop = J.A(screen, "drops").FirstOrDefault(d => RewardHistory.PickKey(d) == uid)
                     ?? throw new InventoryException("This item was not offered on that screen.");
-                effects = [new("stack", J.S(drop, "inventoryUid") ?? uid, 1)];
+                effects = [new("stack", J.S(drop, "inventoryUid") ?? J.S(drop, "uid")!, RewardHistory.Quantity(drop))];
             }
             snapshots.SaveAction(owner.Key, identity, "pick:" + id, J.D(screen["t"])!.Value, uid, effects,
                 checkPick: fields.ContainsKey("previous"), expectedPick: J.S(body, "previous"));

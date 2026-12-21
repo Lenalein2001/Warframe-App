@@ -4,6 +4,22 @@ namespace WarframeCompanion.Services;
 
 public sealed class RewardHistory(StateStore store)
 {
+    // The catalog uses the same item ID for single and double Forma.
+    // Keep the choice distinct without changing the inventory's item ID.
+    internal static int Quantity(JsonNode drop) => J.S(drop, "name") switch
+    {
+        "2X Forma Blueprint" => 2,
+        "1200X Kuva" => 1200,
+        _ => 1
+    };
+
+    internal static string? PickKey(JsonNode drop)
+    {
+        var uid = J.S(drop, "uid");
+        var count = Quantity(drop);
+        return count > 1 && uid != null ? uid + "#" + count : uid;
+    }
+
     private readonly object sync = new();
     public JsonArray Entries { get; private set; } = store.Read<JsonArray>("reward-history") ?? [];
     public void ImportLegacy(string path)
@@ -76,7 +92,12 @@ public sealed class RewardHistory(StateStore store)
         {
             var rows = Entries.Where(e => J.S(e, "account") == account).ToArray();
             var result = J.Node(new { entries = rows.Reverse().Take(40), session = SessionTotals(rows, since) });
-            foreach (var row in J.A(result, "entries")) row["id"] = Id(row);
+            foreach (var row in J.A(result, "entries"))
+            {
+                row["id"] = Id(row);
+                foreach (var drop in J.A(row, "drops"))
+                    if (Quantity(drop) > 1) drop["pickKey"] = PickKey(drop);
+            }
             return result;
         }
     }

@@ -112,7 +112,7 @@ internal static class RewardOcr
         const int padding = 16;
         var (width, height) = labels[0].Width switch
         {
-            < 160 => (448, 100),
+            < 160 => (576, 127),
             < 200 => (576, 118),
             < 242 => (640, 110),
             _ => (640, 132)
@@ -125,15 +125,12 @@ internal static class RewardOcr
         // the retry. Only the label strips need the extra resize.
         var exact = new string?[labels.Length];
         (int Variant, int? PrefilterWidth)[] passes = neutral ? [(0, null)]
-            : labels[0].Width < 160 ? [(6, null), (0, null), (5, null)]
+            : labels[0].Width < 160 ? [(7, null), (0, null)]
             : labels[0].Width > 320 ? [(5, null), (5, 288), (6, null), (8, null)]
             : [(5, null), (6, null), (8, null), (0, null)];
         for (var pass = 0; pass < passes.Length; pass++)
         {
             var (variant, prefilterWidth) = passes[pass];
-            // JPEG compression can remove gold from otherwise clear strokes.
-            // Try luminance before the narrow mask on small cards.
-            if (variant == 5 && labels[0].Width < 160 && exact.Count(string.IsNullOrEmpty) != 1) break;
             canvas.Clear(SKColors.White);
             for (var i = 0; i < labels.Length; i++)
             {
@@ -163,8 +160,49 @@ internal static class RewardOcr
                 }
             }
         }
+        if (!neutral && labels[0].Width < 160)
+        {
+            var gaps = Enumerable.Range(0, labels.Length).Where(i => exact[i] == null).ToArray();
+            if (gaps.Length is 1 or 2)
+            {
+                var reads = await ReadSmallGaps(frame, labels, gaps, cancellation);
+                if (reads != null && !MergeGapReads(exact, gaps, reads, matcher)) return null;
+                if (exact.All(s => s != null)) return exact;
+            }
+        }
         return exact.Length > 1 && exact.Count(string.IsNullOrEmpty) == 1 ? exact : null;
     }, cancellation);
+
+    // At low resolution try a tighter crop on just the missing cards.
+    // One Windows OCR sheet holds up to four strips, grouped by filter.
+    private static async Task<string[]?> ReadSmallGaps(SKBitmap frame, SKRectI[] labels, int[] gaps, CancellationToken cancellation)
+    {
+        const int padding = 16, width = 384, height = 80, stride = height + 2 * padding;
+        int[] filters = gaps.Length == 1 ? [7, 6, 4, 8] : [7, 6];
+        var count = filters.Length * gaps.Length;
+        using var sheet = new SKBitmap(width + 2 * padding, stride * count, SKColorType.Gray8, SKAlphaType.Opaque);
+        using var canvas = new SKCanvas(sheet);
+        canvas.Clear(SKColors.White);
+        for (var i = 0; i < count; i++)
+        {
+            cancellation.ThrowIfCancellationRequested();
+            var label = labels[gaps[i % gaps.Length]];
+            using var crop = ScreenCapture.PrepareCrop(frame, TextArea(label, tight: true),
+                filters[i / gaps.Length], size: new SKSizeI(width, height));
+            canvas.DrawBitmap(crop, padding, i * stride + padding, new SKSamplingOptions());
+        }
+        return await Windows.Read(sheet, count, cancellation);
+    }
+
+    internal static bool MergeGapReads(string?[] exact, int[] gaps, string[] reads, RewardMatcher matcher)
+    {
+        if (gaps.Length is not (1 or 2) || reads.Length != 4) return false;
+        var recovered = new string?[gaps.Length];
+        foreach (var pass in reads.Chunk(gaps.Length))
+            if (!MergeExact(recovered, pass, matcher)) return false;
+        for (var i = 0; i < gaps.Length; i++) exact[gaps[i]] = recovered[i];
+        return true;
+    }
 
     // Both passes describe the same frame and slot geometry. Never combine
     // partial words or choose between two different complete catalog names.

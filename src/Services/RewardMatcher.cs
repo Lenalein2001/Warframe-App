@@ -14,9 +14,13 @@ internal sealed class RewardMatcher
 
     // Narrow lettering can merge "Prime" with the adjacent name or part.
     // Restore the word boundary before checking the component, even for "PrimeB".
-    private static string[] Tokens(string value) =>
-        Regex.Replace(value.ToLowerInvariant().Replace("prime", " prime ", StringComparison.Ordinal), "[^a-z0-9 ]", " ")
-            .Split(' ', StringSplitOptions.RemoveEmptyEntries);
+    private static string[] Tokens(string value)
+    {
+        var text = Regex.Replace(value.ToLowerInvariant().Replace("prime", " prime ", StringComparison.Ordinal), "[^a-z0-9 ]", " ");
+        // The game prints "2 X" while the drop table uses "2X".
+        if (text.Contains('x')) text = Regex.Replace(text, @"\b(\d+) +x\b", "$1x");
+        return text.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+    }
 
     public RewardMatcher(IEnumerable<string> names)
     {
@@ -59,8 +63,16 @@ internal sealed class RewardMatcher
         var words = Tokens(text);
         if (words.Length is 0 or > 32) return (null, 0);
         if (exact.TryGetValue(string.Join(' ', words), out var match)) return (match, match == null ? 0 : 1);
+        // A shorter fuzzy window would silently turn a multiple into one.
+        // Ignore artwork before a quantity, but require the full catalog label.
         var marker = Array.LastIndexOf(words, "prime");
         var hasPrime = marker >= 0;
+        var quantity = hasPrime ? -1 : Array.FindIndex(words, w => w == "x" || char.IsAsciiDigit(w[0]));
+        if (quantity >= 0)
+        {
+            var label = string.Join(' ', words, quantity, words.Length - quantity);
+            return exact.GetValueOrDefault(label) is { } multiple ? (multiple, 1) : (null, 0);
+        }
         // A misread "Prime" (for example "Prirne") must not let a fuzzy
         // window discard a second, incompatible part at the end of the label.
         if (!hasPrime)

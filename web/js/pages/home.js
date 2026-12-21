@@ -99,19 +99,25 @@ export function crackNow(data) {
     </div>`).join("")}</div>`;
 }
 
-function rewards(h) {
+export function rewards(h) {
   const entries = h?.entries || [];
   const s = h?.session || {};
   const head = `<div class="tiles" style="margin-bottom:10px">
       <div class="tile"><b>${fmt(s.screens || 0)}</b><span>reward screens this session</span></div>
       <div class="tile"><b>${plat(s.bestValue || 0)}</b><span>value of the best offers this session</span></div></div>`;
   if (!entries.length) return '<p class="muted">Scanned relic rewards will appear here.</p>';
+  const pickButton = (e, d) => {
+    if (!e.account || !e.id) return "";
+    const key = d.pickKey ?? d.uid;
+    const picked = key === e.picked;
+    return `<button type="button" class="ghost" data-pick="${esc(key)}" data-screen="${esc(e.id)}" data-account="${esc(e.account)}" data-previous="${esc(e.picked)}"
+          aria-label="${esc((picked ? "Clear pick of " : "Mark as picked: ") + d.name)}" aria-pressed="${picked}">${picked ? "Picked" : "Pick"}</button>`;
+  };
   const row = e => `<div class="list-row">
       <span class="faint num" style="width:72px;flex:none;font-size:12.5px">${ago(e.t)}</span>
       <div class="chips grow" style="margin:0">${e.drops.map((d) => `<div class="reward-choice"><button type="button" class="chip ${d.name === e.best ? "open" : ""}" data-part="${esc(d.uid)}">
         ${esc(d.name)} ${d.price != null ? plat(d.price) : ""}${d.needed ? ' <span class="lotus">●</span>' : ""}</button>
-        ${e.account && e.id ? `<button type="button" class="ghost" data-pick="${esc(d.uid)}" data-screen="${esc(e.id)}" data-account="${esc(e.account)}" data-previous="${esc(e.picked)}"
-          aria-label="${esc((d.uid === e.picked ? "Clear pick of " : "Mark as picked: ") + d.name)}" aria-pressed="${d.uid === e.picked}">${d.uid === e.picked ? "Picked" : "Pick"}</button>` : ""}</div>`).join("")}</div></div>`;
+        ${pickButton(e, d)}</div>`).join("")}</div></div>`;
   return head + `<div class="list">${entries.slice(0, 5).map(row).join("")}</div>`
     + (entries.length > 5 ? `<details><summary>Earlier reward screens (${entries.length - 5})</summary><div class="list">${entries.slice(5).map(row).join("")}</div></details>` : "");
 }

@@ -50,6 +50,21 @@ public static class ServiceTests
             canvas.DrawRect(70, 6, 6, 18, paint);
             Equal((59, true), RewardOcr.OwnerBadge(frame, 0, 15, 1));
         });
+        test("Reward OCR keeps the multiplier and rejects conflicting or unknown quantities", () =>
+        {
+            const string two = "2X Forma Blueprint";
+            const string one = "Forma Blueprint";
+            var matcher = new RewardMatcher([one, two, "1200X Kuva"]);
+            Equal(two, matcher.ExactName("2 X Forma Blueprint"));
+            Equal(two, matcher.Match("ee 2 X Forma Blueprint |").Name);
+            Equal("1200X Kuva", matcher.Match("1200 x Kuva").Name);
+            Equal(null, matcher.Match("3 X Forma Blueprint").Name);
+            Equal(null, matcher.Match("2 Forma Blueprint").Name);
+            Equal(null, matcher.Match("X Forma Blueprint").Name);
+            Equal(null, matcher.MatchRow([one, "2 X Forma Blueprint"]).Best.Name);
+            Equal(null, new RewardMatcher([one]).Match("2 X Forma Blueprint").Name);
+            Equal(one, matcher.Match(one).Name);
+        });
         test("Slow Windows OCR yields to fallback and never reuses a late result", () =>
         {
             using var release = new ManualResetEventSlim();
@@ -95,6 +110,22 @@ public static class ServiceTests
             Equal("Lavos Prime Blueprint||Lavos Prime Blueprint|", string.Join('|', RewardOcr.SplitLabels(tsv, 4, 100)));
             Equal("||Lavos Prime Blueprint|", string.Join('|', RewardOcr.SplitLabels(tsv + Word(93, 18, "noise"), 4, 100)));
             Equal("|||", string.Join('|', RewardOcr.SplitLabels(tsv + Word(-5, 1, "bad"), 4, 100)));
+        });
+        test("Small reward retries fill nonadjacent gaps without guessing on conflict", () =>
+        {
+            const string barrel = "Bronco Prime Barrel", receiver = "Bronco Prime Receiver";
+            var matcher = new RewardMatcher([barrel, receiver]);
+            string?[] slots = [null, barrel, null, receiver];
+            Equal(false, RewardOcr.MergeGapReads(slots, [0, 2], [barrel, receiver, receiver, ""], matcher));
+            Equal(false, RewardOcr.MergeGapReads(slots, [0, 2], [barrel, receiver], matcher));
+            Equal($"|{barrel}||{receiver}", string.Join('|', slots));
+            Equal(true, RewardOcr.MergeGapReads(slots, [0, 2], ["", barrel, receiver, "Bronco Prime Barrei"], matcher));
+            Equal($"{receiver}|{barrel}|{barrel}|{receiver}", string.Join('|', slots));
+            string?[] solo = [null];
+            Equal(false, RewardOcr.MergeGapReads(solo, [0], [barrel, "", "", receiver], matcher));
+            Equal(null, solo[0]);
+            Equal(true, RewardOcr.MergeGapReads(solo, [0], ["", "", barrel, barrel], matcher));
+            Equal(barrel, solo[0]);
         });
         test("Reward OCR merges complete names only within the same slot and frame", () =>
         {
