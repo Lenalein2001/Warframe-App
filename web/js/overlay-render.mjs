@@ -1,15 +1,22 @@
 const esc = (value) => String(value ?? "").replace(/[&<>\"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
 const at = (box) => `left:${box[0]}px;top:${box[1]}px;width:${box[2]}px;height:${box[3]}px`;
 
-function rewardHighlight(result) {
-  if (result.highlight === "needed") return item => item.needed > 0 && "Needed";
-  if (result.highlight === "goals") return item => item.goal === true && "Goal";
-  if (result.highlight === "ducats") {
-    const highest = Math.max(0, ...result.items.map(item => item.ducats ?? 0));
-    return item => highest > 0 && item.ducats === highest && "Top Ducats";
-  }
-  const highest = result.items.find(item => item.name === result.best)?.price;
-  return item => highest > 0 && item.price === highest && "Top quote";
+function rewardHighlights(result) {
+  const maximum = key => Math.max(0, ...result.items.map(item => Number.isFinite(item[key]) ? item[key] : 0));
+  const price = maximum("price"), ducats = maximum("ducats");
+  const labels = { price: "Top quote", ducats: "Top Ducats", needed: "Needed", goals: "Goal" };
+  const mode = Object.hasOwn(labels, result.highlight) ? result.highlight : "price";
+  return item => {
+    const signals = {
+      price: price > 0 && item.price === price,
+      ducats: ducats > 0 && item.ducats === ducats,
+      needed: Number.isFinite(item.needed) && item.needed > 0,
+      goals: item.goal === true
+    };
+    const classes = Object.keys(signals).filter(key => signals[key]).map(key => `reward-${key}`);
+    if (signals[mode]) classes.push("best", `highlight-${mode}`);
+    return { signals, classes: classes.length ? " " + classes.join(" ") : "", label: signals[mode] ? labels[mode] : "" };
+  };
 }
 
 function rewardCounts(item, compact) {
@@ -27,7 +34,7 @@ export function renderRewards(result, boxes, style = "detailed", unit = 1) {
     return box ? `<div class="slot" style="${at(box)}"><div class="name">Reward scan</div><div class="err">${esc(result.error || "No reward names recognized.")}</div></div>` : "";
   }
   const slots = [];
-  const highlight = rewardHighlight(result);
+  const highlight = rewardHighlights(result);
   const ownerStatus = result.checkingOwners ? "Checking owner..." :
     result.ownerStatus === "missed" ? "Opening missed" :
     result.ownerStatus === "player" ? "Player unknown" :
@@ -46,37 +53,38 @@ export function renderRewards(result, boxes, style = "detailed", unit = 1) {
     const balance = frameOwned
       ? `<span class="frame-owned">Frame owned</span>${separateCount ? "" : " | " + blueprints}`
       : rewardCounts(item, style === "compact" && !narrow);
-    const best = highlight(item);
+    const { signals, classes, label: best } = highlight(item);
     const pin = item.goal === true ? '<svg class="goal-pin" viewBox="0 0 16 16" role="img" aria-label="Farming goal"><path fill="currentColor" d="M3 1h10v14l-5-3.5L3 15z"/></svg>' : "";
     const short = separateCount ? item.name?.replace(/ Blueprint$/, "")
       : narrow ? item.name?.replace(/ Blueprint$/, " BP") : item.name;
     const name = pin + esc(short);
     const label = best ? `<span class="tag">${best}</span>` : "";
-    const ducats = item.ducats > 0 ? `<span class="ducats"><img src="/icons/ducats.png" alt="Ducats">${esc(item.ducats)}</span>` : "";
+    const platinumAlt = signals.price ? "Highest known platinum quote" : "Platinum";
+    const ducats = item.ducats > 0 ? `<span class="ducats"><img src="/icons/ducats.png" alt="${signals.ducats ? "Highest known ducat value" : "Ducats"}"><span>${esc(item.ducats)}</span></span>` : "";
     if (style === "collection") {
       const set = frameOwned ? '<div class="frame-owned"><dt>Frame</dt><dd>Owned</dd></div>'
         : `<div${item.needed > 0 ? ' class="needed"' : ""}><dt>Set need</dt><dd>${esc(item.needed ?? "Unknown")}</dd></div>`;
       const counts = item.have == null && item.needed == null
         ? '<div class="collection-wait">Awaiting sync</div>'
         : `<dl class="collection-counts"><div><dt>${frameOwned ? "Blueprints" : "Owned"}</dt><dd>${esc(item.have ?? "Unknown")}</dd></div>${set}</dl>`;
-      slots.push(`<div class="slot collection${narrow ? " narrow" : ""}${best ? " best" : ""}" style="${at(boxes[k])}">
+      slots.push(`<div class="slot collection${narrow ? " narrow" : ""}${classes}" style="${at(boxes[k])}">
         ${owner}<div class="name">${name}</div>${counts}
-        <div class="collection-quote"><img class="p" src="/icons/platinum.png" alt="Platinum"><b>${esc(item.price ?? "?")}</b>${label}
+        <div class="collection-quote"><img class="p" src="/icons/platinum.png" alt="${platinumAlt}"><b>${esc(item.price ?? "?")}</b>${label}
         ${item.vaulted === true ? '<span class="vaulted">Vaulted</span>' : ""}${ducats}</div></div>`);
       continue;
     }
     if (style === "compact") {
       const info = `<span class="info">${balance}${item.vaulted === true ? ' | <span class="vaulted">vaulted</span>' : ""}</span>`;
-      slots.push(`<div class="slot compact${narrow ? " narrow" : ""}${best ? " best" : ""}" style="${at(boxes[k])}">
+      slots.push(`<div class="slot compact${narrow ? " narrow" : ""}${classes}" style="${at(boxes[k])}">
         ${owner}<div class="top"><span class="name">${name}</span>${separateCount ? blueprints : ""}</div>
-        <div class="compact-meta"><span class="compact-price"><img src="/icons/platinum.png" alt="Platinum"><b class="plat${item.price == null ? " none" : ""}">${item.price == null ? "?" : esc(item.price)}</b></span>${label}${ducats}${narrow ? "" : info}</div>${narrow ? info : ""}</div>`);
+        <div class="compact-meta"><span class="compact-price"><img src="/icons/platinum.png" alt="${platinumAlt}"><b class="plat${item.price == null ? " none" : ""}">${item.price == null ? "?" : esc(item.price)}</b></span>${label}${ducats}${narrow ? "" : info}</div>${narrow ? info : ""}</div>`);
       continue;
     }
     const info = [balance];
     if (item.vaulted === true) info.push(`<span class="vaulted">vaulted</span>`);
-    slots.push(`<div class="slot${narrow ? " narrow" : ""}${best ? " best" : ""}" style="${at(boxes[k])}">
+    slots.push(`<div class="slot${narrow ? " narrow" : ""}${classes}" style="${at(boxes[k])}">
       ${owner}<div class="top"><span class="name">${name}</span></div>
-      <div class="money"><img class="p" src="/icons/platinum.png" alt=""><span class="plat${item.price == null ? " none" : ""}">${item.price == null ? "?" : esc(item.price)}</span>${label}${ducats}</div>
+      <div class="money"><img class="p" src="/icons/platinum.png" alt="${platinumAlt}"><span class="plat${item.price == null ? " none" : ""}">${item.price == null ? "?" : esc(item.price)}</span>${label}${ducats}</div>
       <div class="info">${info.join(" | ")}</div></div>`);
   }
   return slots.join("");

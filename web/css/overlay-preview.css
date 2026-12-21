@@ -4,6 +4,8 @@
   --hud-surface: #101519; --hud-raised: #191e21; --hud-line: #374047;
   --hud-text: #ced3d5; --hud-muted: #a3adb3; --hud-price: #bca88a;
   --hud-good: #a1b9aa; --hud-warn: #c1a08b;
+  --reward-platinum: #9cdeef; --reward-ducats: #f0c773;
+  --reward-need: #a2edbc; --reward-goal: #d3b2fb;
 }
 :root[data-theme="abyssal"] {
   --hud-surface: #10151e; --hud-raised: #1b2330; --hud-line: #354252;
@@ -25,8 +27,30 @@
 .scan-hud .slot {
   position: absolute; display: flex; flex-direction: column; justify-content: center;
   gap: calc(3 * var(--u)); padding: calc(4 * var(--u)) calc(9 * var(--u));
+  /* Corners can show several reward qualities without using space in the rows. */
+  background-image:
+    linear-gradient(to right, var(--need-edge, transparent), transparent),
+    linear-gradient(to left, var(--goal-edge, transparent), transparent),
+    linear-gradient(to right, var(--platinum-edge, transparent), transparent),
+    linear-gradient(to left, var(--ducat-edge, transparent), transparent),
+    linear-gradient(112deg, var(--highlight-wash, transparent), transparent 76%);
+  background-position: top left, top right, bottom left, bottom right, center;
+  background-size: calc(32 * var(--u)) calc(2 * var(--u)), calc(32 * var(--u)) calc(2 * var(--u)),
+    calc(32 * var(--u)) calc(2 * var(--u)), calc(32 * var(--u)) calc(2 * var(--u)), 100% 100%;
+  background-repeat: no-repeat;
 }
-.scan-hud .slot.best { background: var(--hud-raised); box-shadow: inset calc(2 * var(--u)) 0 var(--hud-price); }
+.scan-hud .reward-price { --platinum-edge: var(--reward-platinum); }
+.scan-hud .reward-ducats { --ducat-edge: var(--reward-ducats); }
+.scan-hud .reward-needed { --need-edge: var(--reward-need); }
+.scan-hud .reward-goals { --goal-edge: var(--reward-goal); }
+.scan-hud .highlight-price { --highlight-accent: var(--reward-platinum); --highlight-rim: #577e89; --highlight-wash: #9cdeef20; }
+.scan-hud .highlight-ducats { --highlight-accent: var(--reward-ducats); --highlight-rim: #947742; --highlight-wash: #f0c77320; }
+.scan-hud .highlight-needed { --highlight-accent: var(--reward-need); --highlight-rim: #587d65; --highlight-wash: #a2edbc20; }
+.scan-hud .highlight-goals { --highlight-accent: var(--reward-goal); --highlight-rim: #826b9b; --highlight-wash: #d3b2fb20; }
+.scan-hud .slot.best {
+  background-color: var(--hud-raised); border-color: var(--highlight-rim, var(--hud-line));
+  box-shadow: inset calc(2 * var(--u)) 0 var(--highlight-accent, var(--hud-price));
+}
 .scan-hud .relic-owner {
   display: flex; align-items: center; height: calc(18 * var(--u)); gap: calc(4 * var(--u));
   font-size: calc(12 * var(--u)); line-height: 1.2; color: var(--hud-muted);
@@ -99,6 +123,24 @@
 .scan-hud .collection-quote .ducats { font-size: calc(13 * var(--u)); }
 .scan-hud .narrow .collection-quote { gap: calc(2 * var(--u)); font-size: calc(11 * var(--u)); }
 .scan-hud .narrow .collection-quote .ducats { gap: calc(2 * var(--u)); }
+
+/* Mark the actual values and goal pin as well as the card edge. Keep effects static:
+   late price/owner updates replace the card markup while the selection is open. */
+.scan-hud .slot.best .tag {
+  color: var(--highlight-accent); border-color: var(--highlight-rim); background-color: var(--highlight-wash);
+}
+.scan-hud .reward-price .plat, .scan-hud .reward-price .collection-quote > b {
+  color: var(--reward-platinum); text-shadow: 0 0 calc(7 * var(--u)) #9cdeef55;
+  text-decoration: underline; text-underline-offset: calc(1 * var(--u));
+  text-decoration-thickness: 1px;
+}
+.scan-hud .reward-ducats .ducats > span {
+  color: var(--reward-ducats); text-shadow: 0 0 calc(6 * var(--u)) #f0c77355;
+  text-decoration: underline; text-underline-offset: calc(1 * var(--u));
+  text-decoration-thickness: 1px;
+}
+.scan-hud .reward-needed .needed { color: var(--reward-need); text-shadow: 0 0 calc(5 * var(--u)) #a2edbc44; }
+.scan-hud .reward-goals .goal-pin { color: var(--reward-goal); filter: drop-shadow(0 0 calc(3 * var(--u)) #d3b2fb88); }
 
 .scan-hud .riven { max-height: 100%; display: grid; align-content: start; gap: calc(6 * var(--u)); padding: calc(9 * var(--u)); }
 .scan-hud .rhead img { width: calc(36 * var(--u)); height: calc(36 * var(--u)); object-fit: contain; }

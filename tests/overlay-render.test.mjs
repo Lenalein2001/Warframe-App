@@ -154,6 +154,65 @@ test("reward highlights handle ties, missing prices, goals and unconfirmed count
   }
 });
 
+test("reward effects coexist and the selected preference controls only the primary accent", () => {
+  const items = [
+    { slot: 0, name: "One", price: 12, ducats: 100, needed: 2, goal: true },
+    { slot: 1, name: "Two", price: 12, ducats: 100, needed: 0 },
+    { slot: 3, name: "Three", price: 4, ducats: 15, needed: 1 }
+  ];
+  const modes = { price: [0, 1], ducats: [0, 1], needed: [0, 3], goals: [0] };
+  for (const style of ["detailed", "compact", "collection"]) {
+    for (const width of [168, 234]) {
+      const bounds = boxes.map(box => [box[0], box[1], width, 104]);
+      for (const [highlight, primary] of Object.entries(modes)) {
+        const html = renderRewards({ items, best: "Two", highlight }, bounds, style);
+        const cards = [...html.matchAll(/class="(slot[^"]*)" style="left:(\d+)px/g)];
+        assert.equal(cards.length, 3);
+        const classes = cards.map(card => card[1].split(" "));
+        for (const signal of Object.keys(modes)) {
+          assert.ok(classes[0].includes(`reward-${signal}`));
+          assert.deepEqual(cards.filter((card, index) => classes[index].includes(`reward-${signal}`))
+            .map(card => Number(card[2]) / 240), modes[signal]);
+        }
+        assert.deepEqual(cards.filter((card, index) => classes[index].includes("best"))
+          .map(card => Number(card[2]) / 240), primary);
+        assert.equal(classes.filter(tokens => tokens.includes(`highlight-${highlight}`)).length, primary.length);
+        assert.equal(html.match(/alt="Highest known platinum quote"/g)?.length, 2);
+        assert.equal(html.match(/alt="Highest known ducat value"/g)?.length, 2);
+      }
+    }
+  }
+});
+
+test("reward effects use known positive values even when cards or old best metadata are incomplete", () => {
+  const items = [
+    { slot: 0, name: "Unknown", price: null, ducats: null, needed: null },
+    { slot: 2, name: "Duplicate", price: 0, ducats: 0, needed: 0 },
+    { slot: 3, name: "Duplicate", price: 8, ducats: 45, needed: 0 }
+  ];
+  for (const style of ["detailed", "compact", "collection"]) {
+    for (const best of [undefined, "Unknown", "Duplicate"]) {
+      const html = renderRewards({ items, best }, boxes, style);
+      const cards = [...html.matchAll(/class="(slot[^"]*)" style="left:(\d+)px/g)];
+      assert.equal(cards.length, 3);
+      assert.doesNotMatch(cards[0][1], /reward-|\bbest\b/);
+      assert.doesNotMatch(cards[1][1], /reward-|\bbest\b/);
+      assert.match(cards[2][1], /reward-price reward-ducats best highlight-price/);
+      assert.equal(cards[2][2], "720");
+      assert.equal(html.match(/alt="Highest known platinum quote"/g)?.length, 1);
+      assert.equal(html.match(/alt="Highest known ducat value"/g)?.length, 1);
+      assert.doesNotMatch(html, /left:240px/);
+    }
+    for (const highlight of ["price", "ducats"]) {
+      const unknown = renderRewards({ items: items.slice(0, 2), highlight }, boxes, style);
+      assert.doesNotMatch(unknown, /reward-price|reward-ducats|highlight-|Highest known/);
+    }
+    const preview = renderRewardPreview(style, true, "above", "goals");
+    assert.match(preview, /reward-price reward-needed reward-goals best highlight-goals/);
+    assert.match(preview, /reward-ducats/);
+  }
+});
+
 test("above-card preview leaves the countdown gap and gives narrow compact cards another row", () => {
   const preview = renderRewardPreview("compact", true, "above", "ducats");
   assert.match(preview, /left:242px;top:0px;width:168px;height:84px/);
