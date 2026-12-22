@@ -4,8 +4,8 @@ export const $ = (s, el = document) => el.querySelector(s);
 export const $$ = (s, el = document) => [...el.querySelectorAll(s)];
 
 export const esc = (v) => String(v ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
-export const fmt = (n) => (n == null ? "–" : Number(n).toLocaleString());
-export const plat = (n) => (n == null ? `<span class="faint">–</span>` : `<span class="plat">${fmt(n)}</span>`);
+export const fmt = (n) => (n == null ? "-" : Number(n).toLocaleString());
+export const plat = (n) => (n == null ? `<span class="faint">-</span>` : `<span class="plat">${fmt(n)}</span>`);
 export const duc = (n) => (n ? `<span class="duc">${fmt(n)}</span>` : "");
 
 /** "just now", "5 min ago", "3 h ago" for an epoch-seconds time in the past. */
@@ -163,8 +163,7 @@ export const art = (src, cls = "") => (src
   ? `<img class="art ${cls}" loading="lazy" decoding="async" alt="" src="${esc(artUrl(src, ART_PX[cls] || 42))}" onerror="imgFail(this)" onload="imgDone(this)">`
   : `<div class="art ${cls}"></div>`);
 
-export const STATUS = { unknown: "Awaiting sync", mastered: "Mastered", leveling: "Leveling", missing: "Not levelled" };
-/** A farming task's colour (src/tasks.rs): red, yellow, green. */
+export const STATUS = { unknown: "Awaiting sync", mastered: "Mastered", leveling: "Leveling", missing: "Not leveled" };
 export const TASK_STATE = { missing: "Collect", resources: "Check requirements", ready: "Ready to build", building: "In the foundry", pending: "Awaiting sync", done: "Goal reached" };
 export const statusPill = (s) => `<span class="pill ${esc(s)}">${STATUS[s] || esc(s)}</span>`;
 export const era = (e) => `<span class="era ${esc(e)}">${esc(e)}</span>`;

@@ -1,16 +1,29 @@
 // Fissures: what is open, which of your relics fit, and the ones you watch.
 
-import { $, act, api, countdown, era, esc, fmt, icon } from "../lib.js";
+import { $, act, api, countdown, epoch, era, esc, fmt, icon } from "../lib.js";
 import { factionTag, gimg, missionScene, relicIcon, tex } from "../game.js";
+import { compareNames } from "../catalog-order.mjs";
 import * as drawer from "../drawer.js";
 import { activeMissions, hasFissureFilter, levelLabel, matchesFissure, missionKind, normalizeMission } from "../relic-locations.js";
 
-const defaults = { kind: "", tier: "", q: "", held: false };
+const defaults = { order: "expiry", kind: "", tier: "", q: "", held: false };
 const st = { ...defaults };
 const KINDS = [["", "All modes"], ["normal", "Normal"], ["steel", "Steel Path"], ["storm", "Void Storms"]];
 let version = 0, last, refresh, filterAccount, tracking;
 const signature = s => JSON.stringify([s?.account?.key, s?.sources?.inventory?.baseline, s?.sources?.profile?.fetched, s?.ready]);
 const TIERS = ["Lith", "Meso", "Neo", "Axi", "Requiem", "Omnia"];
+
+const sorts = [["expiry", "Ending soon"], ["level", "Lowest level"], ["mission", "Mission type"], ["tier", "Fissure tier"]];
+const level = f => levelLabel(f) ? f.maxLevel : Infinity;
+const tier = f => TIERS.includes(f.tier) ? TIERS.indexOf(f.tier) : Infinity;
+function missionOrder(mode) {
+  return (a, b) => {
+    const order = mode === "level" ? level(a) - level(b)
+      : mode === "mission" ? compareNames(normalizeMission(a.mission), normalizeMission(b.mission))
+      : mode === "tier" ? tier(a) - tier(b) : 0;
+    return order || epoch(a.expiry) - epoch(b.expiry) || compareNames(a.node, b.node);
+  };
+}
 
 const matchesMode = (f, mode) => !mode || (mode === "storm" ? f.storm : mode === "steel" ? f.hard : !f.hard && !f.storm);
 
@@ -94,11 +107,14 @@ export default {
         </div></details>
       </section>
       <p class="muted" data-feed role="status"></p>
-      <div class="toolbar">
-        <button type="button" data-browse-fissures></button>
-        <input type="search" data-search aria-label="Search fissure nodes and missions" placeholder="Node, planet or mission" value="${esc(filters.q)}">
-        <div class="seg" id="kind">${KINDS.map(([v, l]) => `<button data-v="${v}" aria-pressed="${filters.kind === v}" class="${filters.kind === v ? "on" : ""}">${l}</button>`).join("")}</div>
+      <div class="catalog-tools fissure-tools">
+        <label>Search<input type="search" data-search aria-label="Search fissure nodes and missions" placeholder="Node, planet or mission" value="${esc(filters.q)}"></label>
         <label data-browse-tier ${selectedEra ? "hidden" : ""}>Fissure tier <select id="tier">${["", ...TIERS].map(t=>`<option value="${t}" ${t===filters.tier?"selected":""}>${t || "All tiers"}</option>`).join("")}</select></label>
+        <label>Sort by<select data-order>${sorts.map(([v,l]) => selected(v, l, filters.order)).join("")}</select></label>
+      </div>
+      <div class="toolbar catalog-scope">
+        <button type="button" data-browse-fissures></button>
+        <div class="seg" id="kind">${KINDS.map(([v, l]) => `<button data-v="${v}" aria-pressed="${filters.kind === v}" class="${filters.kind === v ? "on" : ""}">${l}</button>`).join("")}</div>
         <label class="check"><input type="checkbox" data-held ${filters.held && data.inventoryKnown ? "checked" : ""} ${data.inventoryKnown ? "" : "disabled"}>I have a relic</label>
         <span class="count" id="cnt" role="status"></span>
       </div>
@@ -148,6 +164,7 @@ export default {
         (!q || [f.node, f.mission].some(v => v?.toLowerCase().includes(q))));
       const rows = candidates.filter(f => preview() ? !track.invalid && matchesFissure(f, track.draft)
         : matchesMode(f, filters.kind) && (!filters.tier || f.tier === filters.tier));
+      rows.sort(missionOrder(filters.order));
       const uncapped = { ...track.draft, below: 0 };
       const unknown = preview() && !track.invalid && track.draft.below
         ? candidates.filter(f => !levelLabel(f) && matchesFissure(f, uncapped)).length : 0;
@@ -229,6 +246,7 @@ export default {
       }
     };
     seg("kind", "kind");
+    el("[data-order]").onchange = e => { filters.order = e.target.value; draw(data); };
     view.querySelector("[data-search]").oninput = e => { filters.q = e.target.value; draw(data); };
     view.querySelector("[data-held]").onchange = e => { filters.held = e.target.checked; draw(data); };
     $("#tier").onchange = e => { filters.tier = e.target.value; draw(data); };

@@ -19,10 +19,12 @@ function rewardHighlights(result) {
   };
 }
 
+const lastPart = item => item.lastPart === true && item.have != null && item.needed === 1;
 function rewardCounts(item, compact) {
   if (item.have == null && item.needed == null) return "Awaiting sync";
   const owned = item.have == null ? "owned ?" : `owned ${esc(item.have)}`;
-  const need = item.needed > 0 ? `<span class="needed">needed ${esc(item.needed)}</span>`
+  const need = lastPart(item) ? '<span class="needed last-part">Last part</span>'
+    : item.needed > 0 ? `<span class="needed">needed ${esc(item.needed)}</span>`
     : item.needed == null ? "needed ?" : "needed 0";
   if (compact) return item.needed > 0 || item.have == null || item.needed == null ? need : owned;
   return owned + " | " + need;
@@ -66,6 +68,7 @@ export function renderRewards(result, boxes, style = "detailed", unit = 1) {
     const ducats = item.ducats > 0 ? `<span class="ducats"><img src="/icons/ducats.png" alt="${signals.ducats ? "Highest known ducat value" : "Ducats"}"><span>${esc(item.ducats)}</span></span>` : "";
     if (style === "collection") {
       const set = frameOwned ? '<div class="frame-owned"><dt>Frame</dt><dd>Owned</dd></div>'
+        : lastPart(item) ? '<div class="needed"><dt>Set</dt><dd>Last part</dd></div>'
         : `<div${item.needed > 0 ? ' class="needed"' : ""}><dt>Set need</dt><dd>${esc(item.needed ?? "Unknown")}</dd></div>`;
       const counts = item.have == null && item.needed == null
         ? '<div class="collection-wait">Awaiting sync</div>'
@@ -96,7 +99,7 @@ export function renderRewards(result, boxes, style = "detailed", unit = 1) {
 const previewResult = {
   cards: 4, best: "Ash Prime Systems Blueprint",
   items: [
-    { slot: 0, name: "Ash Prime Systems Blueprint", price: 25, ducats: 65, have: 0, needed: 1, goal: true },
+    { slot: 0, name: "Ash Prime Systems Blueprint", price: 25, ducats: 65, have: 0, needed: 1, goal: true, lastPart: true },
     { slot: 1, name: "Citrine Prime Blueprint", price: 4, ducats: 100, have: 2, needed: 0, frameOwned: true },
     { slot: 2, name: "Forma Blueprint", price: 0, ducats: 0, have: 3, needed: 0 },
     { slot: 3, name: "Fragor Prime Head", price: 6, ducats: 45, have: 0, needed: 1, vaulted: true }

@@ -41,6 +41,27 @@ public sealed partial class GameView
         Catalog.Items.GetValueOrDefault(frameUid) is { IsPrime: true, Category: "Warframes" } &&
         Owned(frameUid) > 0;
 
+    // "Last part" means the reward itself finishes the component list.
+    // Queued output, a shared part or incomplete ownership cannot prove that.
+    internal bool RewardCompletesSet(GamePart? part, string? playingKey)
+    {
+        if (playingKey == null || playingKey != Owner || Pending.Count != 0 ||
+            Inventory is not { Complete: true, IdentityVerified: true, FoundryCaptured: true } ||
+            part?.Items is not [var id] || Catalog.Items.GetValueOrDefault(id) is not { IsPrime: true } item ||
+            !OwnershipKnown(item) || Status(item) is not { Owned: 0, Building: false, Status: not "mastered" }) return false;
+        bool last = false;
+        foreach (var component in item.Components.Where(c => c.Kind == "part"))
+        {
+            var uid = component.Uid;
+            var held = (decimal)HeldStack(uid);
+            if (Catalog.Parts.GetValueOrDefault(uid)?.Alt is { } alt && alt != uid) held += HeldStack(alt);
+            if (held >= component.Count) continue;
+            if (last || uid != part.Uid || component.Count - held != 1 || FoundryOutput(uid) > 0) return false;
+            last = true;
+        }
+        return last;
+    }
+
     public JsonNode? PartRecipe(string uid)
     {
         var recipe = RecipeForPart(uid); if (recipe == null) return null;

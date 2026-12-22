@@ -100,6 +100,7 @@
 .scan-hud .info, .scan-hud .dev, .scan-hud .sub, .scan-hud .plat.none { color: var(--hud-muted); }
 .scan-hud .needed, .scan-hud .frame-owned, .scan-hud .grade.a { color: var(--hud-good); }
 .scan-hud .frame-owned { font-weight: 600; }
+.scan-hud .last-part { font-weight: 700; color: var(--reward-need); }
 .scan-hud .top .bp-count { flex: none; font-size: calc(12 * var(--u)); color: var(--hud-muted); }
 .scan-hud .vaulted, .scan-hud .err, .scan-hud .grade.c { color: var(--hud-warn); }
 .scan-hud .slot.compact { padding: calc(3 * var(--u)) calc(7 * var(--u)); gap: calc(2 * var(--u)); }

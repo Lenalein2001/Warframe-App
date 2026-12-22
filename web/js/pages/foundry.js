@@ -2,14 +2,15 @@
 
 import { $, act, ago, artUrl, api, art, countdown, esc, fmt, icon, statusPill } from "../lib.js";
 import { ICON, gimg } from "../game.js";
+import { catalogOrder } from "../catalog-order.mjs";
 import * as drawer from "../drawer.js";
 
 import { orderedJobs } from "../foundry-queue.js";
 
-const defaults = { q: "", cat: "", show: "buildable", kind: "", myMr: false };
+const defaults = { order: "name", q: "", cat: "", show: "buildable", kind: "", myMr: false };
 const st = { ...defaults };
 const KINDS = [["", "All"], ["gear", "Equipment"], ["craft", "Parts and gear"]];
-const SHOW = [["buildable", "Requirements collected"], ["started", "Some requirements held"], ["missing", "Unmastered equipment"], ["", "Everything"]];
+const SHOW = [["buildable", "All requirements held"], ["started", "In progress"], ["missing", "Not mastered"], ["", "Everything"]];
 const inventoryState = s => JSON.stringify([s?.account?.key, s?.sources?.inventory?.baseline, s?.sources?.inventory?.pendingSig, s?.ready]);
 let shownInventory, shownAccount, refreshFoundry;
 let renderVersion = 0;
@@ -46,11 +47,16 @@ export default {
       return;
     }
     const cats = [...new Set(d.items.map((r) => r.category))].sort();
+    const known = d.inventoryKnown === true;
+    const orders = [["name", "Name"], ["mr", "Lowest MR"], ...(known ? [["progress", "Fewest missing"]] : [])];
+    const order = () => known || st.order !== "progress" ? st.order : "name";
+    const show = known ? SHOW : SHOW.filter(([v]) => v === "" || (v === "missing" && d.masteryKnown));
+    const progress = () => show.some(([v]) => v === st.show) ? st.show : "";
     let readyOnly = params.get("queue") === "ready";
     let limit = 60;
     // The low end of a badge band ("16-18") is the rank that is certain.
     const mr = app.state.masteryRank;
-    view.innerHTML = `<div class="page">
+    view.innerHTML = `<div class="page foundry-page">
       <div class="page-head"><div><h1>Foundry</h1></div></div>
       <section class="card foundry-queue">
         <div class="card-head"><h2>Build queue</h2><span class="grow"></span><label class="check"><input id="readyOnly" type="checkbox" ${readyOnly ? "checked" : ""}>Ready only</label></div>
@@ -58,14 +64,17 @@ export default {
         <div id="jobs"></div>
         ${d.synced ? `<small class="queue-sync">Inventory synced ${ago(d.synced)}</small>` : ""}
       </section>
-      <div class="page-head"><div><h2>Recipe catalog</h2><p>Equipment part counts can include unbuilt blueprints. Check the in-game recipe for resource costs.</p></div></div>
-      <div class="toolbar">
-        <input type="search" id="q" placeholder="Search recipes" value="${esc(st.q)}" aria-label="Search recipes">
-        <div class="seg" id="show">${SHOW.map(([v, l]) => `<button data-v="${v}" class="${st.show === v ? "on" : ""}">${l}</button>`).join("")}</div>
-        <div class="seg" id="kind" title="Equipment gives mastery; parts and gear are modular parts (amps, zaws, kitguns...), ciphers, restores and the like">${KINDS.map(([v, l]) => `<button data-v="${v}" class="${st.kind === v ? "on" : ""}">${l}</button>`).join("")}</div>
-        <select id="cat" aria-label="Category"><option value="">All categories</option>${cats.map((c) => `<option ${st.cat === c ? "selected" : ""}>${esc(c)}</option>`).join("")}</select>
+      <div class="page-head"><div><h2>Recipe catalog</h2><p>${known ? "Parts can include unbuilt blueprints. Check resource costs in Warframe." : "Recipe progress will return after a complete inventory sync."}</p></div></div>
+      <div class="catalog-tools foundry-tools">
+        <label>Search<input type="search" id="q" placeholder="Recipe name" value="${esc(st.q)}" aria-label="Search recipes"></label>
+        <label>Category<select id="cat"><option value="">All categories</option>${cats.map(c => `<option${st.cat === c ? " selected" : ""}>${esc(c)}</option>`).join("")}</select></label>
+        <label>Progress<select id="show">${show.map(([v,l]) => `<option value="${v}"${progress() === v ? " selected" : ""}>${l}</option>`).join("")}</select></label>
+        <label>Sort by<select id="order">${orders.map(([v,l]) => `<option value="${v}"${order() === v ? " selected" : ""}>${l}</option>`).join("")}</select></label>
+      </div>
+      <div class="toolbar catalog-scope">
+        <div class="seg" id="kind" role="group" aria-label="Recipe type">${KINDS.map(([v, l]) => `<button data-v="${v}" aria-pressed="${st.kind === v}" class="${st.kind === v ? "on" : ""}">${l}</button>`).join("")}</div>
         ${mr != null ? `<label class="check" title="Hide what needs a higher mastery rank than yours"><input type="checkbox" id="mymr" ${st.myMr ? "checked" : ""}>Within MR ${mr}</label>` : ""}
-        <span class="count" id="cnt"></span>
+        <span class="count" id="cnt" role="status"></span>
       </div>
       <div class="cards" id="grid"></div><button type="button" id="moreRecipes" hidden>Show more recipes</button></div>`;
     let nextFinish = Infinity;
@@ -92,25 +101,31 @@ export default {
     if (Number.isFinite(nextFinish)) app.every(() => {
       if (version === renderVersion && route === location.hash && Date.now() / 1000 >= nextFinish) drawQueue();
     }, 1000);
+    let sorted, lastOrder;
     const draw = () => {
-      const q = st.q.toLowerCase();
-      const rows = d.items.filter((r) => (!q || r.name.toLowerCase().includes(q)) && (!st.cat || r.category === st.cat) &&
+      if (lastOrder !== order()) {
+        lastOrder = order();
+        sorted = [...d.items].sort(catalogOrder(lastOrder));
+      }
+      const q = st.q.trim().toLowerCase();
+      const selected = progress();
+      const rows = sorted.filter((r) => (!q || r.name.toLowerCase().includes(q)) && (!st.cat || r.category === st.cat) &&
         (st.kind === "" || (st.kind === "craft") === !!r.craft) &&
         (!st.myMr || mr == null || (r.masteryReq || 0) <= mr) &&
-        (st.show === "" || (st.show === "buildable" && r.buildable) ||
-          (st.show === "started" && r.have > 0 && !r.buildable) ||
-          (st.show === "missing" && !r.craft && r.status !== "mastered")));
+        (selected === "" || (selected === "buildable" && r.buildable) ||
+          (selected === "started" && r.have > 0 && !r.buildable) ||
+          (selected === "missing" && !r.craft && r.status !== "mastered")));
       $("#cnt").textContent = `${fmt(rows.length)} ${rows.length === 1 ? "item" : "items"}`;
-      $("#grid").innerHTML = rows.slice(0, limit).map((r) => `<div class="icard ${r.buildable ? "done" : ""}" ${r.craft ? `style="cursor:default"` : `data-uid="${esc(r.uid)}"`}>
+      $("#grid").innerHTML = rows.slice(0, limit).map((r) => `<div class="icard ${known && r.buildable ? "done" : ""}" ${r.craft ? `style="cursor:default"` : `data-uid="${esc(r.uid)}"`}>
           ${art(r.image, "lg")}
           <div class="body"><div class="row"><span class="name grow">${r.craft ? esc(r.name) : `<button type="button" class="item-link" data-uid="${esc(r.uid)}">${esc(r.name)}</button>`}</span>${r.craft ? `<button class="ghost icon pin ${r.pinned ? "on" : ""}" data-pin="${esc(r.uid)}" title="${r.pinned ? "Unpin from the Overview" : "Pin to the Overview"}" style="padding:2px">${icon("star")}</button>` : ""}${r.masteryReq ? `<span class="mrreq" title="Needs mastery rank ${r.masteryReq}">${gimg(ICON.mastery, 14)}${r.masteryReq}</span>` : ""}</div>
-            <div class="pips">${r.parts.map((p) => `<span class="pip ${p.have >= p.need ? "ok" : ""}" title="${esc(p.name)} - own ${fmt(p.have)} of ${fmt(p.need)}">
-              ${p.image ? `<img alt="" src="${esc(artUrl(p.image, 24))}" onerror="this.remove()">` : p.have >= p.need ? icon("check") : ""}${!r.craft && p.have > 1 ? `<b>${p.have}</b>` : ""}</span>`).join("")}</div>
-            <div class="meta"><span>${r.need ? `${r.have}/${r.need} ${r.craft ? "needs met" : "parts"}` : "Requirements unavailable"}</span>${r.craft
-                ? `<span class="pill">${esc(r.category)}</span>${r.held ? `<span class="pill lotus">have ${fmt(r.held)}</span>` : ""}${r.quantity > 1 ? `<span class="faint">makes ${r.quantity}</span>` : ""}`
+            <div class="pips">${r.parts.map((p) => `<span class="pip ${known && p.have >= p.need ? "ok" : ""}" title="${esc(p.name)} - ${known ? `own ${fmt(p.have)} of ${fmt(p.need)}` : `need ${fmt(p.need)}`}">
+              ${p.image ? `<img alt="" src="${esc(artUrl(p.image, 24))}" onerror="this.remove()">` : known && p.have >= p.need ? icon("check") : ""}${known && !r.craft && p.have > 1 ? `<b>${p.have}</b>` : ""}</span>`).join("")}</div>
+            <div class="meta"><span>${!known ? "Awaiting inventory" : r.need ? `${r.have}/${r.need} ${r.craft ? "needs met" : "parts"}` : "Requirements unavailable"}</span>${r.craft
+                ? `<span class="pill">${esc(r.category)}</span>${known && r.held ? `<span class="pill lotus">have ${fmt(r.held)}</span>` : ""}${r.quantity > 1 ? `<span class="faint">makes ${r.quantity}</span>` : ""}`
                 : statusPill(r.status)}
-              ${r.buildable && r.status !== "mastered" ? `<span class="pill good">${r.craft ? "needs met" : "parts collected"}</span>` : ""}${r.vaulted ? `<span class="pill vaulted">vaulted</span>` : ""}${r.craft ? `<a href="https://wiki.warframe.com/w/${encodeURIComponent(r.name.replace(/ /g, "_"))}" target="_blank" rel="noopener">Where to get</a>` : ""}</div>
-          </div></div>`).join("") || `<div class="empty"><b>Nothing here</b>${st.show === "buildable" ? "No matching recipe has all listed requirements recorded." : "Try another filter."}</div>`;
+              ${known && r.buildable && r.status !== "mastered" ? `<span class="pill good">${r.craft ? "needs met" : "parts collected"}</span>` : ""}${r.vaulted ? `<span class="pill vaulted">vaulted</span>` : ""}${r.craft ? `<a href="https://wiki.warframe.com/w/${encodeURIComponent(r.name.replace(/ /g, "_"))}" target="_blank" rel="noopener">Where to get</a>` : ""}</div>
+          </div></div>`).join("") || `<div class="empty"><b>Nothing here</b>${selected === "buildable" ? "No matching recipe has all listed requirements recorded." : "Try another filter."}</div>`;
       const more = $("#moreRecipes");
       more.hidden = rows.length <= limit;
       more.textContent = `Show ${fmt(Math.max(0, Math.min(60, rows.length - limit)))} more recipes`;
@@ -119,12 +134,18 @@ export default {
     $("#moreRecipes").onclick = () => { limit += 60; draw(); };
     draw();
     $("#q").oninput = (e) => { st.q = e.target.value; filter(); };
-    for (const b of view.querySelectorAll("#show button")) {
-      b.onclick = () => { st.show = b.dataset.v; for (const x of view.querySelectorAll("#show button")) x.classList.toggle("on", x === b); filter(); };
-    }
+    $("#show").onchange = e => { st.show = e.target.value; filter(); };
+    $("#order").onchange = e => { st.order = e.target.value; filter(); };
     $("#cat").onchange = (e) => { st.cat = e.target.value; filter(); };
     for (const b of view.querySelectorAll("#kind button")) {
-      b.onclick = () => { st.kind = b.dataset.v; for (const x of view.querySelectorAll("#kind button")) x.classList.toggle("on", x === b); filter(); };
+      b.onclick = () => {
+        st.kind = b.dataset.v;
+        for (const x of view.querySelectorAll("#kind button")) {
+          x.classList.toggle("on", x === b);
+          x.setAttribute("aria-pressed", String(x === b));
+        }
+        filter();
+      };
     }
     const my = $("#mymr");
     if (my) my.onchange = (e) => { st.myMr = e.target.checked; filter(); };

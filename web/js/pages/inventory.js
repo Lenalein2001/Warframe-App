@@ -3,6 +3,7 @@
 
 import { $, act, api, artUrl, debounce, esc, fmt, ago } from "../lib.js";
 import { changesPanel, defaultChangeFilters, goalLink } from "../inventory-changes.js";
+import { catalogOrder, compareNames, stackValue } from "../catalog-order.mjs";
 import * as drawer from "../drawer.js";
 
 const defaults = { q: "", kind: "", sort: "name", tradable: false, tracked: false, weapons: false, mastered: false, crafting: "", limit: 240 };
@@ -15,8 +16,7 @@ const EQUIPMENT = new Set(["Warframes", "Primary", "Secondary", "Melee", "Sentin
   "Pets", "Misc", "Weapons", "Amps", "Companions"]);
 const group = (kind) => (EQUIPMENT.has(kind) ? "Equipment" : kind);
 
-const SORTS = [["name", "Name"], ["count", "Most held"], ["value", "Value"]];
-const value = (x) => (x.price || 0) * x.count;
+const SORTS = [["name", "Name"], ["count", "Most held"], ["price", "Platinum each"], ["value", "Total platinum"], ["ducats", "Total ducats"]];
 
 const pic = (x) => (x.image
   ? `<img class="inv-pic" loading="lazy" decoding="async" alt="" src="${esc(artUrl(x.image, 52))}" onerror="this.replaceWith(Object.assign(document.createElement('span'),{className:'inv-pic none'}))">`
@@ -24,7 +24,9 @@ const pic = (x) => (x.image
 
 function tile(x) {
   const open = x.hasDetail ? (x.lookupDetail ? "lookup:" : "") + x.uid : DETAILS.has(x.kind) ? x.uid : null;
-  const money = [
+  const total = st.sort === "value" || st.sort === "ducats";
+  const amount = total ? stackValue(x, st.sort) : null;
+  const money = total ? (amount == null ? "" : `<span class="${st.sort === "value" ? "plat" : "duc"}" title="Stack total">${fmt(amount)}</span><span class="muted">total</span>`) : [
     x.price != null ? `<span class="plat" title="Lowest sell order, each">${fmt(x.price)}</span>` : "",
     x.ducats ? `<span class="duc" title="Ducats each">${fmt(x.ducats)}</span>` : "",
   ].join("");
@@ -69,7 +71,7 @@ function copiesPanel(view, data, mastered, initialDrafts) {
     <label class="check"><input type="checkbox" data-mastered ${mastered ? "checked" : ""}>Mastered weapons only</label></div>
     <div class="inventory-table"><table><thead><tr><th>Item</th><th>Owned</th><th>For crafting</th><th>Keep after crafting</th><th>Unreserved</th></tr></thead>
     <tbody></tbody></table></div><p data-empty hidden>No matching items.</p><button type="button" data-more hidden>Show more</button>`;
-  const items = data.copies.sort((a, b) => Number(b.goals.length > 0 || b.minimum > 0) - Number(a.goals.length > 0 || a.minimum > 0) || a.name.localeCompare(b.name));
+  const items = data.copies.sort((a, b) => Number(b.goals.length > 0 || b.minimum > 0) - Number(a.goals.length > 0 || a.minimum > 0) || compareNames(a.name, b.name));
   function draw(drafts = reserveDrafts(form)) {
     const query = copyFilters.query.trim().toLowerCase();
     const rows = items.filter(r => r.name.toLowerCase().includes(query) && (!mastered || r.masteredWeapon)
@@ -188,18 +190,20 @@ export default {
     const cur = (icon, n, label) => (n == null ? "" : `<div class="tile cur"><img src="icons/${icon}.png" alt="" width="26" height="26"><div><b>${fmt(n)}</b><span>${label}</span></div></div>`);
     const kinds = new Map();
     for (const x of items) kinds.set(group(x.kind), (kinds.get(group(x.kind)) || 0) + 1);
-    const chips = [...kinds].sort((a, b) => b[1] - a[1]);
+    const chips = [...kinds].sort((a, b) => b[1] - a[1] || compareNames(a[0], b[0]));
     const reviewOpen = view.querySelector("#weapon-review")?.open ?? (st.weapons || st.mastered || !!st.crafting);
-    view.innerHTML = `<div class="page">
+    view.innerHTML = `<div class="page inventory-page">
       <div class="page-head"><div><h1>Inventory</h1><p>${fmt(items.length)} ${items.length === 1 ? "stack" : "stacks"} - ${esc(data.source)}${data.synced ? " - Synced " + ago(data.synced) : data.imported ? " - Read " + ago(data.imported) : ""}</p></div></div>
       ${navigation(tab)}${pending}<div class="tiles cur-row">${cur("platinum", c.platinum, "Platinum")}${cur("credits", c.credits, "Credits")}${cur("endo", c.endo, "Endo")}${cur("ducats", c.ducats, "Ducats")}</div>
-      <div class="toolbar">
-        <input type="search" id="q" placeholder="Search the inventory" value="${esc(st.q)}" aria-label="Search">
-        <div class="seg" id="sort">${SORTS.map(([v, l]) => `<button data-v="${v}" aria-pressed="${st.sort === v}" class="${st.sort === v ? "on" : ""}">${l}</button>`).join("")}</div>
+      <div class="catalog-tools inventory-tools">
+        <label>Search<input type="search" id="q" placeholder="Item or category" value="${esc(st.q)}" aria-label="Search inventory"></label>
+        <label>Sort by<select id="sort">${SORTS.map(([v, l]) => `<option value="${v}"${st.sort === v ? " selected" : ""}>${l}</option>`).join("")}</select></label>
+      </div>
+      <div class="toolbar catalog-scope">
         <label class="check"><input type="checkbox" id="trade" ${st.tradable ? "checked" : ""}>Tradable</label>
         <label class="check"><input type="checkbox" id="tracked" ${st.tracked ? "checked" : ""}>On farming board</label>
         <button id="clear-filters" class="ghost">Clear filters</button>
-        <span class="count" id="cnt"></span>
+        <span class="count" id="cnt" role="status"></span>
       </div>
       <details id="weapon-review" class="inventory-review"${reviewOpen ? " open" : ""}><summary>Weapons and crafting <span data-review-count></span></summary>
       <div class="toolbar" aria-label="Inventory use filters">
@@ -222,9 +226,8 @@ export default {
     const draw = () => {
       if (order !== st.sort) {
         order = st.sort;
-        const compare = order === "count" ? (a, b) => b.count - a.count
-          : order === "value" ? (a, b) => value(b) - value(a) || (b.ducats || 0) - (a.ducats || 0)
-            : (a, b) => a.name.localeCompare(b.name);
+        const compare = catalogOrder(order);
+        visible = []; // Changing value units also changes the tile labels.
         sorted = [...index].sort((a,b) => compare(a.item, b.item));
       }
       const q = st.q.trim().toLowerCase();
@@ -234,7 +237,7 @@ export default {
         && (!q || text.includes(q)));
       const next = rows.slice(0, st.limit);
       $("#cnt").textContent = next.length === rows.length ? `${fmt(rows.length)} shown` : `${fmt(next.length)} of ${fmt(rows.length)} shown`;
-      $("#clear-filters").disabled = !(st.q || st.kind || st.tradable || st.tracked || st.weapons || st.mastered || st.crafting);
+      $("#clear-filters").disabled = !(st.sort !== defaults.sort || st.q || st.kind || st.tradable || st.tracked || st.weapons || st.mastered || st.crafting);
       const active = Number(st.weapons) + Number(st.mastered) + Number(!!st.crafting);
       view.querySelector("[data-review-count]").textContent = active ? `(${active} active)` : "";
       const grid = $("#grid");
@@ -251,6 +254,7 @@ export default {
     };
     draw();
     $("#clear-filters").onclick = () => {
+      $("#sort").value = st.sort = defaults.sort;
       st.q = st.kind = st.crafting = ""; st.tradable = st.tracked = st.weapons = st.mastered = false; st.limit = 240;
       $("#q").value = $("#crafting").value = "";
       for (const key of ["trade", "tracked", "weapons", "mastered"]) $("#" + key).checked = false;
@@ -262,7 +266,7 @@ export default {
       if (!queryInput.isConnected || app.active === false) return;
       st.q = queryInput.value; st.limit = 240; draw();
     }, 120);
-    $("#trade").onchange = (e) => { st.tradable = e.target.checked; draw(); };
+    $("#trade").onchange = (e) => { st.tradable = e.target.checked; st.limit = defaults.limit; draw(); };
     $("#tracked").onchange = (e) => { st.tracked = e.target.checked; st.limit = 240; draw(); };
     for (const key of ["weapons", "mastered"]) $("#" + key).onchange = (e) => { st[key] = e.target.checked; st.limit = 240; draw(); };
     $("#crafting").onchange = (e) => { st.crafting = e.target.value; st.limit = 240; draw(); };
@@ -273,16 +277,7 @@ export default {
       for (const x of view.querySelectorAll("#kinds .chip")) x.classList.toggle("on", x.dataset.kind === "");
       draw();
     };
-    for (const b of view.querySelectorAll("#sort button")) {
-      b.onclick = () => {
-        st.sort = b.dataset.v;
-        for (const x of view.querySelectorAll("#sort button")) {
-          x.classList.toggle("on", x === b);
-          x.setAttribute("aria-pressed", String(x === b));
-        }
-        draw();
-      };
-    }
+    $("#sort").onchange = e => { st.sort = e.target.value; st.limit = defaults.limit; draw(); };
     $("#kinds").onclick = (e) => {
       const b = e.target.closest("[data-kind]");
       if (!b) return;

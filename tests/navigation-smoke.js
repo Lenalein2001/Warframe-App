@@ -246,14 +246,15 @@ window.fetch = async (path, options = {}) => {
   }
   if (route === "inventory") {
     data.source = "fixture";
-    data.items = [{ name: key + " resource", uid: "/Fixture", kind: "Resource", count: 4 }];
+    data.items = [{ name: key + " resource", uid: "/Fixture", kind: "Resource", count: 4, price: 5, ducats: 15 },
+      { name: "Prime Stock", uid: "/Stock", kind: "Prime parts", count: 1, price: 12, ducats: 100 }];
   }
   const cells = key === cellsOwner ? ownedCells : 7;
   if (route === "inventory/copies") Object.assign(data, { complete: true, hasInventory: true, pending: 0,
     copies: [{ uid: "/Cell", name: "Orokin Cell", minimum: 1, owned: cells, spare: cells - 3, required: 2,
       goals: [{ uid: "/Forma", name: "Forma", count: 2 }] },
       { uid: "/Blade", name: "Dual Skana", minimum: 0, owned: 1, spare: 1, required: 0, goals: [] }] });
-  if (route === "foundry") Object.assign(data, { loading: false, foundryKnown: true, synced: Date.now() / 1000 - 90,
+  if (route === "foundry") Object.assign(data, { loading: false, foundryKnown: true, inventoryKnown: key !== unavailableQueue, masteryKnown: true, synced: Date.now() / 1000 - 90,
     pending: [["Forma", -10], ["Orokin Catalyst", 3600], ["Harrow Chassis", null]].map(([name, seconds]) =>
       ({ name, uid: name, done: seconds === null ? null : Date.now() / 1000 + seconds, known: true, build: {} })),
     items: [{ name: "Braton Prime", uid: "fixture-rifle", category: "Primary", have: 4, need: 4, buildable: true,
@@ -275,7 +276,7 @@ window.fetch = async (path, options = {}) => {
     Object.assign(data, { inventoryKnown: known, currencies: known ? { credits: 1250 } : null, pinned: [], foundryKnown: known,
       foundry: known ? [{ uid: "fixture-rifle", name: "Braton Prime", known: true, done: 1 },
         { uid: "fixture-bow", name: "Paris", known: true, done: Date.now() / 1000 + 300 }] : [],
-      collection: { setsStarted: 2, setsComplete: 1, primeParts: 6, modsKnown: false, relics: 3, relicKinds: 2 } });
+      collection: { setsNear: 1, setsStarted: 2, setsComplete: 1, primeParts: 6, modsKnown: false, relics: 3, relicKinds: 2 } });
   }
   if (route === "mastery/overview") {
     const known = key !== accountWithoutMastery;
@@ -293,12 +294,14 @@ window.fetch = async (path, options = {}) => {
         uid: name + j, name: name + " " + part, need: 1, have: Number(j < 3 - i),
         relics: [{ relic: "Axi V1", vaulted: true }, { relic: "Lith T1", vaulted: false }]
       }));
-      return { uid: name, name, category: "Primary", parts, have: 3 - i, need: 4, complete: false };
+      return { uid: name, name, category: "Primary", parts, have: 3 - i, need: 4, complete: false, ownershipKnown: known };
     });
     sets.push({ uid: "/Caliban", name: "Caliban Prime", category: "Warframes", parts: [{ name: "Caliban Prime Blueprint", uid: "main",
       need: 1, have: 0, relics: [{ relic: "Meso B2" }] }, { name: "Caliban Prime Systems", uid: "systems",
       need: 1, have: 0, relics: [{ relic: "Axi V1" }] }], have: 0, need: 2, complete: false, queued: known ? { systems: 1 } : undefined });
-    Object.assign(data, { sets, synced: known ? Date.now() / 1000 - 90 : null, inventoryKnown: known, masteryKnown: known, pending: 0, tracked: ["Braton Prime"] });
+    const heldRelics = known ? { "Braton Prime3": { relic: "Lith T1", copies: 1, chance: 10, refinement: "Radiant" },
+      "Paris Prime2": { relic: "Axi V1", copies: 2, chance: 25.33, refinement: "Intact" } } : null;
+    Object.assign(data, { sets, heldRelics, synced: known ? Date.now() / 1000 - 90 : null, inventoryKnown: known, masteryKnown: known, pending: 0, tracked: ["Braton Prime"] });
   }
   if (route === "tasks") {
     const known = key !== uncoveredGoals;
@@ -330,6 +333,31 @@ async function run() {
   check($("#view").textContent.includes("Connecting") && $("#nav").children.length >= 13, "Blank first paint");
   release();
   await until(() => ready("home"), "First account did not load");
+  $("#collection a[href='#primes?progress=near']").click();
+  await until(() => ready("primes"), "Overview did not open Prime sets");
+  check($("[data-progress]").value === "near" && document.querySelectorAll(".prime-set").length === 1 &&
+    $(".prime-set").innerText.includes("One drop left") && $(".prime-source").innerText.includes("10%"), "Last part shortcut or best owned refinement missing");
+  check($(".prime-part a").hash.includes("equipment=Braton+Prime&component=Braton+Prime3"), "Weapon comparison lost its target");
+  $("[data-reset]").click();
+  $("[data-order]").value = "odds"; $("[data-order]").dispatchEvent(new Event("change"));
+  check($(".prime-heading button").innerText === "Paris Prime", "Owned odds did not rank the higher chance first");
+  $('[data-filter="held"]').click();
+  check(document.querySelectorAll(".prime-set").length === 2, "Owned relic filter included unheld sources");
+  const firstSet = $(".prime-set");
+  firstSet.querySelector("details").open = true;
+  $('[data-display="list"]').click();
+  check($("[data-sets]").dataset.mode === "list" && $('[data-display="list"]').getAttribute("aria-pressed") === "true" &&
+    firstSet === $(".prime-set") && firstSet.querySelector("details").open && firstSet.scrollWidth <= firstSet.clientWidth + 1,
+    "List view lost the comparison, collapsed a part, or overflowed");
+  $('[data-display="cards"]').click();
+  $("[data-reset]").click();
+  $("#openPalette").click();
+  const firstResult = $("#paletteResults li");
+  $("#paletteInput").dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true, cancelable: true }));
+  check(firstResult === $("#paletteResults li") && firstResult.getAttribute("aria-selected") === "false" &&
+    $("#paletteInput").getAttribute("aria-activedescendant") === $("#paletteResults .sel").id, "Arrow key rebuilt results or lost selection");
+  $("#paletteInput").dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+  await visit("home");
   const desktop = fixtures.state.desktop;
   fixtures.state.desktop = true;
   const updateButton = () => $("#updateRestart");
@@ -387,6 +415,11 @@ async function run() {
   const firstLink = $("#nav a");
   for (const id of Object.keys(views)) {
     await visit(id);
+    if (["inventory","primes","relics","mastery","foundry","market","fissures"].includes(id)) {
+      const tools = [...document.querySelectorAll(".catalog-tools :is(input, select)")].filter(e => e.offsetWidth);
+      check(tools.length >= 2 && tools.every(e => e.offsetHeight === tools[0].offsetHeight && e.offsetHeight >= 36),
+        "Mismatched search and sort controls on " + id);
+    }
     const before = $("#view").firstElementChild;
     const next = owner === "Alpha" ? "Beta" : "Alpha";
     $("#acctBtn").click();
@@ -396,6 +429,17 @@ async function run() {
     check($("#nav a") === firstLink, "Sidebar focus lost on " + id);
   }
   await visit("inventory");
+  const setSort = (selector, value) => {
+    const control = $(selector);
+    control.value = value;
+    control.dispatchEvent(new Event("change"));
+  };
+  setSort("#sort", "value");
+  check($(".inv-tile .plat").textContent === "20", "Inventory stack sort still shows a unit quote");
+  setSort("#sort", "price");
+  check($(".inv-tile .plat").textContent === "12", "Unit price did not rank above the cheaper stack");
+  setSort("#sort", "ducats");
+  check($(".inv-tile .duc").textContent === "100" && !$(".inv-tile .plat"), "Stale prices survived a change of units");
   const previous = owner, next = previous === "Alpha" ? "Beta" : "Alpha";
   holdNext("state");
   document.dispatchEvent(new Event("visibilitychange"));
@@ -405,6 +449,7 @@ async function run() {
   await until(() => ready("inventory") && $("#view").textContent.includes(next + " resource"), "Switch waited for pre-switch poll");
   oldState(); await pause(20);
   check(!$("#view").textContent.includes(previous + " resource") && $("#acctBtn").textContent.includes(next), "Obsolete poll restored account");
+  check($("#sort").value === "name", "Inventory order carried over to a different account");
   holdNext("trade/review");
   $("#nav [data-page=market]").click(); await requested;
   $("#openPalette").click(); release(); await until(() => ready("market"), "Trade did not finish");
@@ -613,7 +658,7 @@ async function run() {
   check(previewNames().length === 0 && $("#farmingPreview").textContent.includes("No goals selected"), "Delayed goal list overwrote the second account's empty preview");
   const style = $('[data-k="reward_overlay_style"]');
   check($("#rewardPreview .slot") && !$("#rewardPreview .compact"), "Missing detailed reward preview");
-  await until(() => getComputedStyle($("#rewardPreview .slot")).position === "absolute", "Missing preview stylesheet");
+  await until(() => getComputedStyle($("#rewardPreview .reward-preview__track")).display === "grid", "Missing preview stylesheet");
   const detailedHeight = $("#rewardPreview").offsetHeight;
   const owners = $('[data-k="reward_owner_hints"]');
   owners.click();
@@ -625,11 +670,11 @@ async function run() {
   await until(() => !style.disabled && $("#rewardPreview .compact"), "Missing compact reward preview");
   check($("#rewardPreview").querySelectorAll(".slot").length === 4, "Incomplete reward preview");
   check(detailedHeight > $("#rewardPreview").offsetHeight && $("#view").scrollWidth <= $("#view").clientWidth + 1, "Preview failed to shrink or overflowed the settings page");
-  const position = $('[data-k="overlay_position"]'), highlight = $('[data-k="reward_highlight"]');
+  const position = $('[data-k="overlay_position"]'), highlight = $('[data-k="reward_highlight"][value="ducats"]');
   position.value = "above"; position.dispatchEvent(new Event("change"));
   await until(() => !position.disabled && $("#rewardPreview").querySelectorAll(".narrow").length === 2, "Missing countdown gap");
-  highlight.value = "ducats"; highlight.dispatchEvent(new Event("change"));
-  await until(() => !highlight.disabled && $("#rewardPreview .narrow.best .tag")?.textContent === "Top Ducats", "Missing Ducat highlight");
+  highlight.click();
+  await until(() => highlight.checked && !highlight.matches(":disabled") && $("#rewardPreview .narrow.best .tag")?.textContent === "Top Ducats", "Missing Ducat highlight");
   position.value = "below"; position.dispatchEvent(new Event("change"));
   await until(() => !position.disabled && !$("#rewardPreview .narrow"), "Preview did not restore full panel widths");
   style.value = "collection"; style.dispatchEvent(new Event("change"));
@@ -648,6 +693,8 @@ async function run() {
   check(deliver("compact", 48)?.querySelector(".plat")?.textContent === "12", "Delayed overlay price was lost");
   check(deliver("detailed", 86)?.querySelector(".money"), "Detailed overlay failed after compact");
   check(deliver("collection", 86)?.querySelector(".needed dd")?.textContent === "1", "Confirmed set shortage missing");
+  reward.lastPart = true;
+  check(deliver("collection", 86).querySelector(".needed dd").textContent === "Last part", "Set completion cue missing");
   reward.have = null; reward.needed = null;
   check(deliver("collection", 86)?.querySelector(".collection-wait") && !frame.contentDocument.querySelector(".collection-counts"), "Partial sync retained the previous counts");
   function farmFrame(name, detail, confirmed) {
@@ -699,6 +746,8 @@ async function run() {
   check($("#drawer h2").textContent === "Braton Prime" && !$("#drawer [data-count]"), "Late item detail replaced the new account's drawer");
   drawer.close();
   await visit("foundry");
+  setSort("#order", "progress");
+  check($("#order").value === "progress" && $("#grid .done"), "Confirmed recipe progress missing");
   check($("#jobs").querySelectorAll(".queue-group").length === 3 && !$("#jobs [data-claim]"), "Foundry timer groups or read-only queue missing");
   $("#readyOnly").click();
   check($("#jobs").textContent.includes("Forma") && !$("#jobs").textContent.includes("Harrow"), "Ready filter included untimed jobs");
@@ -710,6 +759,8 @@ async function run() {
   await until(() => ready("foundry") && $("#jobs").textContent.includes("unavailable"), "Unobserved account queue reported as empty");
   lateQueue(); await pause(15);
   check(!$("#jobs").textContent.includes("Forma") && $("#jobs").textContent.includes("unavailable"), "Late queue leaked previous account jobs");
+  check(!$('#order option[value="progress"]') && !$("#grid .done, #grid .pip.ok") && $("#grid").textContent.includes("Awaiting inventory"),
+    "Unconfirmed recipe progress leaked to the new account");
   emptyQueue = owner; unavailableQueue = null;
   window.dispatchEvent(new Event("wfp:changed"));
   await until(() => $("#jobs")?.textContent.includes("No queued builds"), "Confirmed empty queue still reported unavailable");
@@ -750,7 +801,8 @@ async function run() {
     await until(() => ready(page) && $("#acctBtn").textContent.includes(uncoveredGoals) &&
       (page === "primes" ? $("[data-progress]").disabled : !!$("#board .pending")), "Uncovered goal state did not load");
     finishOld(); await pause(20);
-    if (page === "primes") check(!$("[data-sets] .prime-missing") && !$("[data-sets] .bar"), "Old set progress appeared without a baseline");
+    if (page === "primes") check(!$("[data-sets] .prime-missing") && !$("[data-sets] .bar") && !$("[data-sets] .prime-match") &&
+      $('[data-filter="held"]').disabled && !$('[data-order] option[value="odds"]'), "Old set progress appeared without a baseline");
     else check($("#goalFilter").value === "unfinished" && !$("#board .done, #board .ready"), "Account switch leaked the old filter or stage");
     uncoveredGoals = null;
     window.dispatchEvent(new Event("wfp:changed"));
@@ -773,6 +825,8 @@ async function run() {
       check($("#appliedFilters").textContent.includes("1 active"), "Mastery did not report the active equipment filter");
       $("#resetEquipment").click();
       check(!category.value && $("#resetEquipment").disabled, "Mastery did not clear the equipment filter");
+      setSort("#order", "xp");
+      check($("#order").value === "xp", "Confirmed mastery missing XP sort");
     }
     holdNext(endpoint); window.dispatchEvent(new Event("wfp:changed")); await requested;
     const old = release;
@@ -782,7 +836,8 @@ async function run() {
       $("#view").textContent.includes("Waiting for a profile"), "Missing coverage retained the previous account");
     old(); await pause(15);
     if (page === "home") check(!$("#hero .facts") && !$("#foundry .item-link") && !$("#hero .purse") && [...document.querySelectorAll("#collection .tile b")].every(tile => tile.textContent === "Unknown"), "Late Overview or old collection leaked");
-    else check(!$("#tb").textContent.includes("0/30") && $("#tb").textContent.includes("Awaiting sync") && $("#status [data-v=todo]").disabled, "Unknown mastery was displayed as rank zero");
+    else check(!$("#tb").textContent.includes("0/30") && $("#tb").textContent.includes("Awaiting sync") &&
+      $("#status [data-v=todo]").disabled && !$('#order option[value="xp"]'), "Unknown mastery was displayed as rank zero");
     accountWithoutMastery = null;
     window.dispatchEvent(new Event("wfp:changed"));
     await until(() => ready(page) && (page === "home" ? $("#hero .facts") : !$("#status [data-v=todo]").disabled), "Confirmed progress did not return");
@@ -947,6 +1002,10 @@ async function run() {
   check([...document.querySelectorAll(".trade-summary b")].every(el => el.textContent === "Unknown"), "Partial holdings acquired a value");
   accountWithoutTrade = null; window.dispatchEvent(new Event("wfp:changed"));
   await until(() => $("#view").textContent.includes("1/2 stacks priced"), "Trade lost partial market coverage");
+  setSort("[data-sort]", "ducats");
+  check($("#view tbody tr .trade-total .duc")?.textContent === "90", "Trade sort did not show the value of the two extra copies");
+  setSort("[data-sort]", "value");
+  check($("#view tbody tr .trade-total .plat")?.textContent === "12", "Trade priced the reserved copy or lost the extra");
   await until(() => !$("#railStatus").textContent.includes("changes awaiting sync"), "Settled changes remained in the rail");
   const filter = $("[data-filter]");
   filter.value = "review"; filter.dispatchEvent(new Event("change"));

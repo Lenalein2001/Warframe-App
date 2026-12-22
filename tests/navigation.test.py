@@ -71,7 +71,7 @@ def sample(executable, temporary):
             for bridge in ("native", "photino"):
                 mime, themed = get("overlay.html?bridge=" + bridge)
                 marker = f'data-theme="{theme}"'.encode()
-                assert (marker in themed) == (theme != "orokin"), (bridge, theme)
+                assert marker in themed, (bridge, theme)
                 if bridge == "photino":
                     resources[f"/fixture-overlay-{theme}.html"] = (mime, themed.replace(b"<head>", shim, 1))
         for asset in web.rglob("*"):

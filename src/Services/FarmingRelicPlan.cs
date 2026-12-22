@@ -6,6 +6,36 @@ public sealed partial class GameView
 {
     private sealed record TargetDrop(string Uid, string Name, double? Chance);
     private sealed record RelicRun(string Name, string Refinement, long Owned, bool Vaulted, double? Chance, TargetDrop[] Parts);
+    internal sealed record HeldRelic(string Relic, string Refinement, long Copies, bool Vaulted, double? Chance);
+
+    // Index the whole held stock once. The six sources shown on a part can
+    // exclude a vaulted relic the player already has at a better refinement.
+    internal Dictionary<string, HeldRelic>? PrimeRelicPicks()
+    {
+        if (Inventory is not { Complete: true, FoundryCaptured: true, IdentityVerified: true } || Pending.Count != 0) return null;
+        var best = new Dictionary<string, HeldRelic>(StringComparer.Ordinal);
+        foreach (var relic in Catalog.Relics.Values)
+        {
+            foreach (var (tier, uid) in relic.Uids)
+            {
+                var copies = HeldStack(uid);
+                if (copies <= 0) continue;
+                foreach (var group in relic.Rewards.Values.GroupBy(r => r.Uid))
+                {
+                    if (!Catalog.Parts.TryGetValue(group.Key, out var part) || part.Items.Count == 0) continue;
+                    var chance = CombinedChance(group.Select(r => r.Chance.GetValueOrDefault(tier)));
+                    if (chance == 0) continue;
+                    if (best.TryGetValue(group.Key, out var prior))
+                    {
+                        var order = Nullable.Compare(chance, prior.Chance);
+                        if (order < 0 || order == 0 && copies <= prior.Copies) continue;
+                    }
+                    best[group.Key] = new(relic.Name, tier, copies, relic.Vaulted, chance);
+                }
+            }
+        }
+        return best;
+    }
 
     private static double? CombinedChance(IEnumerable<double?> entries)
     {

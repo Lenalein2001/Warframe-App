@@ -1,6 +1,6 @@
 import { stockOdds } from "./relic-odds.js";
+import { compareNames } from "./catalog-order.mjs";
 
-const names = new Intl.Collator("en", { numeric: true });
 export const tiers = ["Common", "Uncommon", "Rare"];
 const frameSorts = new Set(["frame", "rare", "common"]);
 export const refinements = ["Intact", "Exceptional", "Flawless", "Radiant"];
@@ -42,7 +42,7 @@ export function filterRelics(relics, frames, filters, byEra) {
   const orderFrames = frameSorts.has(sort);
   const rankOdds = sort === "chance" || sort === "stock";
   const compareTargets = (a, b) => {
-    const frameOrder = names.compare(a.frame, b.frame);
+    const frameOrder = compareNames(a.frame, b.frame);
     if (sort === "frame") return frameOrder;
     return tierOrder(a.reward.rarity, sort) - tierOrder(b.reward.rarity, sort) || frameOrder;
   };
@@ -108,7 +108,7 @@ export function filterRelics(relics, frames, filters, byEra) {
     if (orderFrames) {
       order = a.first && b.first ? compareTargets(a.first, b.first) : Number(!a.first) - Number(!b.first);
     }
-    return order || names.compare(a.relic.name, b.relic.name);
+    return order || compareNames(a.relic.name, b.relic.name);
   });
   return rows;
 }

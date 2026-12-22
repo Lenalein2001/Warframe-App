@@ -146,6 +146,7 @@ public sealed partial class GameView(Catalog catalog, InventorySnapshot? invento
                 owned = st.Owned, parts, have, need, complete = have >= need });
             if (primes)
             {
+                row["ownershipKnown"] = OwnershipKnown(it);
                 if (Inventory is { Complete: true, FoundryCaptured: true, Foundry.Length: > 0 } && Pending.Count == 0)
                 {
                     if (st.Building) row["building"] = true;
@@ -355,22 +356,24 @@ public sealed partial class GameView(Catalog catalog, InventorySnapshot? invento
     public JsonNode Collection()
     {
         var counts = Inventory?.Counts ?? [];
-        int setsComplete = 0, setsStarted = 0;
+        int setsComplete = 0, setsStarted = 0, setsNear = 0;
         foreach (var item in Catalog.Items.Values.Where(i => i.IsPrime))
         {
-            bool any = false, all = true;
+            bool any = false;
+            long missing = 0;
             foreach (var part in item.Components.Where(c => c.Kind == "part"))
             {
                 var held = Count(part.Uid);
                 any |= held > 0;
-                all &= held >= part.Count;
+                missing += Math.Max(0, part.Count - held);
             }
-            if (any && all) setsComplete++;
+            if (missing == 1) setsNear++;
+            if (any && missing == 0) setsComplete++;
             else if (any) setsStarted++;
         }
         return J.Node(new { relics = counts.Where(p => Catalog.RelicUids.ContainsKey(p.Key) && p.Value > 0).Sum(p => p.Value), relicKinds = counts.Count(p => Catalog.RelicUids.ContainsKey(p.Key) && p.Value > 0),
             primeParts = counts.Where(p => p.Value > 0 && Catalog.Parts.GetValueOrDefault(Catalog.Aliases.GetValueOrDefault(p.Key) ?? p.Key)?.Name.Contains("Prime", StringComparison.Ordinal) == true).Sum(p => p.Value),
-            setsComplete, setsStarted, modsKnown = Inventory?.Upgrades != null && Inventory.OptionalQuantitySections?.ContainsKey("RawUpgrades") == true,
+            setsComplete, setsStarted, setsNear, modsKnown = Inventory?.Upgrades != null && Inventory.OptionalQuantitySections?.ContainsKey("RawUpgrades") == true,
             mods = Inventory?.Mods ?? 0, stacks = counts.Count });
     }
     public JsonArray Pinned()

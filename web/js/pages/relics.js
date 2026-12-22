@@ -143,8 +143,8 @@ export default {
     const canRankNeeds = canRankOdds && (needsKnown || data.relics.some(r => r.needsCount != null));
     const sorts = [...(canRankNeeds ? [["need","Needed drops"]] : []),
       ...(canRankOdds ? [["chance","Best owned odds"], ["stock","Odds across copies"]] : []),
-      ...(known ? [["copies","Most copies"]] : []), ["frame","Frame A-Z"], ["rare","Rare frame parts first"],
-      ["common","Common frame parts first"], ["ev","Radiant value"], ["name","Relic name"]];
+      ...(known ? [["copies","Most copies"]] : []), ["frame","Frame A-Z"], ["rare","Rare frame parts"],
+      ["common","Common frame parts"], ["ev","Radiant value"], ["name","Relic name"]];
     const selectedSort = () => sorts.some(([value]) => value === st.sort) ? st.sort : "name";
     const plannerRoute = () => {
       const target = new URLSearchParams({ plan: "relics" });
@@ -155,9 +155,11 @@ export default {
     };
     let rotation = data.rotation, limit = 48;
     if (!hasFissureFilter(rotation?.filter)) st.tracked = false;
-    view.innerHTML = `<div class="page relic-page"><div class="page-head"><div class="grow">${params.get("from") === "board" ? '<a href="#farming">Farming board</a>' : ""}<h1>Relics</h1></div>
+    const origin = params.get("from");
+    const back = origin === "board" ? '<a href="#farming">Farming board</a>' : origin === "primes" ? '<a href="#primes">Prime sets</a>' : "";
+    view.innerHTML = `<div class="page relic-page"><div class="page-head"><div class="grow">${back}<h1>Relics</h1></div>
       <a class="btn ghost" data-plan href="${esc(plannerRoute())}">Plan relic runs</a></div>
-      <div class="relic-filters">
+      <div class="catalog-tools relic-filters">
       <label>Search <input type="search" data-search aria-label="Search relics and rewards" placeholder="Relic or reward" value="${esc(st.q)}"></label>
       <label>Prime frame <select data-frame>${frameOptions.map(([v,t])=>option(v,t,st.frame)).join("")}</select></label>
       <label>Drop rarity <select data-rarity>${["", ...tiers].map(v=>option(v,v || "All rarities",st.rarity)).join("")}</select></label>
@@ -165,7 +167,7 @@ export default {
       <label>Sort by <select data-sort>${sorts.map(([v,t])=>option(v,t,selectedSort())).join("")}</select></label></div>
       <div class="seg relic-parts" role="group" aria-label="Equipment part" data-parts hidden></div>
       <div class="toolbar" data-reward-target hidden></div>
-      <div class="toolbar"><label class="check"><input data-owned type="checkbox"${known && (owned || st.refinement) ? " checked" : ""}${known ? "" : " disabled"}>Only mine</label>
+      <div class="toolbar catalog-scope"><label class="check"><input data-owned type="checkbox"${known && (owned || st.refinement) ? " checked" : ""}${known ? "" : " disabled"}>Only mine</label>
       <label class="check relic-refinement-filter">Owned refinement <select data-refinement${known ? "" : " disabled"}>${["", ...refinements].map(v=>option(v,v || "Any refinement",st.refinement)).join("")}</select></label>
       <label class="check"><input data-missing type="checkbox"${st.missing ? " checked" : ""}><span data-missing-label></span></label>
       <label class="check"><input data-open type="checkbox"${st.open ? " checked" : ""}>Active fissure</label>

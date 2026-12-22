@@ -62,6 +62,22 @@ async function surface(t, saved = empty()) {
   };
 }
 
+test("Fissure order respects levels, expiry, tier and tracking without editing alerts", async t => {
+  const f = await surface(t);
+  f.data.fissures[1].expiry = Date.now() / 1000 + 60;
+  await f.render();
+  assert.ok(f.html.indexOf("QuickExterminate") < f.html.indexOf("QuickCapture"));
+  f.change("[data-order]", "level");
+  assert.match(f.html, /OtherMission[\s\S]*QuickExterminate[\s\S]*TooHigh[\s\S]*Unknown/);
+  f.change("[data-order]", "tier");
+  assert.ok(f.html.indexOf("QuickCapture") < f.html.indexOf("QuickExterminate"));
+  f.change("[data-order]", "mission");
+  assert.match(f.html, /QuickCapture[\s\S]*QuickExterminate[\s\S]*OtherMission/);
+  f.click("[data-fast-filter]");
+  assert.doesNotMatch(f.html, /TooHigh|Unknown|OtherMission/);
+  assert.deepEqual(f.writes, []);
+});
+
 test("Overview shows up to three live tracked nodes without relying on inventory", async t => {
   const f = await surface(t, fast());
   const { crackNow } = await import("../web/js/pages/home.js");

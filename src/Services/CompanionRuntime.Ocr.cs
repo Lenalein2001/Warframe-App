@@ -294,6 +294,7 @@ public sealed partial class CompanionRuntime
                 var (have, needed) = view.RewardCardBalance(reward.Uid, uid, part);
                 items.Add(J.Node(new { name = reward.Name, uid, inventoryUid = reward.Uid, score = best.Score, slug, have, needed,
                     frameOwned = view.RewardFrameOwned(part, player),
+                    lastPart = needed == 1 && view.RewardCompletesSet(part, player),
                     goal = goals.Contains(uid), vaulted = part?.Vaulted, ducats = market.Item(slug)?.Ducats,
                     price = market.Price(slug, maxMinutes: quoteMaxAgeMinutes)?.Sell, slot = layout == null ? (int?)null : slot }));
             }
@@ -516,6 +517,7 @@ public sealed partial class CompanionRuntime
         var result = J.Node(new { cards = 4, best = "Ash Prime Systems Blueprint", items = new[] { new { slot = 0, name = "Ash Prime Systems Blueprint", price = 25, ducats = 65, have = 0, needed = 1 }, new { slot = 1, name = "Citrine Prime Blueprint", price = 4, ducats = 100, have = 2, needed = 0 }, new { slot = 2, name = "Forma Blueprint", price = 0, ducats = 0, have = 3, needed = 0 }, new { slot = 3, name = "Fragor Prime Head", price = 6, ducats = 45, have = 0, needed = 1 } } });
         result["highlight"] = J.S(config, "reward_highlight");
         result["items"]![0]!["goal"] = true;
+        result["items"]![0]!["lastPart"] = true;
         result["items"]![1]!["frameOwned"] = true;
         result["items"]![3]!["vaulted"] = true;
         if (J.B(config["reward_owner_hints"])) result["ownerHints"] = J.Array(new[] { "You", "Ember", "Lotus", "Frost" });

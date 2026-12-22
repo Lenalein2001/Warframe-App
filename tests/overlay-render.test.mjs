@@ -60,6 +60,15 @@ test("crowded cards keep vaulted status, distinguish the part and match preview 
   }
 });
 
+test("last-part guidance requires a confirmed count and a single remaining copy in all card styles", () => {
+  for (const style of ["compact","collection","detailed"]) {
+    const render = patch => renderRewards({ items: [{ slot: 0, name: "Part", lastPart: true, have: 0, needed: 1, ...patch }] }, boxes, style);
+    assert.match(render({}), /Last part/);
+    for (const patch of [{ have: null }, { needed: null }, { needed: 2 }, { lastPart: false }])
+      assert.doesNotMatch(render(patch), /Last part/);
+  }
+});
+
 test("owner status distinguishes pending and unclear picks without assigning other slots", () => {
   for (const style of ["compact", "collection", "detailed"]) {
     const draw = state => renderRewards({ ...result, ownerSpace: true, ...state }, boxes, style);

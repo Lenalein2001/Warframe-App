@@ -540,6 +540,43 @@ public static class ServiceTests
             Equal<(long?, long?)>((null, null), pending.RewardBalance(component.Uid, part));
             Equal(true, pending.RelicRow(relic)["needsCount"] == null);
         }));
+        test("Prime recommendations compare held tiers outside the short source list and suppress uncertain progress", () => WithView((view, manual) =>
+        {
+            var cat = view.Catalog;
+            var component = cat.Items["/Frame"].Components.Single();
+            var part = cat.Parts[component.Uid];
+            var stock = view.Inventory! with { IdentityVerified = true, Complete = true, FoundryCaptured = true,
+                Counts = new() { ["/Relic"] = 4, ["/RelicRadiant"] = 2 } };
+            GameView Account(InventorySnapshot inv) => new(cat, inv, null, manual, view.Market) { Owner = "first" };
+            var current = Account(stock);
+            for (int i = 0; i < 7; i++) part.Relics.Insert(0, new("Old " + i, "Rare", 2, true));
+            var pick = current.PrimeRelicPicks()![part.Uid];
+            Equal("Lith T1", pick.Relic); Equal("Radiant", pick.Refinement); Equal(10d, pick.Chance); Equal(2L, pick.Copies);
+            var reward = cat.Relics[pick.Relic].Rewards.Values.Single();
+            reward.Chance["Radiant"] = null;
+            Equal("Intact", current.PrimeRelicPicks()![part.Uid].Refinement);
+            stock.Counts.Remove("/Relic");
+            Equal<double?>(null, current.PrimeRelicPicks()![part.Uid].Chance);
+            Equal(true, current.RewardCompletesSet(part, "first"));
+            Equal(1L, J.N(current.Collection(), "setsNear"));
+            Equal(false, current.RewardCompletesSet(part, "other"));
+            foreach (var incomplete in new[] { stock with { FoundryCaptured = false }, stock with { Complete = false }, stock with { IdentityVerified = false } })
+            {
+                Equal(true, Account(incomplete).PrimeRelicPicks() == null);
+                Equal(false, Account(incomplete).RewardCompletesSet(part, "first"));
+            }
+            var pending = new GameView(cat, stock, null, manual, view.Market) { Owner = "first", Pending = [new("pick", 105, part.Uid, [])] };
+            Equal(true, pending.PrimeRelicPicks() == null);
+            Equal(false, pending.RewardCompletesSet(part, "first"));
+            Equal(false, Account(stock with { Foundry = [new(part.Uid, null)] }).RewardCompletesSet(part, "first"));
+            Equal(false, Account(stock with { Equipment = new() { ["/Frame"] = new(1, 0) } }).RewardCompletesSet(part, "first"));
+            cat.Items["/Frame"].Components = [component with { Count = 2 }];
+            Equal(false, current.RewardCompletesSet(part, "first"));
+            stock.Counts[part.Alt!] = 1;
+            Equal(true, current.RewardCompletesSet(part, "first"));
+            stock.Counts[part.Uid] = 1;
+            Equal(false, current.RewardCompletesSet(part, "first"));
+        }));
         test("Frame owned requires the matching Prime suit in the playing account's verified inventory", () => WithView((view, manual) =>
         {
             var catalog = view.Catalog;

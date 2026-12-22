@@ -1,6 +1,7 @@
 import { esc, fmt } from "./lib.js";
 import { open, openRelic } from "./drawer.js";
 import { chanceText, logMiss } from "./relic-odds.js";
+import { compareNames } from "./catalog-order.mjs";
 
 export function relicPlan(view, data, sources, target, squad) {
   const matching = [2, 3, 4].includes(Number(squad)) ? Number(squad) : 1;
@@ -26,10 +27,11 @@ export function relicPlan(view, data, sources, target, squad) {
   }
   const unavailableTarget = target && !data.parts.some(p => p.uid === target);
   if (unavailableTarget) target = "";
-  const runs = target ? data.runs.flatMap(r => {
+  const runs = (target ? data.runs.flatMap(r => {
     const drop = r.parts.find(p => p.uid === target);
     return drop ? [{ ...r, chance: drop.chance, parts: [drop] }] : [];
-  }).sort((a, b) => (b.chance ?? -1) - (a.chance ?? -1) || a.name.localeCompare(b.name)) : data.runs;
+  }) : [...data.runs]).sort((a, b) =>
+    (b.chance ?? -1) - (a.chance ?? -1) || compareNames(a.name, b.name));
   const held = runs.filter(r => r.owned > 0);
   const others = runs.filter(r => r.owned === 0);
   const rows = sources ? others : held;

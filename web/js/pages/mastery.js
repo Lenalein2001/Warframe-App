@@ -1,20 +1,21 @@
 // Mastery: everything that gives mastery, what is left, and what to do about it.
 
-import { $, api, art, esc, fmt, partPips, statusPill } from "../lib.js";
+import { $, api, art, esc, fmt, partPips, STATUS, statusPill } from "../lib.js";
+import { catalogOrder } from "../catalog-order.mjs";
 import * as drawer from "../drawer.js";
 
-const defaults = { q: "", status: "todo", cat: "", prime: "", layout: "table", unvaulted: false, buildable: false, maxMr: "", limit: 300 };
+const defaults = { q: "", order: "", status: "todo", cat: "", prime: "", layout: "table", unvaulted: false, buildable: false, maxMr: "", limit: 300 };
 
 const st = { ...defaults };
 let shownAccount, shownInventory, refreshMastery, renderVersion = 0;
 const inventoryState = s => JSON.stringify([s.account?.key, s.sources?.inventory?.baseline, s.sources?.profile?.fetched, s.mastery?.points, s.ready]);
-const STATUS_FILTERS = [["todo", "To do"], ["owned", "Owned to level"], ["missing", "Not levelled"], ["leveling", "Levelling"], ["mastered", "Mastered"], ["", "All"]];
+const STATUS_FILTERS = [["todo", "To do"], ["owned", "Owned to level"], ["missing", STATUS.missing], ["leveling", STATUS.leveling], ["mastered", STATUS.mastered], ["", "All"]];
 
 function next(r, inventoryKnown) {
   if (r.status === "unknown") return "";
   if (r.status === "mastered") return "";
   if (r.owned > 0) return `Owned - ${fmt(r.maxPoints - r.points)} mastery XP left`;
-  if (r.building) return `<span class="lotus">In the foundry</span>`;
+  if (r.building) return `<span class="lotus">In Foundry</span>`;
   const parts = r.parts || [];
   if (r.status === "leveling") return r.ownershipKnown ? "Previously ranked - reacquire to continue" : "Previously ranked - ownership unknown";
   if (!inventoryKnown) return "Awaiting inventory";
@@ -61,6 +62,9 @@ export default {
       return;
     }
     const known = response.masteryKnown === true;
+    if (!known && st.order === "xp") st.order = "";
+    const orders = [["name", "Name"], ["mr", "Lowest MR"], ...(known ? [["xp", "Least XP left"]] : [])];
+    const order = () => st.order || (known && st.status === "owned" ? "xp" : "name");
     const categoriesOpen = view.querySelector?.(".mastery-categories")?.open;
     const filtersOpen = view.querySelector?.(".mastery-filters")?.open;
     const cats = (app.state.mastery?.byCategory || []);
@@ -70,21 +74,24 @@ export default {
       <details class="mastery-categories" ${known ? (categoriesOpen ? "open" : "") : "hidden"}><summary>Progress by category</summary><div class="tiles">${cats.map((c) => `<button type="button" class="tile" data-cat="${esc(c.category)}">
           <div class="row spread"><span class="muted" style="font-size:12.5px">${esc(c.category)}</span><span class="num" style="font-size:12.5px">${c.mastered}/${c.total}</span></div>
           <div class="bar thin" style="margin-top:8px"><i style="width:${(100 * c.mastered / Math.max(1, c.total)).toFixed(1)}%"></i></div></button>`).join("")}</div></details>
-      <div class="toolbar">
-        <input type="search" id="q" placeholder="Find equipment" value="${esc(st.q)}" aria-label="Search equipment">
-        <div class="seg" id="status">${STATUS_FILTERS.map(([v, l]) => `<button data-v="${v}" ${!known && v ? "disabled" : ""} aria-pressed="${(known ? st.status : "") === v}" class="${(known ? st.status : "") === v ? "on" : ""}">${l}</button>`).join("")}</div>
-        <div class="seg" id="layout" aria-label="Mastery display">
+      <div class="catalog-tools mastery-tools">
+        <label>Search<input type="search" id="q" placeholder="Equipment name" value="${esc(st.q)}" aria-label="Search equipment"></label>
+        <label>Category<select id="cat" aria-label="Category"><option value="">All categories</option>${allCats.map((c) => `<option ${st.cat === c ? "selected" : ""}>${esc(c)}</option>`).join("")}</select></label>
+        <label>Sort by<select id="order">${orders.map(([v,l]) => `<option value="${v}"${order() === v ? " selected" : ""}>${l}</option>`).join("")}</select></label>
+      </div>
+      <div class="toolbar catalog-scope">
+        <div class="seg" id="status" role="group" aria-label="Mastery status">${STATUS_FILTERS.map(([v, l]) => `<button data-v="${v}" ${!known && v ? "disabled" : ""} aria-pressed="${(known ? st.status : "") === v}" class="${(known ? st.status : "") === v ? "on" : ""}">${l}</button>`).join("")}</div>
+        <div class="catalog-display"><span class="count" id="cnt" role="status"></span>
+        <div class="seg" id="layout" role="group" aria-label="Mastery display">
           <button data-v="table" aria-pressed="${st.layout === "table"}" class="${st.layout === "table" ? "on" : ""}">Table</button>
           <button data-v="cards" aria-pressed="${st.layout === "cards"}" class="${st.layout === "cards" ? "on" : ""}">Cards</button>
-        </div>
-        <span class="count" id="cnt"></span>
+        </div></div>
       </div>
       <details class="mastery-filters" ${filtersOpen ? "open" : ""}><summary>Equipment filters <span id="appliedFilters"></span></summary>
       <div class="toolbar">
-        <select id="cat" aria-label="Category"><option value="">All categories</option>${allCats.map((c) => `<option ${st.cat === c ? "selected" : ""}>${esc(c)}</option>`).join("")}</select>
         <select id="mr" aria-label="Mastery rank needed"><option value="">Any MR</option>${[...new Set([0, ...data.map(r => r.masteryReq || 0)])].sort((a,b) => a-b).map(i => `<option value="${i}" ${String(st.maxMr) === String(i) ? "selected" : ""}>MR ${i} or lower</option>`).join("")}</select>
         <select id="prime" aria-label="Prime filter"><option value="" ${st.prime === "" ? "selected" : ""}>All items</option><option value="prime" ${st.prime === "prime" ? "selected" : ""}>Primes only</option><option value="nonprime" ${st.prime === "nonprime" ? "selected" : ""}>Non-Primes only</option></select>
-        <label class="check"><input type="checkbox" id="unv" ${st.unvaulted ? "checked" : ""}>Not vaulted</label>
+        <label class="check"><input type="checkbox" id="unv" ${st.unvaulted ? "checked" : ""}>Unvaulted</label>
         <label class="check" title="Parts may include unbuilt blueprints; resources and required equipment are not checked"><input type="checkbox" id="bld" ${response.inventoryKnown ? "" : "disabled"} ${response.inventoryKnown && st.buildable ? "checked" : ""}>Parts collected</label>
         <button type="button" class="ghost" id="resetEquipment">Clear equipment filters</button>
       </div></details>
@@ -93,17 +100,21 @@ export default {
         <tbody id="tb"></tbody></table></div><div class="cards" id="card-view" hidden></div></div>
       <div id="more" style="margin-top:12px"></div></div>`;
     const emptyHint = () => st.status === "owned" && !response.inventoryKnown ? "Sync an inventory to see owned gear." : "Try another filter.";
+    let sorted, lastOrder;
     const draw = () => {
+      if (lastOrder !== order()) {
+        $("#order").value = lastOrder = order();
+        sorted = [...data].sort(catalogOrder(lastOrder));
+      }
       const applied = [st.cat, st.prime, st.maxMr !== "", st.unvaulted, response.inventoryKnown && st.buildable].filter(Boolean).length;
       $("#appliedFilters").textContent = applied ? `(${applied} active)` : "";
       $("#resetEquipment").disabled = !applied;
-      const q = st.q.toLowerCase();
-      const rows = data.filter((r) =>
+      const q = st.q.trim().toLowerCase();
+      const rows = sorted.filter((r) =>
         (!known || st.status === "" || (st.status === "owned" ? r.owned > 0 && r.status !== "mastered" : st.status === "todo" ? r.status !== "mastered" && r.status !== "unknown" : r.status === st.status)) &&
         (!st.cat || r.category === st.cat) && (!st.prime || (st.prime === "prime" ? r.isPrime : !r.isPrime)) && (!st.unvaulted || !r.vaulted) &&
         (!response.inventoryKnown || !st.buildable || r.buildable) && (!q || r.name.toLowerCase().includes(q)) &&
         (st.maxMr === "" || (r.masteryReq || 0) <= Number(st.maxMr)));
-      if (known && st.status === "owned") rows.sort((a, b) => (a.maxPoints - a.points) - (b.maxPoints - b.points) || a.name.localeCompare(b.name));
       $("#cnt").textContent = `${fmt(rows.length)} ${rows.length === 1 ? "item" : "items"}`;
       $("#table-view").hidden = st.layout !== "table";
       $("#card-view").hidden = st.layout !== "cards";
@@ -143,6 +154,7 @@ export default {
     for (const b of view.querySelectorAll("#status button")) {
       b.onclick = () => { st.status = b.dataset.v; st.limit = defaults.limit; for (const x of view.querySelectorAll("#status button")) { x.classList.toggle("on", x === b); x.setAttribute("aria-pressed", String(x === b)); } draw(); };
     }
+    $("#order").onchange = e => { st.order = e.target.value; st.limit = defaults.limit; draw(); };
     $("#cat").onchange = (e) => { st.cat = e.target.value; draw(); };
     $("#mr").onchange = (e) => { st.maxMr = e.target.value; draw(); };
     $("#prime").onchange = (e) => { st.prime = e.target.value; draw(); };
