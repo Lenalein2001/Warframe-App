@@ -71,7 +71,30 @@ function render() {
   for (const li of document.querySelectorAll("#paletteResults li[data-i]")) {
     li.onclick = () => choose(results[+li.dataset.i]);
   }
-  document.querySelector("#paletteResults li.sel")?.scrollIntoView({ block: "nearest" });
+  revealSelection(document.querySelector("#paletteResults li.sel"));
+}
+
+function revealSelection(row) {
+  if (!row) return;
+  const list = $("#paletteResults");
+  const bounds = list.getBoundingClientRect(), selected = row.getBoundingClientRect();
+  if (selected.top < bounds.top) list.scrollTop += selected.top - bounds.top;
+  else if (selected.bottom > bounds.bottom) list.scrollTop += selected.bottom - bounds.bottom;
+}
+
+function moveSelection(delta) {
+  if (!results.length) return;
+  moved = true;
+  const next = Math.max(0, Math.min(sel + delta, results.length - 1));
+  if (next === sel) return;
+  const rows = document.querySelectorAll("#paletteResults li[data-i]");
+  for (const index of [sel, next]) {
+    rows[index]?.classList.toggle("sel", index === next);
+    rows[index]?.setAttribute("aria-selected", String(index === next));
+  }
+  sel = next;
+  $("#paletteInput").setAttribute("aria-activedescendant", "palette-hit-" + sel);
+  revealSelection(rows[sel]);
 }
 
 async function show(q) {
@@ -118,8 +141,8 @@ $("#paletteInput").addEventListener("input", (e) => {
   search(query);
 });
 $("#paletteInput").addEventListener("keydown", (e) => {
-  if (e.key === "ArrowDown") { e.preventDefault(); moved = true; sel = Math.max(0, Math.min(sel + 1, results.length - 1)); render(); }
-  else if (e.key === "ArrowUp") { e.preventDefault(); moved = true; sel = Math.max(sel - 1, 0); render(); }
+  if (e.key === "ArrowDown") { e.preventDefault(); moveSelection(1); }
+  else if (e.key === "ArrowUp") { e.preventDefault(); moveSelection(-1); }
   else if (e.key === "Enter" && results[sel]) { e.preventDefault(); choose(results[sel]); }
 });
 $("#palette").addEventListener("click", (e) => { if (e.target.id === "palette") close(); });

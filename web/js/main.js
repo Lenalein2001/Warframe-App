@@ -300,7 +300,8 @@ window.addEventListener("hashchange", () => {
 });
 
 document.addEventListener("keydown", (e) => {
-  const typing = /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement?.tagName);
+  if (e.defaultPrevented || e.isComposing) return;
+  const typing = document.activeElement?.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement?.tagName);
   const modal = palette.isOpen() ? $("#palette") : null;
   if (modal && e.key === "Tab") {
     const controls = [...modal.querySelectorAll("button:not(:disabled), input:not(:disabled), a[href]")].filter(el => el.getClientRects().length);
@@ -319,7 +320,8 @@ document.addEventListener("keydown", (e) => {
     if (menu && !menu.hidden) { setAccountMenu(false); $("#acctBtn").focus(); }
     else if (palette.isOpen()) palette.close();
     else if (drawer.isOpen()) drawer.close();
-  } else if (!typing && !e.ctrlKey && !e.altKey && /^[0-9]$/.test(e.key) && !palette.isOpen() && !drawer.isOpen()) {
+  } else if (!typing && !e.repeat && !e.ctrlKey && !e.altKey && !e.metaKey && /^[0-9]$/.test(e.key) &&
+      !palette.isOpen() && !drawer.isOpen() && !document.activeElement?.closest("button, a, summary, [role=dialog]")) {
     const p = PAGES.find((page, i) => pageKey(page, i) === e.key);
     if (p) location.hash = "#" + p.id;
   }

@@ -262,11 +262,11 @@ export default {
 
       ${section("advanced", "Account and files", `
         ${select("platform", "Platform", "", [["pc", "PC"], ["ps4", "PlayStation"], ["xb1", "Xbox"], ["swi", "Switch"]])}
-        ${toggle("profile_auto_refresh", "Refresh the public profile while playing", "DE rate-limits this; keep the interval long.")}
+        ${toggle("profile_auto_refresh", "Refresh the public profile while playing", "Longer intervals help avoid rate limits.")}
         ${number("profile_refresh_minutes", "Minutes between refreshes", "At least 10.", { min: 10, max: 1440 })}
-        ${text("ee_log_path", "EE.log path", linux ? "Empty: found automatically in Steam, Flatpak, Snap and ~/Games prefixes." : "Empty: %LOCALAPPDATA%\\Warframe\\EE.log.", S.sources.eeLog.path || "")}
-        ${text("inventory_json_path", "Watch an inventory.json", "Reloaded whenever the file changes.")}
-        ${number("price_cache_minutes", "Keep bulk prices for", "Minutes. Reward-screen prices refresh after 15 minutes regardless.", { min: 5, max: 1440 })}
+        ${text("ee_log_path", "EE.log path", linux ? "Leave blank to search Steam, Flatpak, Snap and ~/Games." : "Leave blank to use %LOCALAPPDATA%\\Warframe\\EE.log.", S.sources.eeLog.path || "")}
+        ${text("inventory_json_path", "Inventory JSON path", "Reloads the file when it changes.")}
+        ${number("price_cache_minutes", "Price cache (minutes)", "Reward prices refresh after 15 minutes.", { min: 5, max: 1440 })}
         ${number("port", "Engine port", "Takes effect after a restart.", { min: 1024, max: 65535 })}`)}
 
       <div class="row" data-settings-group="advanced"><button id="reload">Re-download game data</button><span class="faint" style="font-size:13px">Warframe Companion ${esc(S.version || "")}</span>

@@ -181,8 +181,7 @@ export default {
     const pending = pendingRecords(data, expanded);
     if (!data.source) {
       view.innerHTML = `<div class="page"><div class="page-head"><div><h1>Inventory</h1></div></div>
-        ${navigation(tab)}${pending}<div class="empty"><b>No inventory loaded yet</b>Import an inventory JSON file in <a href="#settings">Settings</a>,
-        or enable memory reads for automatic updates after mission syncs.</div></div>`;
+        ${navigation(tab)}${pending}<div class="empty"><b>No inventory loaded yet</b><a href="#settings?section=accounts">Import an inventory or review sync settings</a></div></div>`;
       return;
     }
     const c = data.currencies || {};
@@ -196,7 +195,7 @@ export default {
       ${navigation(tab)}${pending}<div class="tiles cur-row">${cur("platinum", c.platinum, "Platinum")}${cur("credits", c.credits, "Credits")}${cur("endo", c.endo, "Endo")}${cur("ducats", c.ducats, "Ducats")}</div>
       <div class="toolbar">
         <input type="search" id="q" placeholder="Search the inventory" value="${esc(st.q)}" aria-label="Search">
-        <div class="seg" id="sort">${SORTS.map(([v, l]) => `<button data-v="${v}" class="${st.sort === v ? "on" : ""}">${l}</button>`).join("")}</div>
+        <div class="seg" id="sort">${SORTS.map(([v, l]) => `<button data-v="${v}" aria-pressed="${st.sort === v}" class="${st.sort === v ? "on" : ""}">${l}</button>`).join("")}</div>
         <label class="check"><input type="checkbox" id="trade" ${st.tradable ? "checked" : ""}>Tradable</label>
         <label class="check"><input type="checkbox" id="tracked" ${st.tracked ? "checked" : ""}>On farming board</label>
         <button id="clear-filters" class="ghost">Clear filters</button>
@@ -215,21 +214,37 @@ export default {
         ${chips.map(([k, n]) => `<button class="chip ${st.kind === k ? "on" : ""}" data-kind="${esc(k)}">${esc(k)} <span>${fmt(n)}</span></button>`).join("")}</div>
       <div class="inv-grid" id="grid"></div>
       <div id="more" style="margin-top:12px"></div></div>`;
+    // Keep the index local to this inventory response. Changing a filter
+    // should not sort thousands of names or recreate unchanged tiles.
+    let order, sorted;
+    const index = items.map(x => ({ item: x, text: (x.name + "\n" + x.kind).toLowerCase() }));
+    let visible = [];
     const draw = () => {
-      const q = st.q.toLowerCase();
-      const rows = items.filter((x) => (!st.kind || group(x.kind) === st.kind) && (!st.tradable || x.slug) && (!st.tracked || x.onBoard)
+      if (order !== st.sort) {
+        order = st.sort;
+        const compare = order === "count" ? (a, b) => b.count - a.count
+          : order === "value" ? (a, b) => value(b) - value(a) || (b.ducats || 0) - (a.ducats || 0)
+            : (a, b) => a.name.localeCompare(b.name);
+        sorted = [...index].sort((a,b) => compare(a.item, b.item));
+      }
+      const q = st.q.trim().toLowerCase();
+      const rows = sorted.filter(({item:x, text}) => (!st.kind || group(x.kind) === st.kind) && (!st.tradable || x.slug) && (!st.tracked || x.onBoard)
         && (!st.weapons || x.isWeapon) && (!st.mastered || x.mastered === true)
         && (!st.crafting || (st.crafting === "used" ? x.craftingUses > 0 : st.crafting === "none" ? x.craftingKnown && !x.craftingUses : !x.craftingKnown && !x.craftingUses))
-        && (!q || x.name.toLowerCase().includes(q) || x.kind.toLowerCase().includes(q)));
-      rows.sort(st.sort === "count" ? (a, b) => b.count - a.count
-        : st.sort === "value" ? (a, b) => value(b) - value(a) || (b.ducats || 0) - (a.ducats || 0)
-          : (a, b) => a.name.localeCompare(b.name));
-      $("#cnt").textContent = `${fmt(rows.length)} shown`;
+        && (!q || text.includes(q)));
+      const next = rows.slice(0, st.limit);
+      $("#cnt").textContent = next.length === rows.length ? `${fmt(rows.length)} shown` : `${fmt(next.length)} of ${fmt(rows.length)} shown`;
       $("#clear-filters").disabled = !(st.q || st.kind || st.tradable || st.tracked || st.weapons || st.mastered || st.crafting);
       const active = Number(st.weapons) + Number(st.mastered) + Number(!!st.crafting);
       view.querySelector("[data-review-count]").textContent = active ? `(${active} active)` : "";
-      $("#grid").innerHTML = rows.slice(0, st.limit).map(tile).join("")
-        || `<div class="empty" style="grid-column:1/-1"><b>Nothing matches</b>Change the search or use Clear filters to show all items.</div>`;
+      const grid = $("#grid");
+      if (visible.length && visible.length <= next.length && visible.every((x, i) => x === next[i])) {
+        if (next.length > visible.length) grid.insertAdjacentHTML("beforeend", next.slice(visible.length).map(x => tile(x.item)).join(""));
+      } else {
+        grid.innerHTML = next.map(x => tile(x.item)).join("")
+          || `<div class="empty" style="grid-column:1/-1"><b>Nothing matches</b>Change the search or use Clear filters to show all items.</div>`;
+      }
+      visible = next;
       $("#more").innerHTML = rows.length > st.limit ? `<button id="moreBtn">Show ${fmt(Math.min(240, rows.length - st.limit))} more</button>` : "";
       const mb = $("#moreBtn");
       if (mb) mb.onclick = () => { st.limit += 240; draw(); };
@@ -259,7 +274,14 @@ export default {
       draw();
     };
     for (const b of view.querySelectorAll("#sort button")) {
-      b.onclick = () => { st.sort = b.dataset.v; for (const x of view.querySelectorAll("#sort button")) x.classList.toggle("on", x === b); draw(); };
+      b.onclick = () => {
+        st.sort = b.dataset.v;
+        for (const x of view.querySelectorAll("#sort button")) {
+          x.classList.toggle("on", x === b);
+          x.setAttribute("aria-pressed", String(x === b));
+        }
+        draw();
+      };
     }
     $("#kinds").onclick = (e) => {
       const b = e.target.closest("[data-kind]");

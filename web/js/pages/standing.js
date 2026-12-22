@@ -102,7 +102,7 @@ function pools(s) {
 }
 
 function render(s, show) {
-  if (!s.loaded) return `<div class="callout">The syndicate data has not been downloaded yet. It comes with the game data (<a href="#settings?section=advanced">Settings</a>).</div>`;
+  if (!s.loaded) return `<div class="callout" role="status">Syndicate data is missing. <a href="#settings?section=advanced">Open Settings</a> and choose Re-download game data.</div>`;
   if (!s.account) return `<div class="empty"><b>No account yet</b>Start the game once, or link your account in <a href="#settings">Settings</a>.</div>`;
   if (show === "review") {
     const rows = s.syndicates.filter(r => (r.known && (r.atCap || r.full)) || r.medallions?.standing > 0);

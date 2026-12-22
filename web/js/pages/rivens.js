@@ -66,7 +66,11 @@ export default {
     const catalog = await api("rivens");
     if (!current()) return;
     const weapons = catalog.rows.map(r => r.name).sort((a,b) => a.localeCompare(b));
-    if (!weapons.length) { panel.textContent = catalogReady ? "No weapon dispositions in the loaded catalog." : app.state.dataError || "Waiting for the weapon catalog."; return; }
+    if (!weapons.length) {
+      if (catalogReady) panel.innerHTML = '<p role="status">Weapon dispositions are missing. <a href="#settings?section=advanced">Open Settings</a> and choose Re-download game data.</p>';
+      else panel.textContent = app.state.dataError || "Waiting for the weapon catalog.";
+      return;
+    }
     const wanted = params.get("weapon") || selected;
     selected = weapons.includes(wanted) ? wanted : weapons[0];
     const unavailable = params.has("weapon") && !weapons.includes(wanted);
