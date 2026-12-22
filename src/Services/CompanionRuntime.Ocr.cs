@@ -517,6 +517,7 @@ public sealed partial class CompanionRuntime
         result["highlight"] = J.S(config, "reward_highlight");
         result["items"]![0]!["goal"] = true;
         result["items"]![1]!["frameOwned"] = true;
+        result["items"]![3]!["vaulted"] = true;
         if (J.B(config["reward_owner_hints"])) result["ownerHints"] = J.Array(new[] { "You", "Ember", "Lotus", "Frost" });
         OverlayRequested.Invoke(new("rewards", result, screen.X, screen.Y, screen.Bitmap.Width, screen.Bitmap.Height, Math.Min(screen.Bitmap.Width / 1920.0, screen.Bitmap.Height / 1080.0) * (Log.Scale ?? 1), 15, J.S(config, "overlay_position") == "above", J.S(config, "overlay_backend") ?? "auto", screen.CoordinateScale, J.S(config, "reward_overlay_style") ?? "detailed"));
     }

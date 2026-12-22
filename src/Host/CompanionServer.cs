@@ -142,7 +142,7 @@ public sealed class CompanionServer : IAsyncDisposable
                 {
                     using var reader = new StreamReader(stream); var html = await reader.ReadToEndAsync(context.RequestAborted);
                     var theme = J.S(runtime.GetSettings(), "ui_theme");
-                    if (theme is "abyssal" or "lotus" or "verdigris") html = html.Replace("<html lang=\"en\">", $"<html lang=\"en\" data-theme=\"{theme}\">", StringComparison.Ordinal);
+                    if (theme is "abyssal" or "lotus" or "verdigris" or "orokin") html = html.Replace("<html lang=\"en\">", $"<html lang=\"en\" data-theme=\"{theme}\">", StringComparison.Ordinal);
                     const string bridge = "<script>window.ipc={postMessage:m=>window.external.sendMessage(m)};window.external.receiveMessage(m=>{const d=JSON.parse(m);window.render(d.kind,d.result,d.unit,d.boxes,d.style);});</script>";
                     html = html.Replace("<head>", "<head>" + (request.Query["bridge"] == "photino" ? bridge : "<script>window.ipc={postMessage:()=>{}};</script>"), StringComparison.Ordinal); response.ContentLength = null;
                     if (request.Method != "HEAD") await response.WriteAsync(html, context.RequestAborted); return;

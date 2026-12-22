@@ -74,10 +74,14 @@ export async function api(path, body) {
 }
 
 export function toast(msg, err = false) {
+  const stack = $("#toasts");
+  // Rapid preference changes should not cover the page in identical notices.
+  const previous = stack.lastElementChild;
+  if (previous?.textContent === String(msg) && previous.classList.contains("err") === err) previous.remove();
   const t = document.createElement("div");
   t.className = "toast" + (err ? " err" : "");
   t.textContent = msg;
-  $("#toasts").append(t);
+  stack.append(t);
   setTimeout(() => t.remove(), err ? 7000 : 3200);
 }
 

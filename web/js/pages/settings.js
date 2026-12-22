@@ -189,10 +189,37 @@ export default {
       ${section("notifications", "Notifications", `
         <p class="muted">Uses your desktop's native notifications and respects its notification settings.</p>
         ${S.desktop ? `<button id="testNotification" style="margin-bottom:12px">Send a test notification</button>` : `<p class="muted">Open the desktop app to receive notifications.</p>`}
-        ${toggle("notify_fissures", "Fissure alerts", `${hasFissureFilter(s.fissure_filter) ? "Using your saved mission filter." : "Using individual watches (" + s.fissure_watch.length + ")."} <a href="#fissures">Manage tracking</a>`)}
+        ${toggle("notify_fissures", "Fissure alerts", `${hasFissureFilter(s.fissure_filter) ? "Using your saved mission filter." : "Using individual watches (" + (s.fissure_watch?.length ?? 0) + ")."} <a href="#fissures">Manage tracking</a>`)}
         ${toggle("notify_baro", "Baro Ki'Teer arrives", "")}
         ${toggle("notify_foundry", "Foundry builds finish", "Needs an inventory.")}
         ${toggle("notify", "Every reward screen", "The overlay already shows the prices; this adds a desktop notification.")}`)}
+
+      ${section("overlays", "Relic rewards", `
+        ${overlay ? '<link rel="stylesheet" href="/css/overlay-preview.css">' : ""}
+        <div id="ocrSetup">${ocrSetup(tools)}</div>
+        <div class="reward-switches">
+          ${toggle("ocr_enabled", "Scan automatically", "Read rewards when the selection screen opens.")}
+          ${toggle("overlay_enabled", "Show reward cards", "Clicks pass through to the game.")}
+          ${toggle("reward_owner_hints", "Show likely owners", "Based on opening picks. Fast swaps can mislead.")}
+        </div>
+        <div class="reward-options">
+          ${select("reward_overlay_style", "Card style", "", [["detailed", "Detailed cards"], ["compact", "Compact strip"], ["collection", "Collection comparison"]])}
+          ${select("overlay_position", "Position", "", [["below", "Below the cards"], ["above", "Above the cards"]])}
+          ${number("overlay_seconds", "Max seconds", "", { min: 3, max: 120 })}
+        </div>
+        <fieldset class="reward-priority">
+          <legend>Primary highlight</legend>
+          <div>${[["price", "Top platinum"], ["ducats", "Most ducats"], ["needed", "Needed parts"], ["goals", "Pinned goals"]].map(([value, name]) =>
+            `<label class="highlight-${value}"><input type="radio" name="reward_highlight" data-k="reward_highlight" value="${value}" ${(s.reward_highlight || "price") === value ? "checked" : ""}><span>${name}</span></label>`).join("")}</div>
+        </fieldset>
+        <div class="reward-demo">
+          <div class="reward-demo-heading"><h3>Preview</h3>
+            ${S.desktop ? '<button type="button" id="testOverlay">Show test overlay</button>' : ""}
+          </div>
+          <div id="rewardPreview" aria-label="Sample rewards">${overlay?.renderRewardPreview(s.reward_overlay_style, s.reward_owner_hints, s.overlay_position, s.reward_highlight) ?? ""}</div>
+          <p class="muted">Tied rewards share the highlight. Needed parts appear after a complete inventory sync.</p>
+        </div>
+        ${linux ? "" : '<p class="overlay-note">Use borderless or windowed mode to see overlays in Warframe.</p>'}`)}
 
       ${section("overlays", "Farming overlay", `
         ${toggle("farming_overlay_enabled", "Show pinned goals after a mission", 'Shows up to four goals and the next expiring match for your <a href="#fissures">fissure filter</a>.')}
@@ -209,38 +236,29 @@ export default {
           <div id="farmingGoals"></div>
         </div>`)}
 
-      ${section("overlays", "Game overlays", `
-        <div id="ocrSetup">${ocrSetup(tools)}</div>
+      ${section("overlays", linux ? "Rivens and capture" : "KIM and Rivens", `
         ${S.desktop && !linux ? toggle("kim_overlay_enabled", "Show KIM reply hints automatically",
           "Uses local OCR while Warframe is in front. You choose the reply.") : ""}
-        ${toggle("ocr_enabled", "Read the reward screen when it opens", "Triggered by the game log; the hotkey below works any time.")}
-        ${toggle("overlay_enabled", "Show the reward overlay", "Clicks pass through to the game.")}
-        ${select("reward_overlay_style", "Reward display", "A bookmark marks rewards for your pins and farming goals.", [["detailed", "Detailed cards"], ["compact", "Compact strip"], ["collection", "Collection comparison"]])}
-        ${select("reward_highlight", "Highlight rewards", "All ties are highlighted. Missing parts require a complete sync.", [["price", "Highest Platinum quote"], ["ducats", "Most Ducats"], ["needed", "Missing set parts"], ["goals", "Pinned goals"]])}
-        ${select("overlay_position", "Panel position", "", [["below", "Below the cards"], ["above", "Above the cards"]])}
-        ${overlay ? '<link rel="stylesheet" href="/css/overlay-preview.css">' : ""}
-        ${toggle("reward_owner_hints", "Show likely relic owners", "Uses the first picks on the reward screen. Fast swaps can fool it. Unclear names stay hidden.")}
-        <div id="rewardPreview" aria-label="Sample rewards">${overlay?.renderRewardPreview(s.reward_overlay_style, s.reward_owner_hints, s.overlay_position, s.reward_highlight) ?? ""}</div>
-        ${number("overlay_seconds", "Maximum display time (seconds)", "The panels close with the reward screen.", { min: 3, max: 120 })}
-        ${S.desktop && !linux ? `<div id="rewardNameSamples">${setting("Save reward names for OCR training",
-          'Saves only item labels from automatic scans. Stops when you switch accounts or end the session. Files stay in <code style="overflow-wrap:anywhere"></code>.<div role="status"></div>',
-          '<button disabled>Start saving</button>')}</div>
-        <div id="rewardSamples">${setting("Save reward samples for testing",
-          'Saves the reward strip locally, including player names. Stops at 20 images, on account switch or when you quit. Files stay in <code style="overflow-wrap:anywhere"></code>.<div role="status"></div>',
-          '<button disabled>Start saving</button>')}</div>` : ""}
-        ${toggle("riven_overlay_enabled", "Show riven grades over the game", "After a riven scan with the hotkey.")}
+        ${toggle("riven_overlay_enabled", "Show Riven grades", "Use the Riven hotkey to scan a card.")}
         ${overlay ? `<details class="riven-preview"><summary>Preview Riven grades</summary><div class="scan-hud" aria-label="Sample Riven grades">${overlay.renderRivenPreview()}</div></details>` : ""}
-        ${number("riven_overlay_seconds", "Hide the riven panel after", "Seconds.", { min: 3, max: 300 })}
+        ${number("riven_overlay_seconds", "Riven display time (seconds)", "", { min: 3, max: 300 })}
         ${linux ? select("overlay_backend", "Keep overlays above the game with", "Takes effect after a restart.", [["auto", "Automatic"], ["layer-shell", "Layer shell (Hyprland, Sway, KDE)"], ["x11", "X11 window (GNOME, X11 sessions)"]]) : ""}
-        ${linux ? "" : `<div class="callout" style="margin-top:8px">The overlays only show over the game in <b>borderless</b> or windowed mode, not in exclusive fullscreen.</div>`}
         ${!linux ? "" : select("screenshot_tool", "Screenshot tool", "", [["auto", "Automatic" + (tools.screenshot ? ` (${tools.screenshot})` : "")], ["grim", "grim (Hyprland, Sway)"], ["spectacle", "Spectacle (KDE)"], ["gnome-screenshot", "GNOME Screenshot"], ["maim", "maim (X11)"], ["scrot", "scrot (X11)"], ["import", "ImageMagick import (X11)"]])}
-        ${S.desktop ? `<div class="row" style="margin-top:12px"><button id="testOverlay">Show a test overlay</button><span class="muted" style="font-size:13px">Sample rewards, where the panels will appear for four cards.</span></div>` : ""}`)}
+      `)}
 
       ${section("overlays", "Hotkeys", `
         ${text("hotkey_rewards", "Read the reward screen", "")}
         ${text("hotkey_riven", "Grade the riven on screen", "")}
         <div class="row" style="margin-top:12px"><button id="installKeys">${linux ? "Install hotkeys" : "Register hotkeys"}</button><span class="muted" id="keysNote" style="font-size:13px"></span></div>
         <pre class="lines" id="keysLines"></pre>`)}
+
+      ${S.desktop && !linux ? section("overlays", "Local OCR samples", `
+        <div id="rewardNameSamples">${setting("Item names for OCR training",
+          'Saves only item labels from automatic scans. Stops when you switch accounts or end the session. Files stay in <code style="overflow-wrap:anywhere"></code>.<div role="status"></div>',
+          '<button disabled>Start saving</button>')}</div>
+        <div id="rewardSamples">${setting("Reward strip with player names",
+          'Saves the reward strip locally, including player names. Stops at 20 images, on account switch or when you quit. Files stay in <code style="overflow-wrap:anywhere"></code>.<div role="status"></div>',
+          '<button disabled>Start saving</button>')}</div>`) : ""}
 
       ${section("advanced", "Account and files", `
         ${select("platform", "Platform", "", [["pc", "PC"], ["ps4", "PlayStation"], ["xb1", "Xbox"], ["swi", "Switch"]])}
@@ -267,12 +285,18 @@ export default {
         let v = el.type === "checkbox" ? el.checked : el.type === "number" ? Number(el.value) : el.value.trim();
         if (el.type === "number" && (el.value === "" || !Number.isFinite(v))) { el.value = s[k]; return; }
         if (!el.checkValidity()) { el.reportValidity(); return; }
-        el.disabled = true;
+        const group = el.type === "radio" ? el.closest("fieldset") : el;
+        const hadFocus = document.activeElement === el;
+        group.disabled = true;
         const ok = await act("settings", { [k]: v });
-        el.disabled = false;
+        group.disabled = false;
         if (!isCurrent()) return;
+        if (hadFocus && document.activeElement === document.body) el.focus({ preventScroll: true });
         if (!ok) {
-          if (el.type === "checkbox") el.checked = !!s[k]; else el.value = s[k];
+          if (el.type === "radio") {
+            for (const radio of group.querySelectorAll("input")) radio.checked = radio.value === (s[k] || "price");
+          } else if (el.type === "checkbox") el.checked = !!s[k];
+          else el.value = s[k];
           return;
         }
         s[k] = v;
@@ -428,7 +452,7 @@ export function wireSources(root, S) {
 }
 
 function ocrSetup(tools) {
-  if (tools.tesseract) return '<p class="muted">Screen scanning is ready.</p>';
+  if (tools.tesseract) return '<p class="ocr-ready"><span class="dot on"></span>OCR ready</p>';
   const ocr = tools.ocr || {};
   if (!ocr.supported) return '<p class="muted">Screen scanning needs Tesseract with English language data from your Linux software manager.</p>';
   const busy = ocr.phase && ocr.phase !== "idle";

@@ -18,9 +18,11 @@
 <script type="module">
   import { renderFarming, renderKim, renderRewards, renderRiven } from "/js/overlay-render.mjs";
   const root = document.getElementById("root");
+  let highlightedScan;
 
   // The native window owns the hide timer, including during delayed price updates.
   window.render = (kind, result, unit, boxes, style = "detailed") => {
+    root.classList.remove("reward-arrival");
     document.documentElement.style.setProperty("--u", `${unit || 1}px`);
     if (kind === "farming") root.innerHTML = renderFarming(result);
     else if (kind === "kim") {
@@ -28,7 +30,15 @@
       if (root.firstElementChild) window.ipc.postMessage("kim-rendered");
     }
     else if (kind === "riven") root.innerHTML = renderRiven(result);
-    else root.innerHTML = renderRewards(result, boxes || [], style, unit);
+    else {
+      root.innerHTML = renderRewards(result, boxes || [], style, unit);
+      // Price and owner results can arrive separately for the same scan.
+      const scan = result.t ?? "sample";
+      if (scan !== highlightedScan && root.querySelector(".slot.best")) {
+        root.classList.add("reward-arrival");
+        highlightedScan = scan;
+      }
+    }
   };
   window.ipc.postMessage("ready");
 </script>

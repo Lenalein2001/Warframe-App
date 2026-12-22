@@ -78,10 +78,10 @@
     ]
   },
   "web": {
-    "web/css/app.css": "14bebc057e7675b3074324f0153534f422bf06fb3d9a7e9912c0c22ee6ef8dc1",
-    "web/css/appearance.css": "6a16a63ac4298e498f0f9d8f5a936ea49c40c2a41ef58e4511925a3949b829c1",
-    "web/css/farming-overlay.css": "0332e0298c596a15d27672e659d587c413ca143ee479262f9c7a2e2bd15a5d5b",
-    "web/css/overlay-preview.css": "027d4b0f1adfe9a9f9a9b29a92cfee6dba6382260c882f3b817e4f1db2f2ecf4",
+    "web/css/app.css": "db4d5988e1b03b6bd59557b1cbe9a85a15ba0a5cee7f0ad29630ada5202b704d",
+    "web/css/appearance.css": "e36d4b6a6c5548cc7347f2d257ca7066a5fc0bdb31b298a2f86d850bba6f7677",
+    "web/css/farming-overlay.css": "dda212d361ee7f611da717a83bbccf6bed324f749bf4a2a74271364df8ffcaa0",
+    "web/css/overlay-preview.css": "c40b5fd64fc2a61f879b9bebae0171a3cc1a7b8dae244262749d6a1eda695950",
     "web/data/kim/Aoi.json": "e4285a7d3547d57a3151b88c1d82b7cce1ded9ca5f4fcc67391d130451fcc238",
     "web/data/kim/Arthur.json": "afea6eb317c1ebc94c83532c21de9fb006d7c47006a904283b7a7742da2e1839",
     "web/data/kim/Eleanor.json": "0aabb7bd02ef695291c3a635f62b66caf647b1116d4d597afa5ebf8df2c3703f",
@@ -120,13 +120,13 @@
     "web/js/inventory-changes.js": "f943a702e68179142c956ad04f0373428dc577cf55c1f1011fcc43075855ab25",
     "web/js/kim-guide.mjs": "a1ae8bf5a9165afb555b12ef04141034356fe1deef1a2e41de0d0bbd0873849f",
     "web/js/kim-romance.mjs": "c47689d70283aea93e7151e7a34171b760db856712bacca6d85d5c96161ceedf",
-    "web/js/lib.js": "190c006ad1968912a517ba77d107c185019fc6e815fd2b30151222de27228b9b",
+    "web/js/lib.js": "c1285cd46657917c32dae8bbaa755aa2e0ff67b1e4fde19f727d8c246c8635d0",
     "web/js/main.js": "d7cf1a98d7cc630db30f89f6d6a53dff1d31e0fc69c20c394735df412a58e3eb",
-    "web/js/overlay-render.mjs": "7935a5b94031a70ad94b0c8cb4f3d6d16cbb15bf8b7eb7ad1215c2d27b070b79",
+    "web/js/overlay-render.mjs": "b1f9d042e17317a7564224c5360de950eca07a644265824bcd0020a6fb3f852c",
     "web/js/pages/farming.js": "098f21d6e82e42693f667e07723b895eac119a2996e8d29ef49441ccaab6e3fc",
     "web/js/pages/fissures.js": "15123c6a04b35c1b56be19fe425b572b93b7a376f767f3d6d755f4f9c3666bdf",
     "web/js/pages/foundry.js": "60f1116edd160632df7754a69aad33fa913f75ae15688a9a96609bd130c43ff9",
-    "web/js/pages/home.js": "b84a7524d5f1d81db4b867d1a0df2104980da2334cb111d276a66b9d3996689a",
+    "web/js/pages/home.js": "b07986846faf31c530e689b4d11787f5d0a75c4410254409b33fbb287ce15262",
     "web/js/pages/inventory.js": "c251c0580107c3426499b2184859f14a82181ec310d750934fc1f680ecbebdd6",
     "web/js/pages/kim.js": "c2a7dc7fd48275ed23a0ce7d18067a03d61f3f9aae8bb976200f36e43f4f9a55",
     "web/js/pages/market.js": "520a426bd912b1bf31c202a876ad8e48a17e303aafdd60cae516aa8b588486bf",
@@ -134,7 +134,7 @@
     "web/js/pages/primes.js": "3eccac3b5e97268934fe3763b87c83f2e5291b44b8750c4ee537c9c18c8382f1",
     "web/js/pages/relics.js": "e2608e7be5477099bf828b6fe78533c6a7249c12b91ebecca56c759b9bfa4263",
     "web/js/pages/rivens.js": "dfddf0e94b6c252b7baad7f5b637085929c62425aff8931a059d35c9e63cd46b",
-    "web/js/pages/settings.js": "254869f77f7864eb95dc2a77342bb6e3bc3509c0de4f4a65e35e12dcca50a808",
+    "web/js/pages/settings.js": "e463f250e24955ff9b3790b497b1b08f252d778a2793c816c497777d591bf4f7",
     "web/js/pages/standing.js": "70cbfc18af7905df88e0f40931834c4eda60449d5e9e6b7f14ce7738dfbacc8c",
     "web/js/pages/world.js": "492106fd1dd0f95f1942a7f062c0dc36d85d9244e9549dd2cc793055e7832fb5",
     "web/js/palette.js": "8a696245df58212777524ea7e61fd0981d4b8f0d898af0ff1dc1203b58dfcd24",
@@ -142,7 +142,8 @@
     "web/js/relic-locations.js": "130ad801645861ec3d278d7d96947a5e8d440aad7a210d067583fa6de6eef583",
     "web/js/relic-odds.js": "00d5a7336450a674054ee6ecda481f158effec513ebe24d6a02df36e1911e30c",
     "web/js/reward-samples.js": "62408528ffde7b27b59cb2e243370f26ba5294df758a0c217669227a60d45c2c",
+    "web/js/reward-values.mjs": "b87d1e49ce07445f10acb4f2b2b2e3f83c4316e39f6e85dc5def6b1d8d40e7ff",
     "web/licenses.html": "5c97240bc3af5861101b1d384d43a634311dac4ee71ba67b968080f783a5c4be",
-    "web/overlay.html": "29c07e4a989422bdcdce25f4ea44fc32a639cc981659a9b33694126f4dca87a7"
+    "web/overlay.html": "3059c014a5dfd3072ca5cf9116e6fab9fe15f4f5b05eb8685fa29ecb57cecd97"
   }
 }

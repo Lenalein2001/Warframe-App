@@ -16,3 +16,22 @@ test("reward history distinguishes quantities while both chips link to the same 
   assert.equal(html.match(/aria-pressed="true"/g)?.length, 1);
   assert.doesNotMatch(rewards({ entries: [{ drops }] }), /data-pick=/);
 });
+
+test("reward history marks tied values per scan and keeps unknown prices and needs distinct", async t => {
+  t.mock.method(globalThis, "setInterval", () => 0);
+  globalThis.window = {};
+  globalThis.document = { querySelector: () => ({}), querySelectorAll: () => [] };
+  const { rewards } = await import("../web/js/pages/home.js");
+  const entries = [{ best: "Old pick", drops: [
+    { name: "<Part>", uid: "A", price: 10, ducats: 45, needed: true },
+    { name: "Part", uid: "B", price: 10, ducats: 100, needed: false },
+    { name: "Part", uid: "B", price: null, ducats: 100, needed: null }
+  ] }, { drops: [{ name: "Forma", uid: "C", price: 0, ducats: 0 }] }];
+  const html = rewards({ entries });
+  assert.equal(html.match(/class="top-price"/g)?.length, 2);
+  assert.equal(html.match(/class="top-ducats"/g)?.length, 2);
+  assert.equal(html.match(/Needed at scan/g)?.length, 1);
+  assert.equal(html.match(/No quote/g)?.length, 1);
+  assert.match(html, /&lt;Part&gt;/);
+  assert.doesNotMatch(html, /<Part>|Old pick/);
+});

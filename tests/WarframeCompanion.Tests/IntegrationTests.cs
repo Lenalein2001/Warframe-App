@@ -2158,6 +2158,16 @@ public static class IntegrationTests
             Check(response.StatusCode == status, path + " returned " + response.StatusCode); return JsonNode.Parse(await response.Content.ReadAsStringAsync())!;
         }
         foreach (var route in new[] { "state", "settings", "mastery", "primes", "inventory", "foundry", "relics", "trade", "find?q=foo", "find-task?q=foo", "tasks", "world", "fissures", "rivens", "history", "rewards", "riven/result", "hotkeys", "standing", "search?q=foo" }) await Get("/api/" + route);
+        foreach (var theme in new[] { "lotus", "abyssal", "verdigris", "orokin", "orbiter" })
+        {
+            await Post("settings", new JsonObject { ["ui_theme"] = theme }.ToJsonString());
+            foreach (var bridge in new[] { "photino", "native" })
+            {
+                var html = await client.GetStringAsync("/overlay.html?bridge=" + bridge);
+                var expected = theme == "orbiter" ? "<html lang=\"en\">" : $"<html lang=\"en\" data-theme=\"{theme}\">";
+                Check(html.Contains(expected, StringComparison.Ordinal), $"{bridge} overlay lost the {theme} theme");
+            }
+        }
         await Post("settings", """{"kim_overlay_enabled":true}""");
         Check(J.B((await Get("/api/settings"))["kim_overlay_enabled"]), "KIM overlay opt-in was not stored");
         Check(!J.A(await Post("kim/menu", """{"id":"expired"}""")).Any(), "Stale KIM frame was exposed");

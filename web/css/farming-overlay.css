@@ -9,7 +9,8 @@
   padding: calc(2 * var(--u)) calc(10 * var(--u));
   border: 1px solid var(--hud-line);
   border-radius: calc(5 * var(--u));
-  background: var(--hud-surface);
+  background: linear-gradient(115deg, #c2afdc0c, transparent 60%), var(--hud-surface);
+  box-shadow: inset calc(2 * var(--u)) 0 var(--reward-goal);
   color: var(--hud-text);
   font: 400 calc(13 * var(--u)) / 1.12 "Source Sans 3", "Segoe UI", sans-serif;
 }
@@ -42,7 +43,8 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.farming-hud__name { font-weight: 600; }
+.farming-hud__name { font-weight: 600; color: var(--hud-text); }
+.farming-hud[data-confirmed="true"] .farming-hud__detail { color: var(--hud-good); }
 .farming-hud__detail, .farming-hud__more { color: var(--hud-muted); }
 .farming-hud__more {
   display: flex;

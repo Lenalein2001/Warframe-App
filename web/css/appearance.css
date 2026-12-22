@@ -39,6 +39,40 @@
 [data-theme="orokin"] .cycle.scenic { --text-2: #ddd6ca; --text: #fffaf0; color: var(--text); }
 [data-theme="orokin"] .era.Omnia { color: #ceb4ff; }
 
+/* Shared workspace chrome, with the same interaction states in each layout. */
+body { grid-template-columns: var(--rail) minmax(0, 1fr); }
+.rail { min-width: 0; border-color: var(--line-2); }
+.rail #acct, .rail .search-trigger, .rail-status { min-width: 0; }
+.rail-status { color: var(--text-2); line-height: 1.35; overflow-wrap: anywhere; }
+.rail-status div { min-width: 0; }
+.rail :is(.acct-btn, .search-trigger) { min-height: 36px; border-color: var(--line-2); }
+.rail :is(.acct-btn, .search-trigger):hover,
+.rail .acct-btn[aria-expanded="true"] { background: var(--raise); border-color: var(--gold); color: var(--text); }
+.rail .acct-btn.empty { padding-block: 8px; }
+.rail .acct-txt b { line-height: 1.25; }
+.rail .acct-menu { max-width: min(280px, 85vw); max-height: min(420px, 60vh); overflow-y: auto; }
+#nav { min-width: 0; scroll-padding: 3px; overscroll-behavior: contain; }
+#nav a {
+  flex: none;
+  min-height: 34px;
+  font: 600 15px/1.3 var(--body);
+  letter-spacing: 0;
+  box-shadow: inset 0 0 0 1px transparent;
+}
+#nav a:hover { background: var(--panel-2); box-shadow: inset 0 0 0 1px var(--line); }
+#nav a.on { color: var(--gold-2); background: var(--gold-bg); box-shadow: inset 0 0 0 1px var(--line-2); }
+#nav a.on:hover { box-shadow: inset 0 0 0 1px var(--gold); }
+#nav a:hover .ic { color: var(--text-2); }
+#nav a.on .ic { color: var(--gold); }
+.rail :is(a, button):focus-visible { outline: 2px solid var(--lotus); outline-offset: -2px; }
+.rail :is(#nav a, .acct-btn, .search-trigger, .acct-menu button) {
+  transition: color .14s ease, background-color .14s ease, border-color .14s ease, box-shadow .14s ease;
+}
+.page-head { row-gap: 10px; }
+.page-head h1 { font-size: clamp(28px, 2.7vw, 32px); line-height: 1.14; letter-spacing: .015em; }
+.page-head p { color: var(--text-2); }
+#view :is(.toolbar, .section-nav) :is(a, button):focus-visible { outline-color: var(--lotus); }
+
 /* The deck gives the page the full window width. All sections stay in the tab order. */
 .deck-brand { display: none; }
 :is([data-layout="deck"], [data-layout="dock"]) body { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); }
@@ -72,7 +106,7 @@
 }
 :is([data-layout="deck"], [data-layout="dock"]) #nav .sep { display: none; }
 :is([data-layout="deck"], [data-layout="dock"]) #nav a { padding: 7px 9px; font-size: 14px; gap: 5px; white-space: nowrap; }
-:is([data-layout="deck"], [data-layout="dock"]) #nav a.on::before { inset: auto 8px -2px; width: auto; height: 2px; }
+:is([data-layout="deck"], [data-layout="dock"]) #nav a.on::before { inset: auto 8px 0; width: auto; height: 3px; border-radius: 3px 3px 0 0; }
 :is([data-layout="deck"], [data-layout="dock"]) #nav .ic { width: 15px; height: 15px; }
 :is([data-layout="deck"], [data-layout="dock"]) #view { padding-inline: clamp(16px, 3vw, 56px); }
 @media (max-width: 960px) {
@@ -80,16 +114,36 @@
   :is([data-layout="deck"], [data-layout="dock"]) #nav a { padding: 6px 8px; }
 }
 @media (max-width: 670px) {
-  :is([data-layout="deck"], [data-layout="dock"]) .rail { grid-template-columns: 1fr auto minmax(110px, 150px); grid-template-areas: "brand search account" "nav nav nav" "status status status"; }
+  :is([data-layout="deck"], [data-layout="dock"]) .rail { grid-template-columns: minmax(0, 1fr) auto minmax(110px, 150px); grid-template-areas: "brand search account" "nav nav nav" "status status status"; }
   :is([data-layout="deck"], [data-layout="dock"]) .rail-status { justify-content: start; padding-bottom: 5px; }
   :is([data-layout="deck"], [data-layout="dock"]) #nav { flex-wrap: nowrap; overflow-x: auto; }
   :is([data-layout="deck"], [data-layout="dock"]) .deck-brand { font-size: 16px; gap: 8px; }
   :is([data-layout="deck"], [data-layout="dock"]) .search-trigger kbd { display: none; }
 }
+@media (max-width: 440px) {
+  :is([data-layout="deck"], [data-layout="dock"]) .rail {
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-areas: "brand brand" "account search" "nav nav" "status status";
+  }
+  :is([data-layout="deck"], [data-layout="dock"]) .acct-menu { left: 0; right: auto; }
+  :is([data-layout="deck"], [data-layout="dock"]) .deck-brand { min-height: 28px; }
+}
+@media (max-height: 500px) {
+  :is([data-layout="deck"], [data-layout="dock"]) #nav { flex-wrap: nowrap; overflow-x: auto; }
+}
+@media (max-width: 520px) {
+  :root:not([data-layout="deck"]):not([data-layout="dock"]) { --rail: 154px; }
+  :root:not([data-layout="deck"]):not([data-layout="dock"]) .search-trigger kbd { display: none; }
+  :root:not([data-layout="deck"]):not([data-layout="dock"]) #nav a { font-size: 14px; gap: 8px; padding-inline: 8px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .rail :is(#nav a, .acct-btn, .search-trigger, .acct-menu button) { transition: none; }
+  .rail .acct-menu { animation: none; }
+}
 
 :root[data-layout="compact"] { --rail: 154px; }
 [data-layout="compact"] .rail { padding: 10px 7px; gap: 8px; }
-[data-layout="compact"] #nav a { gap: 8px; padding: 6px 8px; }
+[data-layout="compact"] #nav a { min-height: 32px; gap: 8px; padding: 6px 8px; font-size: 14px; }
 [data-layout="compact"] #nav .sep { margin-block: 4px; }
 [data-layout="compact"] .rail-status { padding: 7px; gap: 3px; }
 [data-layout="compact"] .search-trigger kbd { display: none; }

@@ -6,6 +6,7 @@ import { ICON, PORTRAIT, arbTier, cycleTile, factionIcon, foeName, gimg, mrBadge
 import { sigil } from "./standing.js";
 import { activeMissions, hasFissureFilter, levelLabel, missionKind } from "../relic-locations.js";
 import { jobState, orderedJobs } from "../foundry-queue.js";
+import { rewardLeaders } from "../reward-values.mjs";
 
 
 
@@ -104,7 +105,7 @@ export function rewards(h) {
   const s = h?.session || {};
   const head = `<div class="tiles" style="margin-bottom:10px">
       <div class="tile"><b>${fmt(s.screens || 0)}</b><span>reward screens this session</span></div>
-      <div class="tile"><b>${plat(s.bestValue || 0)}</b><span>value of the best offers this session</span></div></div>`;
+      <div class="tile"><b>${plat(s.bestValue || 0)}</b><span>sum of top quotes this session</span></div></div>`;
   if (!entries.length) return '<p class="muted">Scanned relic rewards will appear here.</p>';
   const pickButton = (e, d) => {
     if (!e.account || !e.id) return "";
@@ -113,11 +114,22 @@ export function rewards(h) {
     return `<button type="button" class="ghost" data-pick="${esc(key)}" data-screen="${esc(e.id)}" data-account="${esc(e.account)}" data-previous="${esc(e.picked)}"
           aria-label="${esc((picked ? "Clear pick of " : "Mark as picked: ") + d.name)}" aria-pressed="${picked}">${picked ? "Picked" : "Pick"}</button>`;
   };
-  const row = e => `<div class="list-row">
-      <span class="faint num" style="width:72px;flex:none;font-size:12.5px">${ago(e.t)}</span>
-      <div class="chips grow" style="margin:0">${e.drops.map((d) => `<div class="reward-choice"><button type="button" class="chip ${d.name === e.best ? "open" : ""}" data-part="${esc(d.uid)}">
-        ${esc(d.name)} ${d.price != null ? plat(d.price) : ""}${d.needed ? ' <span class="lotus">●</span>' : ""}</button>
-        ${pickButton(e, d)}</div>`).join("")}</div></div>`;
+  const row = e => {
+    const leaders = rewardLeaders(e.drops);
+    return `<div class="list-row reward-screen">
+      <span class="muted num">${ago(e.t)}</span>
+      <div class="reward-offers">${e.drops.map(d => {
+        const top = leaders(d);
+        const quote = d.price == null ? '<span class="muted">No quote</span>'
+          : `<span class="${top.price ? "top-price" : ""}" title="${top.price ? "Highest known platinum quote" : "Platinum"}">${plat(d.price)}</span>`;
+        const ducats = d.ducats > 0 ? `<span class="${top.ducats ? "top-ducats" : ""}" title="${top.ducats ? "Highest known ducat value" : "Ducats"}">${duc(d.ducats)}</span>` : "";
+        return `<div class="reward-choice">
+          <button type="button" class="reward-detail" data-part="${esc(d.uid)}">
+            <span class="reward-name">${esc(d.name)}</span>
+            <span class="reward-values">${quote}${ducats}${d.needed === true ? '<span class="reward-needed">Needed at scan</span>' : ""}</span>
+          </button>${pickButton(e, d)}</div>`;
+      }).join("")}</div></div>`;
+  };
   return head + `<div class="list">${entries.slice(0, 5).map(row).join("")}</div>`
     + (entries.length > 5 ? `<details><summary>Earlier reward screens (${entries.length - 5})</summary><div class="list">${entries.slice(5).map(row).join("")}</div></details>` : "");
 }

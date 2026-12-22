@@ -45,6 +45,21 @@ test("likely owners follow original card slots across styles and never appear by
   }
 });
 
+test("crowded cards keep vaulted status, distinguish the part and match preview placement", () => {
+  const item = { slot: 0, name: "Mesa Prime Neuroptics Blueprint", vaulted: true, price: 125, ducats: 100 };
+  for (const [style, width] of [["compact", 234], ["collection", 168]]) {
+    const html = renderRewards({ items: [item] }, [[0, 0, width, 86]], style);
+    assert.match(html, /aria-label="Vaulted"/);
+    assert.match(html, /Mesa Prime Neuroptics BP/);
+    assert.doesNotMatch(html, />[Vv]aulted</);
+    for (const position of ["above", "below"]) {
+      const sample = renderRewardPreview(style, true, position, "ducats");
+      assert.ok(sample.includes(`data-position="${position}"`));
+      assert.match(sample, /best highlight-ducats/);
+    }
+  }
+});
+
 test("owner status distinguishes pending and unclear picks without assigning other slots", () => {
   for (const style of ["compact", "collection", "detailed"]) {
     const draw = state => renderRewards({ ...result, ownerSpace: true, ...state }, boxes, style);

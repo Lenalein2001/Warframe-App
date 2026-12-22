@@ -1,15 +1,15 @@
+import { rewardLeaders } from "./reward-values.mjs";
+
 const esc = (value) => String(value ?? "").replace(/[&<>\"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
 const at = (box) => `left:${box[0]}px;top:${box[1]}px;width:${box[2]}px;height:${box[3]}px`;
 
 function rewardHighlights(result) {
-  const maximum = key => Math.max(0, ...result.items.map(item => Number.isFinite(item[key]) ? item[key] : 0));
-  const price = maximum("price"), ducats = maximum("ducats");
+  const leaders = rewardLeaders(result.items);
   const labels = { price: "Top quote", ducats: "Top Ducats", needed: "Needed", goals: "Goal" };
   const mode = Object.hasOwn(labels, result.highlight) ? result.highlight : "price";
   return item => {
     const signals = {
-      price: price > 0 && item.price === price,
-      ducats: ducats > 0 && item.ducats === ducats,
+      ...leaders(item),
       needed: Number.isFinite(item.needed) && item.needed > 0,
       goals: item.goal === true
     };
@@ -55,9 +55,12 @@ export function renderRewards(result, boxes, style = "detailed", unit = 1) {
       : rewardCounts(item, style === "compact" && !narrow);
     const { signals, classes, label: best } = highlight(item);
     const pin = item.goal === true ? '<svg class="goal-pin" viewBox="0 0 16 16" role="img" aria-label="Farming goal"><path fill="currentColor" d="M3 1h10v14l-5-3.5L3 15z"/></svg>' : "";
+    // Keep ownership and values legible when badges compete for a single row.
+    const vaultIcon = item.vaulted === true && (style === "compact" && !narrow || style === "collection" && narrow);
+    const lock = vaultIcon ? '<svg class="vaulted vault-icon" viewBox="0 0 16 16" role="img" aria-label="Vaulted"><path d="M4.5 7V5a3.5 3.5 0 0 1 7 0v2" stroke="currentColor" stroke-width="2" fill="none"/><rect x="2" y="7" width="12" height="8" rx="2" fill="currentColor"/></svg>' : "";
     const short = separateCount ? item.name?.replace(/ Blueprint$/, "")
-      : narrow ? item.name?.replace(/ Blueprint$/, " BP") : item.name;
-    const name = pin + esc(short);
+      : narrow || item.name?.length > 28 ? item.name?.replace(/ Blueprint$/, " BP") : item.name;
+    const name = pin + lock + esc(short);
     const label = best ? `<span class="tag">${best}</span>` : "";
     const platinumAlt = signals.price ? "Highest known platinum quote" : "Platinum";
     const ducats = item.ducats > 0 ? `<span class="ducats"><img src="/icons/ducats.png" alt="${signals.ducats ? "Highest known ducat value" : "Ducats"}"><span>${esc(item.ducats)}</span></span>` : "";
@@ -70,11 +73,11 @@ export function renderRewards(result, boxes, style = "detailed", unit = 1) {
       slots.push(`<div class="slot collection${narrow ? " narrow" : ""}${classes}" style="${at(boxes[k])}">
         ${owner}<div class="name">${name}</div>${counts}
         <div class="collection-quote"><img class="p" src="/icons/platinum.png" alt="${platinumAlt}"><b>${esc(item.price ?? "?")}</b>${label}
-        ${item.vaulted === true ? '<span class="vaulted">Vaulted</span>' : ""}${ducats}</div></div>`);
+        ${item.vaulted === true && !vaultIcon ? '<span class="vaulted">Vaulted</span>' : ""}${ducats}</div></div>`);
       continue;
     }
     if (style === "compact") {
-      const info = `<span class="info">${balance}${item.vaulted === true ? ' | <span class="vaulted">vaulted</span>' : ""}</span>`;
+      const info = `<span class="info">${balance}${item.vaulted === true && !vaultIcon ? ' | <span class="vaulted">vaulted</span>' : ""}</span>`;
       slots.push(`<div class="slot compact${narrow ? " narrow" : ""}${classes}" style="${at(boxes[k])}">
         ${owner}<div class="top"><span class="name">${name}</span>${separateCount ? blueprints : ""}</div>
         <div class="compact-meta"><span class="compact-price"><img src="/icons/platinum.png" alt="${platinumAlt}"><b class="plat${item.price == null ? " none" : ""}">${item.price == null ? "?" : esc(item.price)}</b></span>${label}${ducats}${narrow ? "" : info}</div>${narrow ? info : ""}</div>`);
@@ -110,8 +113,8 @@ export function renderRewardPreview(style = "detailed", owners = false, position
     const offset = above && compact && !inner ? 18 : 0;
     return [i * 242 + (above && i === 2 ? 66 : 0), offset, inner ? 168 : 234, panelHeight - offset];
   });
-  return `<div class="reward-preview is-${compact ? "compact" : style === "collection" ? "collection" : "detailed"}" aria-label="Synthetic relic reward overlay preview">
-    <div class="reward-preview__track scan-hud" style="height:${panelHeight}px">${renderRewards(sample, boxes, style)}</div></div>`;
+  return `<div class="reward-preview is-${compact ? "compact" : style === "collection" ? "collection" : "detailed"}" data-position="${above ? "above" : "below"}" aria-label="Synthetic relic reward overlay preview">
+    <div class="reward-preview__track scan-hud">${renderRewards(sample, boxes, style)}</div></div>`;
 }
 
 function renderFissure(fissure) {
