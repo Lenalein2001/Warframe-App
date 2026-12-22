@@ -1,6 +1,9 @@
 // Constructing a collator per comparison is expensive on large inventories.
 const names = new Intl.Collator("en", { numeric: true, sensitivity: "base" });
-export const compareNames = names.compare;
+// The collator treats case, accents and zero-padded numbers as equal.
+// Break those ties consistently even when input order changes.
+export const compareNames = (a, b) => names.compare(a, b) ||
+  (String(a ?? "") < String(b ?? "") ? -1 : String(a ?? "") > String(b ?? "") ? 1 : 0);
 const byName = (a, b) => compareNames(a.name, b.name) || compareNames(a.uid ?? "", b.uid ?? "");
 
 // Missing prices and incomplete progress belong below all known values, even zero.

@@ -32,3 +32,11 @@ test("Ranks, XP and requirements sort missing data last and break ties naturally
     assert.deepEqual(names([...items].reverse(), mode), names(items, mode));
   }
 });
+
+test("Names that collate equally have a stable order across input permutations", () => {
+  const items = [{ name: "A2" }, { name: "A02" }, { name: "a2" }];
+  for (const mode of ["name", "count", "price", "value"]) {
+    assert.deepEqual(names(items, mode), ["A02", "A2", "a2"]);
+    assert.deepEqual(names([...items].reverse(), mode), names(items, mode));
+  }
+});

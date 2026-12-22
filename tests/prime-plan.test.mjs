@@ -49,3 +49,13 @@ test("No personal recommendation or shopping estimate survives pending, partial 
     assert.ok(row.parts.every(p => !p.held));
   }
 });
+
+test("Duplicate display names use IDs to break set and part ties", () => {
+  const parts = [
+    { uid: "z", name: "Part", need: 1, have: 0 },
+    { uid: "a", name: "Part", need: 1, have: 0 }
+  ];
+  assert.deepEqual(planSet({ ...base, parts }, data).parts.map(p => p.part.uid), ["a", "z"]);
+  const rows = ["z", "a"].map(uid => planSet({ ...base, uid }, data));
+  assert.deepEqual(rows.sort(orderSets("name", true)).map(r => r.set.uid), ["a", "z"]);
+});

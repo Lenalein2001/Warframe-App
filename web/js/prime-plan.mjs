@@ -19,7 +19,8 @@ export function planSet(set, data) {
     parts.push({ part, gap, queued, missing, held, odds: held?.chance ?? -1 });
   }
   parts.sort((a, b) => Number(!a.missing) - Number(!b.missing) ||
-    Number(!a.held) - Number(!b.held) || b.odds - a.odds || compareNames(a.part.name, b.part.name));
+    Number(!a.held) - Number(!b.held) || b.odds - a.odds || compareNames(a.part.name, b.part.name) ||
+    compareNames(a.part.uid, b.part.uid));
   const best = parts[0]?.held;
   const target = confirmed && set.ownershipKnown && !set.owned && !set.building && set.status !== "mastered" && remaining > 0;
   return { set, parts, best, remaining, target, cost: confirmed && remaining ? cost : null,
@@ -43,5 +44,6 @@ export function orderSets(mode, known) {
     return Number(a.set.complete) - Number(b.set.complete) || Number(!a.set.have) - Number(!b.set.have) ||
       (a.set.need - a.set.have) - (b.set.need - b.set.have);
   };
-  return (a, b) => compare(a, b) || compareNames(a.set.name, b.set.name);
+  return (a, b) => compare(a, b) || compareNames(a.set.name, b.set.name) ||
+    compareNames(a.set.uid ?? "", b.set.uid ?? "");
 }
