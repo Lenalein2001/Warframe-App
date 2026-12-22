@@ -48,18 +48,53 @@ test("Tau shows hand-ins, Bits and reserves without inventing missing balances o
   assert.match(view.innerHTML, /Fornax Alliance/); assert.match(view.innerHTML, /Cleaving Glaive/);
   assert.match(view.innerHTML, /25,000 Bits/); assert.match(view.innerHTML, /4 \/ 2 Jack Card/);
   assert.match(view.innerHTML, /Standing unknown/); assert.match(view.innerHTML, /capped today/);
-  assert.doesNotMatch(view.innerHTML, /The Hex|credits.png/);
+  assert.match(view.innerHTML, /The Hex/);
+  assert.doesNotMatch(view.innerHTML, /href="#standing\?show=tau"|credits.png/);
+  assert.ok(view.innerHTML.indexOf('data-syn="TauFornaxSyndicate"') < view.innerHTML.indexOf('data-syn="HexSyndicate"'));
   await draw("all");
   assert.equal(view.innerHTML.match(/data-syn="TauFornaxSyndicate"/g)?.length, 1);
   assert.match(view.innerHTML, /The Hex/);
+  assert.doesNotMatch(view.innerHTML, /Tau first|tau-grid|tau-title/);
+  assert.equal(view.innerHTML.match(/class="syn-grid"/g)?.length, 1);
   await draw("review");
   assert.match(view.innerHTML, /Fornax Alliance/); assert.doesNotMatch(view.innerHTML, /Cleaving Glaive/);
   const detail = syndicate({ ...fornax, pools: data.pools, exchanges: [
     { name: "Jack Card", each: 1000, have: 4, keep: 2 }, { name: "<Ace>", each: 3000, have: null, keep: 5 }] });
   assert.match(detail, /2 spare/); assert.match(detail, /&lt;Ace&gt;/);
   assert.match(detail, /Held unknown/); assert.doesNotMatch(detail, /0 spare|Nothing this syndicate offers/);
+  const hostile = syndicate({ ...fornax, title: -1, progress: -375, pools: [{ key: "f", read: false, left: 570 }] });
+  assert.match(hostile, /To next rank<\/span><b>375/);
+  assert.match(hostile, /Left today<\/span><b>Unknown/);
   assert.doesNotMatch(syndicate({ ...fornax, known: false, exchanges: [
     { name: "Jack Card", each: 1000, have: 3, keep: null }] }), /3 spare/);
+});
+
+test("Standing sorts known daily balances, real rank gaps and hand-ins without changing pool order", async t => {
+  t.mock.method(globalThis, "setInterval", () => 0);
+  const { default: page } = await import("../web/js/pages/standing.js");
+  const pool = (key, left, read) => ({ key, name: key, left, read });
+  const data = { accountKey: "a", account: "A", loaded: true, inventoryKnown: true,
+    reset: new Date(Date.now() + 60000).toISOString(),
+    pools: [pool("a", 900, false), pool("b", 0, true), pool("c", 530, true)],
+    syndicates: ["a", "b", "c"].map((tag, i) => ({ tag, name: tag, kind: "other", known: i > 0,
+      title: 1, topRank: 5, pool: tag, size: 100, progress: i === 1 ? 99 : 1,
+      medallions: { standing: i === 2 ? 300 : 0, items: [] } })) };
+  globalThis.fetch = async () => ({ ok: true, json: async () => data });
+  globalThis.location = { hash: "#standing" };
+  const sort = {}, grid = {};
+  const view = { querySelectorAll: () => [], querySelector: key => key === "[data-syn-sort]" ? sort : key === ".syn-grid" ? grid : null };
+  await page.render(view, new URLSearchParams(), { state: { account: { key: "a" } }, every() {} });
+  const order = value => {
+    sort.value = value;
+    sort.onchange();
+    return [...grid.innerHTML.matchAll(/data-syn="(.)"/g)].map(m => m[1]).join("");
+  };
+  assert.equal(order("daily"), "cba");
+  assert.doesNotMatch(grid.innerHTML, /900 left/);
+  assert.equal(order("rank"), "bca");
+  assert.equal(order("handins"), "cab");
+  assert.equal(order("name"), "abc");
+  assert.deepEqual(data.pools.map(p => p.key), ["a", "b", "c"]);
 });
 
 test("World and Standing discard a late initial reply, stale minute refresh and previous navigation", async t => {

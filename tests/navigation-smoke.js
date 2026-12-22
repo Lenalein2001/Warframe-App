@@ -682,6 +682,10 @@ async function run() {
   style.value = "collection"; style.dispatchEvent(new Event("change"));
   await until(() => !style.disabled && $("#rewardPreview .collection-counts"), "Collection preview unavailable");
   check($("#rewardPreview").offsetHeight === detailedHeight, "Collection preview has incorrect bounds");
+  const last = $("#rewardPreview .collection-counts.with-recipe .needed dd");
+  check(last?.textContent === "Last part" && last.scrollWidth <= last.clientWidth + 1 &&
+    last.getBoundingClientRect().bottom <= last.closest(".slot").querySelector(".collection-quote").getBoundingClientRect().top + 1,
+    "Set completion cue overlaps reward values");
   const frame = document.createElement("iframe");
   frame.hidden = true; frame.src = "/fixture-overlay.html"; document.body.append(frame);
   await until(() => frame.contentDocument?.body?.dataset.bridge === "ready", "Packaged overlay did not open its message bridge");

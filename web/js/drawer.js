@@ -160,11 +160,11 @@ export function syndicate(x) {
   return `<div class="dhead">${syndicateArt(x.rankIcon || x.icon, 96)}<div class="grow">
       <h2>${esc(x.name)}</h2>
       <div class="row wrap"><span class="pill" style="${x.colour ? `color:${esc(x.colour)}` : ""}">${x.known ? esc(x.rankName) : "No rank recorded"}</span>
-        ${x.atCap ? `<span class="pill gold">Standing requirement met</span>` : ""}${x.full ? `<span class="pill warn">Full - spend it</span>` : ""}</div></div></div>
+        ${x.known && x.atCap ? `<span class="pill gold">Rank cap met</span>` : ""}${x.known && x.full ? `<span class="pill warn">Full</span>` : ""}</div></div></div>
     <div class="kv">
       <div><span>Standing</span><b>${x.known ? fmt(x.standing) : "Unknown"}</b></div>
-      <div><span>This rank</span><b>${!x.known ? "Unknown" : x.steps ? `${x.progress} / ${x.size}` : x.size ? `${fmt(x.progress)} / ${fmt(x.size)}` : "–"}</b></div>
-      ${!offers.length && x.guide ? `<div><span>Left today</span><b>${pool?.left == null ? "Unknown" : fmt(pool.left)}</b></div>` :
+      <div><span>${x.known && x.title < 0 ? "To next rank" : "This rank"}</span><b>${!x.known ? "Unknown" : x.title < 0 ? fmt(Math.abs(x.progress)) : x.size ? `${fmt(x.progress)} / ${fmt(x.size)}` : "-"}</b></div>
+      ${!offers.length && x.guide ? `<div><span>Left today</span><b>${pool?.read && Number.isFinite(pool.left) ? fmt(pool.left) : "Unknown"}</b></div>` :
         `<div><span>Best value</span><b>${priced.length ? `${priced[0].perK}p / 1k` : "–"}</b></div>`}
     </div>
     ${x.guide ? `<p class="muted">${esc(x.guide)}</p>` : ""}

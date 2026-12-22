@@ -88,6 +88,9 @@
 }
 .scan-hud .name { flex: 1; }
 .scan-hud .slot .top { flex: none; }
+.scan-hud .slot:not(.compact) .top { min-height: calc(17.25 * var(--u)); }
+.scan-hud .slot:not(.compact) .info { line-height: calc(16 * var(--u)); }
+.scan-hud .money { min-height: calc(26 * var(--u)); }
 .scan-hud .name, .scan-hud .relic-owner b { font: 600 calc(15 * var(--u))/1.15 Rajdhani, sans-serif; }
 .scan-hud .goal-pin { width: .85em; height: .85em; vertical-align: -.05em; margin-right: .25em; color: var(--hud-good); }
 .scan-hud .vault-icon { width: .8em; height: .8em; margin-right: .25em; vertical-align: -.02em; }
@@ -130,14 +133,13 @@
   border-block: 1px solid var(--hud-line); min-height: calc(31 * var(--u));
 }
 .collection-counts { grid-template-columns: 1fr 1fr; }
-.collection-counts.with-recipe { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-.narrow .collection-counts.with-recipe { grid-template-columns: 1fr .9fr 1.15fr; }
+.collection-counts.with-recipe { grid-template-columns: 1fr .8fr 1.2fr; }
 .narrow .collection-counts.with-recipe > div + div { padding-inline-start: calc(3 * var(--u)); }
 .narrow .collection-counts.with-recipe dd { font-size: calc(14 * var(--u)); }
 .collection-counts > div { min-width: 0; }
 .collection-counts > div + div { padding-inline-start: calc(8 * var(--u)); border-left: 1px solid var(--hud-line); }
 .collection-counts dt { color: var(--hud-muted); font-size: calc(11 * var(--u)); line-height: 1; }
-.collection-counts dd { margin: 0; font: 700 calc(17 * var(--u))/1 Rajdhani,sans-serif; }
+.collection-counts dd { margin: 0; white-space: nowrap; font: 700 calc(17 * var(--u))/1 Rajdhani,sans-serif; }
 .collection-wait { color: var(--hud-muted); }
 .collection-quote { display: flex; align-items: center; gap: calc(4 * var(--u)); font-size: calc(12 * var(--u)); }
 .scan-hud .collection-quote > b { font: 700 calc(16 * var(--u))/1 Rajdhani,sans-serif; color: var(--hud-price); }

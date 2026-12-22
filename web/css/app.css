@@ -628,28 +628,37 @@ a.list-row.plain { color: inherit; text-decoration: none; }
 .pool.empty .v { color: var(--warn); }
 .sigil { width: 46px; height: 46px; flex: none; display: grid; place-items: center; }
 .sigil img { filter: drop-shadow(0 2px 6px rgba(0, 0, 0, .6)); }
-.syn-row .sigil { width: 42px; height: 42px; }
-.syn-row .bar { margin: 6px 0 4px; max-width: 420px; }
-.allies { white-space: nowrap; }
 .ally { font-size: 12px; margin-right: 6px; }
 .ally.up { color: var(--good); }
 .ally.down { color: var(--warn); }
 /* Some syndicate colours are dark (Vox Solaris): lightened, they still read on the dark panel. */
 .bar.syn i { background: color-mix(in srgb, var(--syn, var(--gold)) 70%, #fff 30%); }
 .bar.syn.neg i { background: var(--warn); }
-.syn-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 12px; }
-.tau-title { margin: 18px 0 10px; }
-.tau-grid { grid-template-columns: repeat(auto-fit, minmax(min(100%, 360px), 1fr)); margin-bottom: 16px; }
-.tau-grid .syn-head { flex-wrap: wrap; }
-.tau-grid .chip.res { white-space: normal; overflow-wrap: anywhere; }
-.syn-card { position: relative; display: grid; gap: 8px; align-content: start; padding: 14px 16px; border-radius: var(--radius-lg); background: linear-gradient(180deg, var(--panel) 0%, var(--card-end) 100%); border: 1px solid var(--line); border-top: 3px solid var(--syn, var(--line-2)); cursor: pointer; min-width: 0; transition: border-color .12s, transform .12s; }
-.syn-card:hover { transform: translateY(-1px); border-color: var(--line-2); border-top-color: var(--syn, var(--line-2)); }
-.syn-card.unmet { border-top-color: var(--line-2); }
-.syn-head { display: flex; align-items: center; gap: 12px; min-width: 0; }
-.syn-head .name { font: 700 18px/1.15 var(--display); letter-spacing: .02em; }
-.syn-head .rank { color: var(--text-2); font-weight: 600; font-size: 14px; }
-.syn-head .rank .faint { font-weight: 400; }
-.syn-nums { font-size: 13px; color: var(--text-2); }
+.standing-page .page-head { align-items: center; gap: 10px 16px; margin-bottom: 12px; }
+.standing-controls:not([hidden]), .standing-controls label { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.standing-controls label { font-size: 14px; color: var(--muted); }
+.standing-controls :is(select, .btn) { min-height: 36px; font-size: 14px; padding-block: 6px; }
+.standing-limits { margin-bottom: 12px; border-block: 1px solid var(--line); }
+.standing-limits summary { padding: 10px 2px; color: var(--muted); cursor: pointer; font-size: 14px; }
+.standing-limits summary b { color: var(--text); margin-right: 10px; }
+.standing-limits .pools { margin: 0 0 10px; gap: 6px; }
+.standing-limits .pool { padding: 7px 10px; overflow-wrap: anywhere; }
+.syn-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr)); gap: 10px; }
+.syn-card { display: grid; align-content: start; gap: 7px; grid-template-columns: minmax(0, 1fr); padding: 12px 14px; border-radius: var(--radius-lg); border: 1px solid var(--line); border-top: 3px solid var(--line-2); cursor: pointer; min-width: 0; overflow-wrap: anywhere; }
+.syn-card:is(:hover, :focus-within) { border-color: var(--line-2); }
+.syn-head { display: flex; align-items: center; gap: 8px; min-height: 42px; }
+.syn-head .sigil { width: 36px; height: 36px; }
+.syn-head .sigil:empty { display: none; }
+.syn-head .grow { min-width: 0; }
+.syn-head .pill { max-width: 40%; white-space: normal; text-align: center; }
+.syn-head .name { font: 700 18px/1.15 var(--display); letter-spacing: .02em; text-align: left; white-space: normal; }
+.syn-head .rank { font-size: 14px; color: var(--muted); }
+.syn-nums { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 2px 6px; font-size: 13px; font-variant-numeric: tabular-nums; color: var(--text-2); }
+.syn-progress .bar { margin: 0 0 4px; height: 5px; }
+.syn-card .chips { gap: 4px; }
+.syn-card .chip.res { white-space: normal; overflow-wrap: anywhere; padding: 3px 6px; min-width: 0; }
+.syn-card .medals, .syn-card .syn-guide { color: var(--muted); font-size: 13px; line-height: 1.3; }
+.syn-card .allies { display: flex; flex-wrap: wrap; gap: 2px 4px; }
 .next .chips { margin-top: 4px; }
 .next .sublabel { margin: 0; }
 .medals { font-size: 12.5px; color: var(--muted); }
@@ -909,7 +918,7 @@ button.item-link:hover { color: var(--gold); text-decoration: underline; }
 .section-nav a[aria-current] { border-color: var(--line-2); color: var(--text); background: var(--panel-2); box-shadow: inset 0 -2px var(--text-2); }
 .report-page .card, .settings-page .card, .report-page .trade-summary .tile, .report-page .syn-card { background: var(--well); }
 .report-page .syn-card:not(.unmet) { border-top-color: color-mix(in srgb, var(--syn, var(--muted)) 45%, var(--line)); }
-.report-page .syn-card:focus-visible, .section-nav a:focus-visible { outline: 2px solid var(--text-2); outline-offset: 2px; }
+.section-nav a:focus-visible { outline: 2px solid var(--text-2); outline-offset: 2px; }
 .report-resets { gap: 8px 20px; color: var(--muted); font-size: 13px; }
 .world-section-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr)); align-items: start; gap: 16px; margin-top: 16px; }
 .settings [data-settings-group][hidden] { display: none; }

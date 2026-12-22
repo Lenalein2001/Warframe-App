@@ -47,7 +47,7 @@ function bountiesCard(w) {
   const rows = (w.bounties || []).map((b) => `<div class="list-row">${emblem(syndicateIcon(b.syndicate), "sm")}
       <div class="main"><div class="t">${esc(b.syndicate)}</div><div class="s">${b.jobs} bounties</div></div>
       <span class="muted">new in ${countdown(b.expiry)}</span></div>`);
-  return `<div class="card"><div class="card-head"><h2>Bounties</h2><span class="grow"></span><a href="#standing?show=tau">Tau standing</a></div>
+  return `<div class="card"><div class="card-head"><h2>Bounties</h2><span class="grow"></span><a href="#standing">Standing</a></div>
     <div class="list">${rows.join("") || `<div class="muted">None listed.</div>`}</div></div>`;
 }
 
