@@ -128,6 +128,32 @@ public static class ServiceTests
             Equal("||Lavos Prime Blueprint|", string.Join('|', RewardOcr.SplitLabels(tsv + Word(93, 18, "noise"), 4, 100)));
             Equal("|||", string.Join('|', RewardOcr.SplitLabels(tsv + Word(-5, 1, "bad"), 4, 100)));
         });
+        test("Portable OCR reconciles partial Windows reads without assigning an adjacent slot", () =>
+        {
+            const string barrel = "Bronco Prime Barrel", receiver = "Bronco Prime Receiver";
+            var matcher = new RewardMatcher([barrel, receiver]);
+            string[][] rows = [[], [], [], []];
+            string?[] exact = [barrel, null, null];
+            var slots = RewardOcr.PendingSlots(rows, [0, 2, 3], exact);
+            RewardOcr.ApplyPortableReads(rows, slots, exact, [[receiver], [""], [barrel]]);
+            var conflict = matcher.MatchRow(rows[0]);
+            Equal(null, conflict.Best.Name);
+            Equal(false, conflict.NeedsCrop);
+            Equal(0, rows[1].Length);
+            Equal("", rows[2].Single());
+            Equal(barrel, rows[3].Single());
+            rows = [[], [], [], []];
+            RewardOcr.ApplyPortableReads(rows, [0, 2, 3], exact, [[""], [""], [receiver]]);
+            Equal(barrel, matcher.MatchRow(rows[0]).Best.Name);
+
+            rows = [[], [], [], []];
+            exact = [barrel, null, receiver];
+            slots = RewardOcr.PendingSlots(rows, [0, 2, 3], exact);
+            RewardOcr.ApplyPortableReads(rows, slots, exact, [[receiver]]);
+            Equal(barrel, rows[0].Single());
+            Equal(receiver, rows[2].Single());
+            Equal(receiver, rows[3].Single());
+        });
         test("Small reward retries fill nonadjacent gaps without guessing on conflict", () =>
         {
             const string barrel = "Bronco Prime Barrel", receiver = "Bronco Prime Receiver";
@@ -231,6 +257,11 @@ public static class ServiceTests
             Equal<string?>(null, matcher.MatchVariants(["Bronco Prime Barrei"], grouped).Name);
             Equal<string?>(null, matcher.MatchVariants(["Caliban Prime Blueprint"], grouped).Name);
             Equal<string?>(null, matcher.MatchVariants(["Calibah Prime Chassis Blueprint", "Caliban Prime Blueprint"]).Name);
+            var lavos = new RewardMatcher(["Lavos Prime Blueprint", "Lavos Prime Chassis Blueprint"]);
+            string[] wrapped = ["Lavos Prime Bluepri", "_AW 0s Prime Chassis Zlueprint"];
+            Equal<string?>(null, lavos.MatchVariants(wrapped).Name);
+            Equal<string?>(null, lavos.MatchRow(["Lavos Prime Blueprint", wrapped[1]]).Best.Name);
+            Equal("Lavos Prime Blueprint", lavos.MatchVariants(["Lavos Prime Blueprint", "Prime noise"]).Name);
         });
         test("Active fissures exclude expired and future missions and match held relics across modes", () => WithView((view, _) =>
         {

@@ -23,7 +23,7 @@ WFC_API int wfc_open_file_identity(std::intptr_t handle, std::uint64_t* device, 
 WFC_API std::int64_t wfc_unlzma(const std::uint8_t* data, std::size_t size, std::uint8_t* output, std::size_t capacity) noexcept;
 WFC_API std::int64_t wfc_find(const std::uint8_t* data, std::size_t size, const std::uint8_t* needle, std::size_t count) noexcept;
 WFC_API int wfc_prepare_bgra(std::uint8_t* pixels, int width, int height, int stride, int threshold) noexcept;
-// -1 invalid, 0 uniform RGB, 1 neutral lettering, 2 color. Read-only.
+// -1 invalid, 0 uniform RGB, 1 neutral lettering, 2 color, 3 mostly dark color. Read-only.
 WFC_API int wfc_label_kind(const std::uint8_t* pixels, int width, int height, int stride) noexcept;
 // Bit i marks a 1, bit i+32 a 0. No matches if the glyph count disagrees.
 WFC_API std::uint64_t wfc_owner_digits(const std::uint8_t* pixels, int width, int height, int stride, int count) noexcept;

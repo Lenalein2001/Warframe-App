@@ -185,6 +185,15 @@ int main(int argc, char** argv) {
     strip[15] = 196;
     check(wfc_label_kind(strip, 2, 2, 9)==2 && strip[15]==196);
     {
+        std::array<std::uint8_t, 4*16*16> dark{};
+        dark[0] = 78; dark[1] = 182; dark[2] = 220;
+        check(wfc_label_kind(dark.data(), 16, 16, 64)==3);
+        for (std::size_t i = 4; i < dark.size(); i += 4) {
+            dark[i] = 50; dark[i+1] = 150; dark[i+2] = 200;
+        }
+        check(wfc_label_kind(dark.data(), 16, 16, 64)==2);
+    }
+    {
         constexpr int stride = 24*4 + 8;
         std::array<std::uint8_t, stride*27> name{};
         auto gold = [&](int x, int y) {
@@ -213,7 +222,18 @@ int main(int argc, char** argv) {
     std::uint8_t strokes[]{92,169,196,0, 32,109,136,0, 155,155,155,0, 0,0,255,0, 23};
     check(wfc_prepare_bgra(strokes, 4, 1, 17, 7)==1);
     check(strokes[0]==0 && strokes[3]==255 && strokes[4]==0 && strokes[8]==255 && strokes[12]==255 && strokes[16]==23);
-    check(wfc_prepare_bgra(strokes, 4, 1, 17, 10)==0);
+    check(wfc_prepare_bgra(strokes, 4, 1, 17, 11)==0);
+    std::array<std::uint8_t, 9*65> columns{};
+    for (int y=0; y<4; ++y) {
+        std::fill_n(columns.data()+9*y, 3, 40);
+        std::fill_n(columns.data()+9*y+4, 3, 120);
+        columns[9*y+8] = 17;
+    }
+    columns[10] = columns[11] = 140;
+    columns[14] = columns[15] = 220;
+    check(wfc_prepare_bgra(columns.data(), 2, 65, 9, 10)==0);
+    check(wfc_prepare_bgra(columns.data(), 2, 4, 9, 10)==1);
+    check(columns[0]==255 && columns[4]==255 && columns[9]==0 && columns[13]==0 && columns[17]==17);
     std::uint8_t alias[]{173,227,245,0, 146,145,141,0, 170,198,204,0, 255,255,255,0};
     check(wfc_prepare_bgra(alias, 4, 1, 16, 9)==1);
     check(alias[0]==0 && alias[3]==255 && alias[4]==255 && alias[8]==96 && alias[12]==0);

@@ -39,14 +39,14 @@ public static class NativeEngine
         try { return checked((int)FindNative(pinned.AddrOfPinnedObject() + offset, (nuint)(length - offset), needle, (nuint)needle.Length)); }
         finally { pinned.Free(); }
     }
-    internal enum LabelKind { Uniform, Neutral, Color }
+    internal enum LabelKind { Uniform, Neutral, Color, DarkColor }
     internal static LabelKind ClassifyLabel(SKBitmap frame, SKRectI area)
     {
         using var crop = new SKBitmap();
         if (frame.ColorType != SKColorType.Bgra8888 || !frame.ExtractSubset(crop, area)) return LabelKind.Color;
         var kind = LabelKindNative(crop.GetPixels(), crop.Width, crop.Height, crop.RowBytes);
         GC.KeepAlive(crop);
-        return kind switch { 0 => LabelKind.Uniform, 1 => LabelKind.Neutral, _ => LabelKind.Color };
+        return kind switch { 0 => LabelKind.Uniform, 1 => LabelKind.Neutral, 3 => LabelKind.DarkColor, _ => LabelKind.Color };
     }
     [DllImport("warframe_native", EntryPoint = "wfc_label_kind", CallingConvention = CallingConvention.Cdecl)]
     private static extern int LabelKindNative(nint pixels, int width, int height, int stride);

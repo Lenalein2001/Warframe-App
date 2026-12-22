@@ -117,16 +117,23 @@ int wfc_label_kind(const std::uint8_t* pixels, int w, int h, int stride) noexcep
     if (!valid(pixels, w, h, stride)) return -1;
     // Only skip a strip if every RGB pixel is identical. A single faint
     // stroke still deserves a read. Neutral themes need luminance first.
-    bool varied = false, neutral = true;
+    bool varied = false, neutral = true, gold = false;
+    // A mostly dark strip can use luminance without losing antialiased gold
+    // strokes to a narrow color mask. Textured strips still need gold isolation.
+    const int limit = w * h / 5;
+    int foreground = 0;
     for (int y = 0; y < h; ++y) {
         auto p = pixels + std::size_t(y) * stride;
         for (int x = 0; x < w; ++x, p += 4) {
             varied |= p[0] != pixels[0] || p[1] != pixels[1] || p[2] != pixels[2];
             if (std::abs(p[2] - p[0]) > 24 || std::abs(p[1] - p[0]) > 24) neutral = false;
-            if (varied && !neutral) return 2;
+            gold |= p[1] > p[0] + 30 && p[2] > p[0] + 48;
+            if (foreground <= limit &&
+                (p[1] > 64 || std::abs(p[2]-p[0]) > 12 || std::abs(p[1]-p[0]) > 12)) ++foreground;
+            if (varied && !neutral && foreground > limit) return 2;
         }
     }
-    return varied ? 1 : 0;
+    return !varied ? 0 : neutral ? 1 : foreground <= limit && gold ? 3 : 2;
 }
 // On plain dark panels, red minus blue already isolates the lettering.
 // Sharpening against the background can erase antialiased stroke edges.
@@ -146,7 +153,27 @@ static bool plain_dark_panel(const std::uint8_t* pixels, int w, int h, int strid
     return gold;
 }
 int wfc_prepare_bgra(std::uint8_t* pixels, int w, int h, int stride, int threshold) noexcept {
-    if (!valid(pixels, w, h, stride) || threshold<0 || threshold>9) return 0;
+    if (!valid(pixels, w, h, stride) || threshold<0 || threshold>10) return 0;
+    if (threshold == 10) {
+        // Tiny gold letters can share the same hue as the art. Subtract
+        // each column's lower quartile before enlarging the text strip.
+        std::array<int, 64> column;
+        if (h > static_cast<int>(column.size())) return 0;
+        const auto light = [](const std::uint8_t* p) { return (p[2] + 2*p[1]) / 3; };
+        for (int x = 0; x < w; ++x) {
+            for (int y = 0; y < h; ++y)
+                column[y] = light(pixels + std::size_t(y)*stride + x*4);
+            std::nth_element(column.begin(), column.begin() + h/4, column.begin() + h);
+            const int background = column[h/4] + 5;
+            for (int y = 0; y < h; ++y) {
+                auto p = pixels + std::size_t(y)*stride + x*4;
+                const int ink = std::clamp((light(p) - background)*3, 0, 255);
+                p[0] = p[1] = p[2] = static_cast<std::uint8_t>(255 - ink);
+                p[3] = 255;
+            }
+        }
+        return 1;
+    }
     if (threshold == 9) {
         // The local pick is cream or white. Stretch just the highlights so
         // a bright scene behind the name doesn't turn into a block of ink.

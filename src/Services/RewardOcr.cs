@@ -16,7 +16,8 @@ internal static class RewardOcr
         if (slots.Length == 0) return ("No visible text", rows);
         var visible = slots.Select(i => labels[i]).ToArray();
         var neutral = slots.All(i => kinds[i] == NativeEngine.LabelKind.Neutral);
-        var fast = OperatingSystem.IsWindows() ? await TryFastLabels(frame, visible, matcher, neutral, cancellation) : null;
+        var fast = OperatingSystem.IsWindows() ?
+            await TryFastLabels(frame, visible, slots.Select(i => kinds[i]).ToArray(), matcher, neutral, cancellation) : null;
         if (fast != null)
         {
             slots = PendingSlots(rows, slots, fast);
@@ -24,11 +25,25 @@ internal static class RewardOcr
             visible = slots.Select(i => labels[i]).ToArray();
             neutral = slots.All(i => kinds[i] == NativeEngine.LabelKind.Neutral);
         }
-        var reads = await ReadLabels(frame, visible, executable, cancellation, neutral);
+        var textured = slots.Any(i => kinds[i] == NativeEngine.LabelKind.Color);
+        var reads = await ReadLabels(frame, visible, executable, cancellation, neutral, textured);
         if (!neutral && reads.All(row => row.All(string.IsNullOrWhiteSpace)))
             reads = await ReadLabels(frame, visible, executable, cancellation, luminance: true);
-        for (var i = 0; i < slots.Length; i++) rows[slots[i]] = reads[i];
+        ApplyPortableReads(rows, slots, fast, reads);
         return (fast == null ? "Tesseract" : "Windows OCR + Tesseract", rows);
+    }
+
+    internal static void ApplyPortableReads(string[][] rows, int[] slots, string?[]? exact, string[][] reads)
+    {
+        for (var i = 0; i < slots.Length; i++)
+        {
+            // With several unresolved names, keep the full Tesseract sheet.
+            // The exact Windows reads are still evidence, but contradictory
+            // strong readings will be rejected by MatchRow. A single missing
+            // slot has already been separated from the original Windows rows.
+            rows[slots[i]] = exact?.Length == slots.Length && exact[i] is { Length: > 0 } known
+                ? [known, .. reads[i]] : reads[i];
+        }
     }
 
     // Keep a single gap in its original slot. When several names are
@@ -45,8 +60,13 @@ internal static class RewardOcr
         return missing < 0 ? [] : [missing];
     }
 
+    // At small sizes, separate gold lettering from similarly colored artwork
+    // before scaling. The native column filter accepts at most 64 rows.
+    private const int ColumnContrast = 10;
+    private static bool SmallLabel(SKRectI label) => label.Width < 200 && label.Height <= 64;
+
     private static async Task<string[][]> ReadLabels(SKBitmap frame, SKRectI[] labels, string executable, CancellationToken cancellation,
-        bool luminance)
+        bool luminance, bool textured = false)
     {
         // Keep lettering at a consistent size across game resolutions. Exclude
         // the bottom of the artwork, but keep both lines of wrapped names.
@@ -54,7 +74,8 @@ internal static class RewardOcr
         // Pair thin strokes with a wider gold mask. Limit magnification of
         // artwork and compression artifacts on the first Tesseract sheet.
         var scale = (sourceWidth < 160 ? 352 : 384) / (double)sourceWidth;
-        int[] variants = luminance ? [0] : [7, 6];
+        int[] variants = luminance ? [0] : textured && labels.All(SmallLabel)
+            ? [ColumnContrast, 7] : [7, 6];
         var strips = variants.SelectMany(v => labels.Select(label => (TextArea(label), v))).ToArray();
         var reads = await ReadStrips(frame, strips, scale, executable, cancellation);
         return GroupBySlot(reads, labels.Length);
@@ -106,12 +127,13 @@ internal static class RewardOcr
 
     private static readonly WindowsReader Windows = new(NativeEngine.ReadRewardLabels);
 
-    private static Task<string?[]?> TryFastLabels(SKBitmap frame, SKRectI[] labels, RewardMatcher matcher,
+    private static Task<string?[]?> TryFastLabels(SKBitmap frame, SKRectI[] labels, NativeEngine.LabelKind[] kinds, RewardMatcher matcher,
         bool neutral, CancellationToken cancellation) => Task.Run(async () =>
     {
         const int padding = 16;
         var (width, height) = labels[0].Width switch
         {
+            < 136 => (448, 108),
             < 160 => (576, 127),
             < 200 => (576, 118),
             < 242 => (640, 110),
@@ -128,6 +150,13 @@ internal static class RewardOcr
             : labels[0].Width < 160 ? [(7, null), (0, null)]
             : labels[0].Width > 320 ? [(5, null), (5, 288), (6, null), (8, null)]
             : [(5, null), (6, null), (8, null), (0, null)];
+        // Only prepend luminance when a label can benefit from it at this size.
+        bool PreferLuminance(int i) => labels[i].Width >= 160 &&
+            kinds[i] is NativeEngine.LabelKind.Neutral or NativeEngine.LabelKind.DarkColor;
+        var adaptiveFirstPass = !neutral && Enumerable.Range(0, labels.Length).Any(PreferLuminance);
+        if (adaptiveFirstPass)
+            passes = [(0, null), ..passes];
+        var triedPale = false;
         for (var pass = 0; pass < passes.Length; pass++)
         {
             var (variant, prefilterWidth) = passes[pass];
@@ -135,7 +164,13 @@ internal static class RewardOcr
             for (var i = 0; i < labels.Length; i++)
             {
                 cancellation.ThrowIfCancellationRequested();
-                using var crop = ScreenCapture.PrepareCrop(frame, TextArea(labels[i]), variant,
+                // Adapt the first strip to each card, including a pale selected
+                // card among gold labels. Later passes use the usual masks.
+                var filter = adaptiveFirstPass && pass == 0 && !PreferLuminance(i)
+                    ? passes[1].Variant : variant;
+                if (pass == 0 && kinds[i] == NativeEngine.LabelKind.Color && SmallLabel(labels[i]))
+                    filter = ColumnContrast;
+                using var crop = ScreenCapture.PrepareCrop(frame, TextArea(labels[i]), filter,
                     size: new SKSizeI(width, height), prefilterWidth: prefilterWidth);
                 canvas.DrawBitmap(crop, padding, i * stride + padding, new SKSamplingOptions());
             }
@@ -145,8 +180,10 @@ internal static class RewardOcr
             if (exact.All(s => s != null)) return exact;
             // A selected card can have pale lettering while the others are gold.
             // Isolate its highlights before processing the entire sheet again.
-            if (pass == 0 && !neutral && labels.Length > 1 && exact.Count(string.IsNullOrEmpty) == 1)
+            if (!triedPale && pass <= (adaptiveFirstPass ? 1 : 0) &&
+                !neutral && labels.Length > 1 && exact.Count(string.IsNullOrEmpty) == 1)
             {
+                triedPale = true;
                 var missing = Array.IndexOf(exact, null);
                 using var single = new SKBitmap(sheet.Width, stride, SKColorType.Gray8, SKAlphaType.Opaque);
                 using var one = new SKCanvas(single);
@@ -170,7 +207,7 @@ internal static class RewardOcr
                 if (exact.All(s => s != null)) return exact;
             }
         }
-        return exact.Length > 1 && exact.Count(string.IsNullOrEmpty) == 1 ? exact : null;
+        return exact.Any(name => name != null) ? exact : null;
     }, cancellation);
 
     // Retry an isolated gap before starting Tesseract. Tiny cards can also

@@ -161,10 +161,31 @@ internal sealed class RewardMatcher
             if (match.Score > best.Score) best = match;
             support++;
         }
+        if (DroppedComponent(best.Name, reads)) return (default, true);
         return (best, best.Score < .98 && support < 2);
     }
 
-    internal (string? Name, double Score) MatchVariants(IEnumerable<string> reads, (string? Name, double Score) grouped = default)
+    // A wrapped blueprint can lose the last word of the first line. Another
+    // pass may still read "Prime Chassis" even if it lost the frame name.
+    // That is enough to withhold the main blueprint, never to infer a part.
+    private bool DroppedComponent(string? name, string[] reads)
+    {
+        if (name == null || !name.EndsWith(" Prime Blueprint", StringComparison.Ordinal)) return false;
+        var words = Tokens(name);
+        if (!byPrimeName.TryGetValue(string.Concat(words.AsSpan(0, words.Length - 2)), out var parts)) return false;
+        foreach (var read in reads)
+        {
+            if (read.Length is 0 or > 512 || read == name) continue;
+            var tokens = Tokens(read);
+            var prime = Array.IndexOf(tokens, "prime");
+            if (prime < 0 || prime + 1 >= tokens.Length) continue;
+            var part = tokens[prime + 1];
+            if (part != "blueprint" && parts.Any(p => p.Component == part)) return true;
+        }
+        return false;
+    }
+
+    internal (string? Name, double Score) MatchVariants(string[] reads, (string? Name, double Score) grouped = default)
     {
         // On small frames the scaled row can be clearer than any individual
         // crop. Recover a strong row reading only if the crops don't dispute it.
@@ -174,6 +195,7 @@ internal sealed class RewardMatcher
         // A clearer crop can still drop a component word. Don't let an
         // exact blueprint name override strong evidence for another part.
         if (matches.Count(m => m.Score >= .9) > 1) return (null, 0);
+        if (DroppedComponent(best.Name ?? grouped.Name, reads)) return (null, 0);
         if (grouped.Score < .9) return best;
         if (matches.Length == 0) return grouped;
         if (best.Name != grouped.Name) return (null, 0);
