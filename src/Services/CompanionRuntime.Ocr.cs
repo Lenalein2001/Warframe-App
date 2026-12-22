@@ -292,7 +292,7 @@ public sealed partial class CompanionRuntime
                 if (best.Name == null || best.Score < .9 && items.Any(i => J.S(i, "name") == best.Name)) continue;
                 var reward = names[best.Name]; var uid = view.Catalog.Aliases.GetValueOrDefault(reward.Uid) ?? reward.Uid; var part = view.Catalog.Parts.GetValueOrDefault(uid); var slug = market.Slug(uid, reward.Slug, reward.Name);
                 var (have, needed) = view.RewardCardBalance(reward.Uid, uid, part);
-                items.Add(J.Node(new { name = reward.Name, uid, inventoryUid = reward.Uid, score = best.Score, slug, have, needed,
+                items.Add(J.Node(new { name = reward.Name, uid, inventoryUid = reward.Uid, score = best.Score, slug, have, needed, perSet = view.PerSet(part),
                     frameOwned = view.RewardFrameOwned(part, player),
                     lastPart = needed == 1 && view.RewardCompletesSet(part, player),
                     goal = goals.Contains(uid), vaulted = part?.Vaulted, ducats = market.Item(slug)?.Ducats,
@@ -514,7 +514,12 @@ public sealed partial class CompanionRuntime
         if (!Desktop || OverlayRequested == null) throw new InventoryException("Open the desktop app to show an overlay.");
         var config = GetSettings();
         using var screen = await ScreenCapture.Capture(J.S(config, "screenshot_tool") ?? "auto", cancellation);
-        var result = J.Node(new { cards = 4, best = "Ash Prime Systems Blueprint", items = new[] { new { slot = 0, name = "Ash Prime Systems Blueprint", price = 25, ducats = 65, have = 0, needed = 1 }, new { slot = 1, name = "Citrine Prime Blueprint", price = 4, ducats = 100, have = 2, needed = 0 }, new { slot = 2, name = "Forma Blueprint", price = 0, ducats = 0, have = 3, needed = 0 }, new { slot = 3, name = "Fragor Prime Head", price = 6, ducats = 45, have = 0, needed = 1 } } });
+        var result = J.Node(new { cards = 4, best = "Ash Prime Systems Blueprint", items = new[] {
+            new { slot = 0, name = "Ash Prime Systems Blueprint", price = 25, ducats = 65, have = 0, needed = 1, perSet = 1 },
+            new { slot = 1, name = "Citrine Prime Blueprint", price = 4, ducats = 100, have = 2, needed = 0, perSet = 1 },
+            new { slot = 2, name = "Forma Blueprint", price = 0, ducats = 0, have = 3, needed = 0, perSet = 0 },
+            new { slot = 3, name = "Fang Prime Blade", price = 6, ducats = 45, have = 1, needed = 1, perSet = 2 }
+        } });
         result["highlight"] = J.S(config, "reward_highlight");
         result["items"]![0]!["goal"] = true;
         result["items"]![0]!["lastPart"] = true;

@@ -784,6 +784,12 @@ details.more summary:hover { color: var(--text); }
 .prime-progress, .prime-set footer { justify-content: space-between; }
 .prime-progress { color: var(--text-2); font-size: 14px; }
 .prime-totals { display: grid; gap: 6px; font-size: 14px; }
+.prime-parts { display: grid; min-width: 0; gap: 8px; }
+.prime-recipe {
+  display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 12px;
+  color: var(--muted); font-size: 14px; overflow-wrap: anywhere;
+}
+.prime-recipe strong, .prime-recipe b { color: var(--text); white-space: nowrap; }
 .prime-missing { display: grid; gap: 6px; color: var(--muted); }
 .prime-missing ul { margin: 0; list-style: none; padding: 0; }
 .prime-missing li { background: var(--panel); padding: 8px 10px; border-radius: var(--radius); }
@@ -812,7 +818,7 @@ details.more summary:hover { color: var(--text); }
 .prime-grid[data-mode="list"] .prime-heading { grid-area: heading; flex-wrap: wrap; }
 .prime-grid[data-mode="list"] .prime-heading .grow { flex-basis: 95px; }
 .prime-grid[data-mode="list"] .prime-totals { grid-area: totals; }
-.prime-grid[data-mode="list"] .prime-missing { grid-area: parts; }
+.prime-grid[data-mode="list"] .prime-parts { grid-area: parts; }
 .prime-grid[data-mode="list"] footer { grid-area: actions; margin: 0; padding: 0; border: 0; }
 @container (min-width: 860px) {
   .prime-grid[data-mode="list"] .prime-set {

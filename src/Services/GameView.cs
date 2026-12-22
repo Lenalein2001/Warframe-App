@@ -184,8 +184,9 @@ public sealed partial class GameView(Catalog catalog, InventorySnapshot? invento
         var rows = entries.Select(p => { var (name, kind, image) = InventoryEntry(p.Key); var slug = Market.Slug(p.Key, null, name); if (Market.Item(slug) == null) slug = null;
             var item = Catalog.Items.GetValueOrDefault(p.Key);
             var uses = Catalog.CraftingUses.GetValueOrDefault(p.Key) ?? [];
+            var part = Catalog.Parts.GetValueOrDefault(Catalog.Aliases.GetValueOrDefault(p.Key) ?? p.Key);
             return new { uid = p.Key, name, kind, count = p.Item2, image, price = Market.Price(slug, false)?.Sell, ducats = Market.Item(slug)?.Ducats, slug,
-                isWeapon = IsWeapon(item), onBoard = goals.Contains(p.Key),
+                isWeapon = IsWeapon(item), onBoard = goals.Contains(p.Key), perSet = PerSet(part),
                 mastered = item == null ? (bool?)null : Status(item).Status == "mastered", craftingUses = uses.Length,
                 craftingKnown = Catalog.RecipesAvailable,
                 hasDetail = item != null || Catalog.Aliases.ContainsKey(p.Key) || Catalog.RelicUids.ContainsKey(p.Key) || Catalog.Inventory.ContainsKey(p.Key) || Catalog.Lookup.ContainsKey(p.Key),
@@ -225,7 +226,7 @@ public sealed partial class GameView(Catalog catalog, InventorySnapshot? invento
         return J.Node(new { name = item.Name, parts = RelicPartIds(item).Select(id =>
         {
             var part = Catalog.Parts[id];
-            return new { uid = id, name = part.Name, missing = RewardBalance(id, part).Needed };
+            return new { uid = id, name = part.Name, perSet = RecipeQuantity(item, id), missing = RewardBalance(id, part).Needed };
         }) });
     }
 
@@ -235,7 +236,7 @@ public sealed partial class GameView(Catalog catalog, InventorySnapshot? invento
         {
             name = item.Name,
             parts = item.Components.Where(c => c.Kind == "part" && Catalog.Parts.GetValueOrDefault(c.Uid)?.Relics.Count > 0)
-                .Select(c => new { uid = c.Uid, name = c.Name, missing = RewardBalance(c.Uid, Catalog.Parts[c.Uid]).Needed }).ToArray()
+                .Select(c => new { uid = c.Uid, name = c.Name, perSet = RecipeQuantity(item, c.Uid), missing = RewardBalance(c.Uid, Catalog.Parts[c.Uid]).Needed }).ToArray()
         })
         .Where(frame => frame.parts.Length != 0).OrderBy(frame => frame.name, StringComparer.OrdinalIgnoreCase));
 
@@ -246,7 +247,7 @@ public sealed partial class GameView(Catalog catalog, InventorySnapshot? invento
         var rewards = relic.Rewards.Values.OrderBy(r => r.Rarity switch { "Common" => 0, "Uncommon" => 1, "Rare" => 2, _ => 3 }).Select(r => {
             var part = Catalog.Parts.GetValueOrDefault(r.Uid); var slug = Market.Slug(r.Uid, r.Slug ?? part?.Slug, r.Name); var price = Market.Price(slug, total > 0)?.Sell;
             var target = known && PartOwnershipKnown(part) ? (long?)Math.Max(0m, needed.GetValueOrDefault(r.Uid) - FoundryOutput(r.Uid)) : null;
-            return new { name = r.Name, uid = r.Uid, rarity = r.Rarity, chance = r.Chance, price, ducats = Market.Item(slug)?.Ducats, image = Market.Item(slug)?.Image, have = Count(r.Uid), held = Inventory?.Complete == true ? HeldStack(r.Uid) : (long?)null, needed = target }; }).ToArray();
+            return new { name = r.Name, uid = r.Uid, rarity = r.Rarity, chance = r.Chance, price, ducats = Market.Item(slug)?.Ducats, image = Market.Item(slug)?.Image, have = Count(r.Uid), held = Inventory?.Complete == true ? HeldStack(r.Uid) : (long?)null, perSet = PerSet(part), needed = target }; }).ToArray();
         var relicSlug = Market.Slug(null, relic.Slug, relic.Name + " Relic");
         double? Value(string refinement)
         {

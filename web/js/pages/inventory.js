@@ -33,7 +33,7 @@ function tile(x) {
   const usage = x.craftingUses ? `Used in ${fmt(x.craftingUses)} recipe${x.craftingUses === 1 ? "" : "s"}` : x.craftingKnown ? "No known crafting uses" : "Recipe data unavailable";
   return `<${open ? "button type=\"button\"" : "div"} class="inv-tile${open ? " click" : ""}" ${open ? `data-uid="${esc(open)}"` : ""} title="${esc(x.name)}">
     ${pic(x)}<span class="inv-body"><span class="inv-name">${esc(x.name)}</span>
-      <span class="inv-meta"><span class="inv-kind">${esc(x.kind)}</span>${money}</span>
+      <span class="inv-meta"><span class="inv-kind">${esc(x.kind)}</span>${x.perSet > 0 ? `<span>${fmt(x.perSet)} per set</span>` : ""}${money}</span>
       ${x.isWeapon || x.craftingUses ? `<span class="inv-meta">${x.mastered === true ? "Mastered - " : ""}${usage}</span>` : ""}</span>
     <span class="inv-count">${x.count > 1 || !EQUIPMENT.has(x.kind) ? fmt(x.count) : ""}</span></${open ? "button" : "div"}>`;
 }

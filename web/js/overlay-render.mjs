@@ -25,9 +25,9 @@ function rewardCounts(item, compact) {
   const owned = item.have == null ? "owned ?" : `owned ${esc(item.have)}`;
   const need = lastPart(item) ? '<span class="needed last-part">Last part</span>'
     : item.needed > 0 ? `<span class="needed">needed ${esc(item.needed)}</span>`
-    : item.needed == null ? "needed ?" : "needed 0";
-  if (compact) return item.needed > 0 || item.have == null || item.needed == null ? need : owned;
-  return owned + " | " + need;
+    : item.needed == null ? "needed ?" : "";
+  if (compact) return need || owned;
+  return need ? owned + " | " + need : owned;
 }
 
 export function renderRewards(result, boxes, style = "detailed", unit = 1) {
@@ -52,27 +52,32 @@ export function renderRewards(result, boxes, style = "detailed", unit = 1) {
     const frameOwned = item.frameOwned === true && item.have != null;
     const separateCount = frameOwned && style === "compact" && !narrow;
     const blueprints = frameOwned ? `<span class="bp-count" aria-label="Blueprints owned: ${esc(item.have)}">BP ${esc(item.have)}</span>` : "";
+    const perSet = Number.isSafeInteger(item.perSet) && item.perSet > 0 ? `${item.perSet} per set` : "";
     const balance = frameOwned
       ? `<span class="frame-owned">Frame owned</span>${separateCount ? "" : " | " + blueprints}`
       : rewardCounts(item, style === "compact" && !narrow);
     const { signals, classes, label: best } = highlight(item);
     const pin = item.goal === true ? '<svg class="goal-pin" viewBox="0 0 16 16" role="img" aria-label="Farming goal"><path fill="currentColor" d="M3 1h10v14l-5-3.5L3 15z"/></svg>' : "";
     // Keep ownership and values legible when badges compete for a single row.
-    const vaultIcon = item.vaulted === true && (style === "compact" && !narrow || style === "collection" && narrow);
+    const vaultIcon = item.vaulted === true && (style === "compact" && !narrow || style === "collection" && narrow || !!perSet && style !== "collection");
     const lock = vaultIcon ? '<svg class="vaulted vault-icon" viewBox="0 0 16 16" role="img" aria-label="Vaulted"><path d="M4.5 7V5a3.5 3.5 0 0 1 7 0v2" stroke="currentColor" stroke-width="2" fill="none"/><rect x="2" y="7" width="12" height="8" rx="2" fill="currentColor"/></svg>' : "";
     const short = separateCount ? item.name?.replace(/ Blueprint$/, "")
       : narrow || item.name?.length > 28 ? item.name?.replace(/ Blueprint$/, " BP") : item.name;
-    const name = pin + lock + esc(short);
+    const tight = perSet && (narrow || style === "compact") && short?.length > 18;
+    const title = tight ? short.replace(/ Blueprint$/, " BP").replace(" Prime ", " P. ") : short;
+    const name = pin + lock + (tight ? `<span aria-label="${esc(item.name)}">${esc(title)}</span>` : esc(title));
     const label = best ? `<span class="tag">${best}</span>` : "";
     const platinumAlt = signals.price ? "Highest known platinum quote" : "Platinum";
     const ducats = item.ducats > 0 ? `<span class="ducats"><img src="/icons/ducats.png" alt="${signals.ducats ? "Highest known ducat value" : "Ducats"}"><span>${esc(item.ducats)}</span></span>` : "";
     if (style === "collection") {
+      const recipe = perSet ? `<div><dt>Per set</dt><dd>${item.perSet}</dd></div>` : "";
       const set = frameOwned ? '<div class="frame-owned"><dt>Frame</dt><dd>Owned</dd></div>'
+        : item.needed === 0 ? ""
         : lastPart(item) ? '<div class="needed"><dt>Set</dt><dd>Last part</dd></div>'
         : `<div${item.needed > 0 ? ' class="needed"' : ""}><dt>Set need</dt><dd>${esc(item.needed ?? "Unknown")}</dd></div>`;
       const counts = item.have == null && item.needed == null
-        ? '<div class="collection-wait">Awaiting sync</div>'
-        : `<dl class="collection-counts"><div><dt>${frameOwned ? "Blueprints" : "Owned"}</dt><dd>${esc(item.have ?? "Unknown")}</dd></div>${set}</dl>`;
+        ? `<div class="collection-wait">Awaiting sync${perSet ? " | " + perSet : ""}</div>`
+        : `<dl class="collection-counts${recipe && set ? " with-recipe" : ""}"><div><dt>${frameOwned ? narrow && perSet ? "BP held" : "Blueprints" : "Owned"}</dt><dd>${esc(item.have ?? "Unknown")}</dd></div>${recipe}${set}</dl>`;
       slots.push(`<div class="slot collection${narrow ? " narrow" : ""}${classes}" style="${at(boxes[k])}">
         ${owner}<div class="name">${name}</div>${counts}
         <div class="collection-quote"><img class="p" src="/icons/platinum.png" alt="${platinumAlt}"><b>${esc(item.price ?? "?")}</b>${label}
@@ -80,14 +85,15 @@ export function renderRewards(result, boxes, style = "detailed", unit = 1) {
       continue;
     }
     if (style === "compact") {
-      const info = `<span class="info">${balance}${item.vaulted === true && !vaultIcon ? ' | <span class="vaulted">vaulted</span>' : ""}</span>`;
+      const info = `<span class="info">${balance}${narrow && perSet ? " | " + perSet : ""}${item.vaulted === true && !vaultIcon ? ' | <span class="vaulted">vaulted</span>' : ""}</span>`;
       slots.push(`<div class="slot compact${narrow ? " narrow" : ""}${classes}" style="${at(boxes[k])}">
-        ${owner}<div class="top"><span class="name">${name}</span>${separateCount ? blueprints : ""}</div>
+        ${owner}<div class="top"><span class="name">${name}</span>${separateCount ? blueprints : ""}${!narrow && perSet ? `<span class="set-count">${perSet}</span>` : ""}</div>
         <div class="compact-meta"><span class="compact-price"><img src="/icons/platinum.png" alt="${platinumAlt}"><b class="plat${item.price == null ? " none" : ""}">${item.price == null ? "?" : esc(item.price)}</b></span>${label}${ducats}${narrow ? "" : info}</div>${narrow ? info : ""}</div>`);
       continue;
     }
     const info = [balance];
-    if (item.vaulted === true) info.push(`<span class="vaulted">vaulted</span>`);
+    if (perSet) info.push(perSet);
+    if (item.vaulted === true && !vaultIcon) info.push(`<span class="vaulted">vaulted</span>`);
     slots.push(`<div class="slot${narrow ? " narrow" : ""}${classes}" style="${at(boxes[k])}">
       ${owner}<div class="top"><span class="name">${name}</span></div>
       <div class="money"><img class="p" src="/icons/platinum.png" alt="${platinumAlt}"><span class="plat${item.price == null ? " none" : ""}">${item.price == null ? "?" : esc(item.price)}</span>${label}${ducats}</div>
@@ -99,10 +105,10 @@ export function renderRewards(result, boxes, style = "detailed", unit = 1) {
 const previewResult = {
   cards: 4, best: "Ash Prime Systems Blueprint",
   items: [
-    { slot: 0, name: "Ash Prime Systems Blueprint", price: 25, ducats: 65, have: 0, needed: 1, goal: true, lastPart: true },
-    { slot: 1, name: "Citrine Prime Blueprint", price: 4, ducats: 100, have: 2, needed: 0, frameOwned: true },
+    { slot: 0, name: "Ash Prime Systems Blueprint", price: 25, ducats: 65, have: 0, needed: 1, perSet: 1, goal: true, lastPart: true },
+    { slot: 1, name: "Citrine Prime Blueprint", price: 4, ducats: 100, have: 2, needed: 0, perSet: 1, frameOwned: true },
     { slot: 2, name: "Forma Blueprint", price: 0, ducats: 0, have: 3, needed: 0 },
-    { slot: 3, name: "Fragor Prime Head", price: 6, ducats: 45, have: 0, needed: 1, vaulted: true }
+    { slot: 3, name: "Fang Prime Blade", price: 6, ducats: 45, have: 1, needed: 1, perSet: 2, vaulted: true }
   ]
 };
 export function renderRewardPreview(style = "detailed", owners = false, position = "below", highlight = "price") {

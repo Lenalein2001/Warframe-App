@@ -1444,6 +1444,7 @@ public static class IntegrationTests
                 relic.Rewards[blueprint] = new(blueprint, label, null, null);
                 runtime.Catalog.Relics.Add(relic.Name, relic);
                 runtime.Catalog.Items[suit] = new() { Uid = suit, Name = "Mesa Prime", Category = "Warframes", Kind = "Warframe", IsPrime = true };
+                runtime.Catalog.Items[suit].Components.Add(new(blueprint, 1, "part", label));
                 runtime.Catalog.Parts[blueprint] = new(blueprint, label, null, null) { Items = { suit } };
                 runtime.CaptureRewardFrame = (_, _) => Task.FromResult(RewardCards([label]));
                 var shown = new List<OverlayRequest>();
@@ -1454,6 +1455,7 @@ public static class IntegrationTests
                     if (shown.Count > 0) Check(!runtime.IsScanOverlayCurrent("rewards", shown[^1].Result), "Old overlay survived login.");
                     runtime.ScanRewards(false, default).GetAwaiter().GetResult();
                     var item = J.A(shown[^1].Result, "items").Single();
+                    Check(J.N(item, "perSet") == 1, "A login change hid the blueprint recipe.");
                     Check(J.N(item, "have", -1) == 0 && J.B(item["frameOwned"]) == (id == first),
                         "Frame ownership followed spare blueprints or the selected profile.");
                 }

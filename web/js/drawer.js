@@ -479,7 +479,7 @@ function part(x) {
         <div class="s">${esc(r.rarity || "")}${r.chance != null ? ` · ${r.chance}% intact` : ""}${r.owned ? ` · you own ${r.owned}` : ""}</div></div>
         ${r.open ? `<span class="pill lotus">Fissure open</span>` : ""}${r.vaulted ? `<span class="pill vaulted">Vaulted</span>` : ""}</div>`).join("")}</div></div>` : ""}
     ${x.usedIn.length ? `<div class="dsec"><h2>Builds</h2><div class="list">${x.usedIn.map((i) => `
-      <div class="list-row click" data-open="${esc(i.uid)}">${art(i.image, "sm")}<div class="main"><div class="t">${esc(i.name)}</div></div>${statusPill(i.status)}</div>`).join("")}</div></div>` : ""}
+      <div class="list-row click" data-open="${esc(i.uid)}">${art(i.image, "sm")}<div class="main"><div class="t">${esc(i.name)}</div>${i.perSet > 0 ? `<div class="s">${fmt(i.perSet)} per set</div>` : ""}</div>${statusPill(i.status)}</div>`).join("")}</div></div>` : ""}
     ${acquisition(x.name, x.drops, x.dropCoverage)}`;
 }
 
@@ -488,7 +488,7 @@ function relic(x) {
   const pct = (v) => (v == null ? "?" : `${Math.round(v * 10) / 10}%`);
   const rows = x.rewards.map((r) => `<div class="list-row click" data-open="${esc(r.uid)}">${art(r.image, "sm")}
       <div class="main"><div class="t">${esc(r.name)}${x.needsCount && r.needed > r.have ? ` <span class="pill lotus">needed</span>` : ""}</div>
-        <div class="s">${esc(r.rarity || "")} / ${pct(r.chance.Intact)} intact, ${pct(r.chance.Radiant)} radiant${r.held != null ? ` / ${fmt(r.held)} held` : ""}</div></div>
+        <div class="s">${esc(r.rarity || "")} / ${pct(r.chance.Intact)} intact, ${pct(r.chance.Radiant)} radiant${r.perSet > 0 ? ` / ${fmt(r.perSet)} per set` : ""}${r.held != null ? ` / ${fmt(r.held)} held` : ""}</div></div>
       <div style="text-align:right">${plat(r.price)}<div>${duc(r.ducats)}</div></div></div>`).join("");
   return `<div class="dhead">${x.image ? art(x.image, "xl") : ""}<div class="grow"><h2>${esc(x.name)} Relic</h2>
       <button type="button" class="ghost" data-copy-relic="${esc(x.name)}" title="Copy the name for Warframe search">Copy name</button>

@@ -29,7 +29,7 @@ function partButtons(frame, selected, needsKnown) {
     const full = part.name || "Unnamed part";
     const name = full.startsWith(frame.name + " ") ? full.slice(frame.name.length + 1) : full;
     const label = name.replace(/ Blueprint$/, "");
-    labels.set(part.uid, label + (needsKnown && part.missing > 0 ? " (needed)" : ""));
+    labels.set(part.uid, label + (part.perSet > 0 ? ` - ${fmt(part.perSet)} per set` : "") + (needsKnown && part.missing > 0 ? " (needed)" : ""));
   }
   if (!labels.has(selected)) labels.set(selected, "Part unavailable");
   return [...labels].map(([uid, label]) => `<button type="button" data-frame-part="${esc(uid)}"
@@ -78,6 +78,7 @@ function rewardLine(reward, highlight, known, synced, refinement) {
       ? `${refinement} ${fmt(chance)}%` : `${refinement} odds unknown`);
   }
   if (known && reward.held != null) details.push(`${fmt(reward.held)} held`);
+  if (reward.perSet > 0) details.push(`${fmt(reward.perSet)} per set`);
   const shortage = synced ? rewardShortage(reward) : null;
   if (shortage > 0) details.push(`<strong>${fmt(shortage)} needed</strong>`);
   return `<li>${highlight ? `<mark>${name}</mark>` : name} - ${details.join(", ")}</li>`;

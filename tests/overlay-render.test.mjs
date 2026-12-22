@@ -3,6 +3,27 @@ import assert from "node:assert/strict";
 import { renderFarming, renderKim, renderRewards, renderRewardPreview, renderRiven } from "../web/js/overlay-render.mjs";
 
 const boxes = Array.from({ length: 4 }, (_, i) => [i * 240, 0, 232, 48]);
+test("per-set recipe counts stay neutral after completion and without a sync", () => {
+  for (const style of ["detailed", "collection", "compact"]) for (const width of [168, 234]) {
+    const render = patch => renderRewards({ highlight: "needed", items: [
+      { slot: 0, name: "Fang Prime Blade", perSet: 2, have: 4, needed: 0, ...patch }
+    ] }, [[0, 0, width, 104]], style);
+    const recipe = /2 per set|Per set<\/dt><dd>2/;
+    const complete = render({});
+    assert.match(complete, recipe);
+    assert.match(complete, /owned 4|Owned<\/dt><dd>4/);
+    assert.doesNotMatch(complete, /needed|Set need|Last part|>Needed</i);
+    const unknown = render({ have: null, needed: null });
+    assert.match(unknown, recipe);
+    assert.match(unknown, /Awaiting sync/);
+    assert.doesNotMatch(unknown, /class="needed"|>Needed</);
+    const partial = render({ have: 1, needed: 1 });
+    assert.match(partial, recipe);
+    assert.match(partial, />Needed</);
+    for (const perSet of [null, 0, -2, 1.5, "2", "<bad>"])
+      assert.doesNotMatch(render({ perSet }), /per set|<bad>/i);
+  }
+});
 test("KIM overlay escapes OCR text and preserves tied choices", () => {
   assert.equal(renderKim({ replies: [] }), "");
   assert.match(renderKim({ romance: true, replies: [{ number: 1, text: "Hi" }] }), /Romance goal/);
@@ -174,7 +195,8 @@ test("reward highlights handle ties, missing prices, goals and unconfirmed count
     assert.match(unknown, /Awaiting sync/);
     const zero = renderRewards({ items: [items[3]], highlight: "ducats" }, boxes, style);
     assert.doesNotMatch(zero, /Awaiting sync|Top Ducats/);
-    assert.match(zero, /needed 0|Set need<\/dt><dd>0/);
+    assert.doesNotMatch(zero, /needed 0|Set need/);
+    assert.match(zero, /owned \?|Owned<\/dt><dd>Unknown/);
   }
 });
 
@@ -310,7 +332,7 @@ test("collection cards distinguish confirmed zero, partial counts and missing qu
   assert.match(html, /Owned<\/dt><dd>0<\/dd>/);
   assert.match(html, /Set need<\/dt><dd>Unknown<\/dd>/);
   assert.match(html, /Owned<\/dt><dd>Unknown<\/dd>/);
-  assert.match(html, /Set need<\/dt><dd>0<\/dd>/);
+  assert.doesNotMatch(html, /Set need<\/dt><dd>0<\/dd>/);
   assert.match(html, /left:480px/);
   assert.doesNotMatch(html, /left:240px|class="needed"/);
   assert.match(renderRewardPreview("collection"), /reward-preview is-collection/);

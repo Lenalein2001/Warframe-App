@@ -217,7 +217,7 @@ window.fetch = async (path, options = {}) => {
     data.inventoryKnown = known;
     data.pending = pendingRelicPick ? 1 : 0;
     data.frames = [
-      { name: "Caliban Prime", parts: [{ uid: "chassis", name: "Caliban Prime Chassis Blueprint", missing: known ? 1 : null }, { uid: "main", name: "Caliban Prime Blueprint", missing: known ? 0 : null }] },
+      { name: "Caliban Prime", parts: [{ uid: "chassis", name: "Caliban Prime Chassis Blueprint", perSet: 1, missing: known ? 1 : null }, { uid: "main", name: "Caliban Prime Blueprint", missing: known ? 0 : null }] },
       { name: "Lavos Prime", parts: [{ uid: "lavos", name: "Lavos Prime Blueprint", missing: known ? 1 : null }] },
       { name: "Nova Prime", parts: [{ uid: "nova", name: "Nova Prime Systems Blueprint", missing: known ? 1 : null }] }
     ];
@@ -247,7 +247,7 @@ window.fetch = async (path, options = {}) => {
   if (route === "inventory") {
     data.source = "fixture";
     data.items = [{ name: key + " resource", uid: "/Fixture", kind: "Resource", count: 4, price: 5, ducats: 15 },
-      { name: "Prime Stock", uid: "/Stock", kind: "Prime parts", count: 1, price: 12, ducats: 100 }];
+      { name: "Prime Stock", uid: "/Stock", kind: "Prime parts", count: 1, perSet: 2, price: 12, ducats: 100 }];
   }
   const cells = key === cellsOwner ? ownedCells : 7;
   if (route === "inventory/copies") Object.assign(data, { complete: true, hasInventory: true, pending: 0,
@@ -438,6 +438,8 @@ async function run() {
   check($(".inv-tile .plat").textContent === "20", "Inventory stack sort still shows a unit quote");
   setSort("#sort", "price");
   check($(".inv-tile .plat").textContent === "12", "Unit price did not rank above the cheaper stack");
+  check($(".inv-tile").textContent.includes("2 per set") && $(".inv-tile .inv-count").textContent === "1",
+    "Inventory confused copies held with the recipe quantity");
   setSort("#sort", "ducats");
   check($(".inv-tile .duc").textContent === "100" && !$(".inv-tile .plat"), "Stale prices survived a change of units");
   const previous = owner, next = previous === "Alpha" ? "Beta" : "Alpha";
@@ -868,7 +870,7 @@ async function run() {
   check($(".relic-refinement.best")?.textContent.includes("Radiant") && document.querySelectorAll(".relic-refinement").length === 4,
     "The full refinement comparison did not show the best tier for a rare reward");
   $('[data-frame-part="chassis"]').click();
-  check($('[data-frame-part="chassis"]').textContent.includes("Chassis (needed)") && $("#view").scrollWidth <= $("#view").clientWidth + 1 &&
+  check($('[data-frame-part="chassis"]').textContent.includes("Chassis - 1 per set (needed)") && $("#view").scrollWidth <= $("#view").clientWidth + 1 &&
     document.querySelectorAll(".relic-entry").length === 1 && $(".relic-entry [data-relic]").dataset.relic === "Lith T1",
     "Changing parts lost progress, matched another reward or overflowed");
   check($(".relic-refinement.best")?.textContent.includes("Intact") && document.querySelectorAll(".relic-refinement").length === 4,

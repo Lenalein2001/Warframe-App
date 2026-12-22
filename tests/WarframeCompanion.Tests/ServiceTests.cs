@@ -507,6 +507,28 @@ public static class ServiceTests
             frame.Components.Clear();
             Equal(false, J.B(planner.Row(new(frame.Uid, null, 1))["hasRelics"]));
         }));
+        test("Per-set quantities survive completed sets and unknown inventory without inventing a shortage", () => WithView((view, manual) =>
+        {
+            var frame = view.Catalog.Items["/Frame"];
+            var c = frame.Components.Single() with { Count = 2 };
+            frame.Components = [c];
+            var part = view.Catalog.Parts[c.Uid];
+            var full = new GameView(view.Catalog, view.Inventory! with { Complete = true, FoundryCaptured = true }, null, manual, view.Market);
+            Equal(2L, full.PerSet(part));
+            Equal(2L, J.N(J.A(full.InventoryRows(), "items").First(r => J.S(r, "uid") == c.Uid), "perSet"));
+            Equal(0L, full.RewardCardBalance(part.Alt!, c.Uid, part).Needed);
+            var offline = new GameView(view.Catalog, null, null, manual, view.Market);
+            Equal(2L, offline.PerSet(part));
+            Equal(null, offline.RewardCardBalance(part.Alt!, c.Uid, part).Needed);
+            Equal(2L, J.N(J.A(offline.RelicRow(view.Catalog.Relics["Lith T1"]), "rewards").First(r => J.S(r, "uid") == c.Uid), "perSet"));
+            Equal(null, full.PerSet(null));
+            var other = new GameItem { Uid = "/Other", Name = "Other Prime", Category = "Melee", Kind = "weapon", IsPrime = true, Components = [c] };
+            view.Catalog.Items.Add(other.Uid, other);
+            part.Items.Add(other.Uid);
+            Equal(2L, full.PerSet(part));
+            other.Components = [c with { Count = 1 }];
+            Equal(null, full.PerSet(part));
+        }));
         test("Reward overlays count a part shortage once and keep incomplete syncs unknown", () => WithView((view, manual) =>
         {
             var frame = view.Catalog.Items["/Frame"];

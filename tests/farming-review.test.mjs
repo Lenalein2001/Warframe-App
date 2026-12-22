@@ -26,16 +26,27 @@ test("Prime sets count missing copies, search part names, and bind tracking to t
   el("[data-search]").oninput({ target: { value: "receiver" } });
   const sets = el("[data-sets]");
   assert.match(sets.innerHTML, /&lt;First Prime&gt;/); assert.doesNotMatch(sets.innerHTML, /Second Prime/);
-  assert.match(sets.innerHTML, /Receiver &times;1/);
+  assert.match(sets.innerHTML, /Receiver - 1 short/);
+  assert.match(sets.innerHTML, /Per set.*Receiver <b>&times;2/);
   await sets.onclick({ target: { closest: s => s === "[data-track]" ? { dataset: { track: "/one" } } : null } });
   assert.deepEqual(saved, { accountKey: "one", uid: "/one", onBoard: true });
   assert.match(sets.innerHTML, /View farming goal/);
+  part.have = 4;
+  row.have = 2;
+  row.complete = true;
+  await primes.render(view, {}, app);
+  el("[data-progress]").onchange({ target: { value: "complete" } });
+  assert.match(sets.innerHTML, /All parts held/);
+  assert.match(sets.innerHTML, /Per set.*Receiver <b>&times;2/);
+  assert.doesNotMatch(sets.innerHTML, /prime-missing|short|One drop left/);
   app.state.account.key = "two";
   await primes.render(view, {}, app);
   assert.match(view.innerHTML, /Updating selected account/);
   primes.onState(app.state); assert.equal(refreshes, 1);
   data.accountKey = "two"; data.inventoryKnown = false;
   await primes.render(view, {}, app);
+  assert.match(sets.innerHTML, /Per set.*Receiver <b>&times;2/);
+  assert.doesNotMatch(sets.innerHTML, /prime-missing|All parts held/);
   assert.match(sets.innerHTML, /Second Prime/); assert.match(sets.innerHTML, /Awaiting inventory/); assert.doesNotMatch(sets.innerHTML, /Still needed|parts held|class="bar/);
 });
 

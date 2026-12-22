@@ -32,6 +32,37 @@ public sealed partial class GameView
         return (HeldStack(rewardUid), RewardBalance(componentUid, part).Needed);
     }
 
+    // A recipe stays the same when a set is owned, queued or mastered.
+    // Shared parts can have different quantities. Only show a common value
+    // on a reward card, and keep each recipe's own value in the part drawer.
+    private long? RecipeQuantity(GameItem item, string partUid)
+    {
+        if (!item.IsPrime) return null;
+        long count = 0;
+        foreach (var c in item.Components)
+        {
+            if (c.Kind != "part" || (Catalog.Aliases.GetValueOrDefault(c.Uid) ?? c.Uid) != partUid) continue;
+            if (c.Count <= 0 || count > long.MaxValue - c.Count) return null;
+            count += c.Count;
+        }
+        return count > 0 ? count : null;
+    }
+
+    internal long? PerSet(GamePart? part)
+    {
+        if (part == null) return null;
+        long? amount = null;
+        foreach (var id in part.Items)
+        {
+            if (!Catalog.Items.TryGetValue(id, out var item)) return null;
+            if (!item.IsPrime) continue;
+            var count = RecipeQuantity(item, part.Uid);
+            if (count == null || amount != null && amount != count) return null;
+            amount = count;
+        }
+        return amount;
+    }
+
     // A zero shortage can also mean mastered, queued, or enough loose parts.
     // Only the finished suit in the playing account confirms frame ownership.
     internal bool RewardFrameOwned(GamePart? part, string? playingKey) =>
@@ -128,7 +159,7 @@ public sealed partial class GameView
             var slug = Market.Slug(canon, part.Slug, part.Name);
             return WithCommon((JsonObject)J.Node(new { kind = "part", key = canon, uid = canon, name = part.Name, image = ImageFor(canon), slug, price = Market.Price(slug)?.Sell, ducats = Market.Item(slug)?.Ducats,
                 vaulted = part.Vaulted, have = Count(canon), craftingCountKnown = IngredientCount(canon).HasValue, exactHeld = RecordedStack(canon), savedCount = HandCount(canon).HasValue, alternateHeld = part.Alt is { } alternate ? RecordedStack(alternate) : 0, needed = NeededParts().GetValueOrDefault(canon), relics = References(part.Relics), drops = Catalog.Drops.ForName(part.Name, true), recipe = PartRecipe(canon), recipesAvailable = Catalog.RecipesAvailable,
-                dropCoverage = Coverage, usedIn = part.Items.Where(Catalog.Items.ContainsKey).Select(uid => Catalog.Items[uid]).Select(i => new { uid = i.Uid, name = i.Name, image = Services.Catalog.ImageUrl(i.Image), status = Status(i).Status }) }));
+                dropCoverage = Coverage, usedIn = part.Items.Where(Catalog.Items.ContainsKey).Select(uid => Catalog.Items[uid]).Select(i => new { uid = i.Uid, name = i.Name, perSet = RecipeQuantity(i, canon), image = Services.Catalog.ImageUrl(i.Image), status = Status(i).Status }) }));
         }
         var relic = Catalog.FindRelic(key);
         if (relic == null)

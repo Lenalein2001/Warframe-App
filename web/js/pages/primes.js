@@ -15,10 +15,20 @@ function relics(set, part) {
   return "#relics?" + esc(query.toString());
 }
 
+function partName(set, part) {
+  return part.name.startsWith(set.name + " ") ? part.name.slice(set.name.length + 1) : part.name;
+}
+
+function recipe(set) {
+  const parts = set.parts.filter(p => p.need > 0).map(p =>
+    `<span>${esc(partName(set, p))} <b>&times;${fmt(p.need)}</b></span>`);
+  return parts.length ? `<div class="prime-recipe"><strong>Per set</strong> ${parts.join(" ")}</div>` : "";
+}
+
 function missingPart(set, { part, gap, queued, missing, held }) {
-  const name = part.name.startsWith(set.name + " ") ? part.name.slice(set.name.length + 1) : part.name;
+  const name = partName(set, part);
   const source = missing && (held || part.relics?.find(r => !r.vaulted) || part.relics?.[0]);
-  return `<li><div class="prime-part"><button class="item-link" type="button" data-detail="${esc(part.uid)}">${esc(name)} &times;${fmt(gap)}</button>
+  return `<li><div class="prime-part"><button class="item-link" type="button" data-detail="${esc(part.uid)}">${esc(name)} - ${fmt(gap)} short</button>
     ${queued ? `<span class="pill">${fmt(queued)} in Foundry</span>` : ""}
     ${source ? `<a class="route-link" href="${relics(set, part)}" aria-label="Compare relics for ${esc(part.name)}">Compare relics</a>` : ""}</div>
     ${source ? `<div class="prime-source"><button type="button" class="route-link" data-relic="${esc(source.relic)}">${esc(source.relic)}${held ? " " + esc(held.refinement) : ""}</button>
@@ -39,8 +49,10 @@ function setCard(row, data, tracked) {
     <div class="prime-totals"><div class="prime-progress"><b>${progress}</b>${r.setPrice > 0 ? `<span>Set ${plat(r.setPrice)}</span>` : ""}</div>
       ${data.inventoryKnown ? `<div class="bar thin"><i style="width:${Math.min(100, Math.max(0, 100*r.have/Math.max(1,r.need)))}%"></i></div>` : ""}
       ${cost != null ? `<div class="prime-cost">Missing parts ${plat(cost)}</div>` : ""}</div>
+    <div class="prime-parts">${recipe(r)}
     ${parts.length ? `<div class="prime-missing">${list(parts.slice(0, 1))}
       ${parts.length > 1 ? `<details><summary>${fmt(parts.length - 1)} more ${parts.length === 2 ? "part" : "parts"}</summary>${list(parts.slice(1))}</details>` : ""}</div>` : ""}
+    </div>
     <footer>${tracked.has(r.uid) ? `<a href="#farming?item=${encodeURIComponent("task:"+r.uid)}">View farming goal</a>` :
       data.accountKey ? `<button type="button" class="ghost" data-track="${esc(r.uid)}">Add to farming</button>` : ""}
       ${r.parts.some(p => p.relics?.length) ? `<a href="${relics(r)}" aria-label="Find relics for ${esc(r.name)}">Find relics</a>` : ""}</footer>

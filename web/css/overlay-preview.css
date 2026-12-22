@@ -101,7 +101,7 @@
 .scan-hud .needed, .scan-hud .frame-owned, .scan-hud .grade.a { color: var(--hud-good); }
 .scan-hud .frame-owned { font-weight: 600; }
 .scan-hud .last-part { font-weight: 700; color: var(--reward-need); }
-.scan-hud .top .bp-count { flex: none; font-size: calc(12 * var(--u)); color: var(--hud-muted); }
+.scan-hud .top .bp-count, .scan-hud .set-count { flex: none; font-size: calc(12 * var(--u)); color: var(--hud-muted); }
 .scan-hud .vaulted, .scan-hud .err, .scan-hud .grade.c { color: var(--hud-warn); }
 .scan-hud .slot.compact { padding: calc(3 * var(--u)) calc(7 * var(--u)); gap: calc(2 * var(--u)); }
 .scan-hud .compact-meta { min-height: calc(17 * var(--u)); }
@@ -130,6 +130,10 @@
   border-block: 1px solid var(--hud-line); min-height: calc(31 * var(--u));
 }
 .collection-counts { grid-template-columns: 1fr 1fr; }
+.collection-counts.with-recipe { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.narrow .collection-counts.with-recipe { grid-template-columns: 1fr .9fr 1.15fr; }
+.narrow .collection-counts.with-recipe > div + div { padding-inline-start: calc(3 * var(--u)); }
+.narrow .collection-counts.with-recipe dd { font-size: calc(14 * var(--u)); }
 .collection-counts > div { min-width: 0; }
 .collection-counts > div + div { padding-inline-start: calc(8 * var(--u)); border-left: 1px solid var(--hud-line); }
 .collection-counts dt { color: var(--hud-muted); font-size: calc(11 * var(--u)); line-height: 1; }
