@@ -26,7 +26,10 @@ internal static class RewardOcr
             neutral = slots.All(i => kinds[i] == NativeEngine.LabelKind.Neutral);
         }
         var textured = slots.Any(i => kinds[i] == NativeEngine.LabelKind.Color);
-        var reads = await ReadLabels(frame, visible, executable, cancellation, neutral, textured);
+        // If Windows exhausted every mask on just one card, batch two
+        // extra contrasts now instead of cold-starting Tesseract twice.
+        var isolated = fast != null && visible.Length == 1 && visible[0].Width is >= 200 and <= 320;
+        var reads = await ReadLabels(frame, visible, executable, cancellation, neutral, textured, isolated);
         if (!neutral && reads.All(row => row.All(string.IsNullOrWhiteSpace)))
             reads = await ReadLabels(frame, visible, executable, cancellation, luminance: true);
         ApplyPortableReads(rows, slots, fast, reads);
@@ -66,7 +69,7 @@ internal static class RewardOcr
     private static bool SmallLabel(SKRectI label) => label.Width < 200 && label.Height <= 64;
 
     private static async Task<string[][]> ReadLabels(SKBitmap frame, SKRectI[] labels, string executable, CancellationToken cancellation,
-        bool luminance, bool textured = false)
+        bool luminance, bool textured = false, bool isolated = false)
     {
         // Keep lettering at a consistent size across game resolutions. Exclude
         // the bottom of the artwork, but keep both lines of wrapped names.
@@ -75,7 +78,7 @@ internal static class RewardOcr
         // artwork and compression artifacts on the first Tesseract sheet.
         var scale = (sourceWidth < 160 ? 352 : 384) / (double)sourceWidth;
         int[] variants = luminance ? [0] : textured && labels.All(SmallLabel)
-            ? [ColumnContrast, 7] : [7, 6];
+            ? [ColumnContrast, 7] : isolated ? [7, 6, 9, 4] : [7, 6];
         var strips = variants.SelectMany(v => labels.Select(label => (TextArea(label), v))).ToArray();
         var reads = await ReadStrips(frame, strips, scale, executable, cancellation);
         return GroupBySlot(reads, labels.Length);
@@ -131,12 +134,16 @@ internal static class RewardOcr
         bool neutral, CancellationToken cancellation) => Task.Run(async () =>
     {
         const int padding = 16;
+        // Normal-size colour labels retain their strokes on a smaller sheet.
+        // Keep the original sampling for tiny text, 4K and grayscale themes.
+        var compact = !neutral && labels[0].Width is >= 242 and <= 320;
         var (width, height) = labels[0].Width switch
         {
             < 136 => (448, 108),
             < 160 => (576, 127),
             < 200 => (576, 118),
             < 242 => (640, 110),
+            _ when compact => (416, 86),
             _ => (640, 132)
         };
         var stride = height + 2 * padding;
@@ -154,9 +161,11 @@ internal static class RewardOcr
         bool PreferLuminance(int i) => labels[i].Width >= 160 &&
             kinds[i] is NativeEngine.LabelKind.Neutral or NativeEngine.LabelKind.DarkColor;
         var adaptiveFirstPass = !neutral && Enumerable.Range(0, labels.Length).Any(PreferLuminance);
+        int FirstFilter(int i) => PreferLuminance(i) ? 0 : 5;
         if (adaptiveFirstPass)
             passes = [(0, null), ..passes];
         var triedPale = false;
+        var triedGap = false;
         for (var pass = 0; pass < passes.Length; pass++)
         {
             var (variant, prefilterWidth) = passes[pass];
@@ -166,8 +175,7 @@ internal static class RewardOcr
                 cancellation.ThrowIfCancellationRequested();
                 // Adapt the first strip to each card, including a pale selected
                 // card among gold labels. Later passes use the usual masks.
-                var filter = adaptiveFirstPass && pass == 0 && !PreferLuminance(i)
-                    ? passes[1].Variant : variant;
+                var filter = adaptiveFirstPass && pass == 0 ? FirstFilter(i) : variant;
                 if (pass == 0 && kinds[i] == NativeEngine.LabelKind.Color && SmallLabel(labels[i]))
                     filter = ColumnContrast;
                 using var crop = ScreenCapture.PrepareCrop(frame, TextArea(labels[i]), filter,
@@ -178,6 +186,15 @@ internal static class RewardOcr
             cancellation.ThrowIfCancellationRequested();
             if (result == null || !MergeExact(exact, result, matcher)) return null;
             if (exact.All(s => s != null)) return exact;
+            // A pair of wrapped names can lose a word after resizing. Retry
+            // at the original scale before sending a whole sheet to Tesseract.
+            if (compact && pass == 0 && exact.Count(string.IsNullOrEmpty) > 1)
+            {
+                var masks = Enumerable.Range(0, labels.Length).Select(i => (labels[i], FirstFilter(i))).ToArray();
+                var large = await ReadMasks(frame, masks, 640, 132, cancellation);
+                if (large == null || !MergeExact(exact, large, matcher)) return null;
+                if (exact.All(s => s != null)) return exact;
+            }
             // A selected card can have pale lettering while the others are gold.
             // Isolate its highlights before processing the entire sheet again.
             if (!triedPale && pass <= (adaptiveFirstPass ? 1 : 0) &&
@@ -195,9 +212,31 @@ internal static class RewardOcr
                     exact[missing] = name;
                     return exact;
                 }
+                // At normal HUD sizes a tight strip often recovers the last
+                // name. Try it before repeating all the already matched cards.
+                if (labels[missing].Width >= 200)
+                {
+                    triedGap = true;
+                    var reads = await ReadGaps(frame, labels, [missing], cancellation);
+                    if (reads != null && !MergeGapReads(exact, [missing], reads, matcher)) return null;
+                    if (exact[missing] != null) return exact;
+                    if (labels[0].Width <= 320)
+                    {
+                        var variants = passes.Skip(pass + 1).Select(p => (labels[missing], p.Variant)).ToArray();
+                        var words = await ReadMasks(frame, variants, width, height, cancellation);
+                        if (words != null)
+                        {
+                            string?[] recovered = [null];
+                            foreach (var maskRead in words)
+                                if (!MergeExact(recovered, [maskRead], matcher)) return null;
+                            exact[missing] = recovered[0];
+                        }
+                        return exact;
+                    }
+                }
             }
         }
-        if (!neutral)
+        if (!neutral && !triedGap)
         {
             var gaps = Enumerable.Range(0, labels.Length).Where(i => exact[i] == null).ToArray();
             if (gaps.Length == 1 || (gaps.Length == 2 && labels[0].Width < 160))
@@ -209,6 +248,24 @@ internal static class RewardOcr
         }
         return exact.Any(name => name != null) ? exact : null;
     }, cancellation);
+
+    // One sheet can hold several cards or several masks for the same card.
+    private static async Task<string[]?> ReadMasks(SKBitmap frame, (SKRectI Label, int Filter)[] variants,
+        int width, int height, CancellationToken cancellation)
+    {
+        const int padding = 16;
+        var stride = height + 2 * padding;
+        using var sheet = new SKBitmap(width + 2 * padding, stride * variants.Length, SKColorType.Gray8, SKAlphaType.Opaque);
+        using var canvas = new SKCanvas(sheet);
+        canvas.Clear(SKColors.White);
+        for (var i = 0; i < variants.Length; ++i)
+        {
+            cancellation.ThrowIfCancellationRequested();
+            using var crop = ScreenCapture.PrepareCrop(frame, TextArea(variants[i].Label), variants[i].Filter, size: new SKSizeI(width, height));
+            canvas.DrawBitmap(crop, padding, i * stride + padding, new SKSamplingOptions());
+        }
+        return await Windows.Read(sheet, variants.Length, cancellation);
+    }
 
     // Retry an isolated gap before starting Tesseract. Tiny cards can also
     // benefit from two filters per gap when two names are missing.
@@ -355,6 +412,9 @@ internal static class RewardOcr
         var areas = new SKRectI[cards];
         var localSlot = -1;
         string[]? fast = null;
+        var tiny = OperatingSystem.IsWindows() && unit < .6;
+        var small = unit is >= .6 and < .9;
+        var verify = new bool[cards];
         try
         {
             for (var i = 0; i < cards; i++)
@@ -370,8 +430,10 @@ internal static class RewardOcr
                 }
                 var area = new SKRectI((int)(center - 120 * unit), (int)(mid - 41 * unit),
                     badge.Left, (int)Math.Round(mid - 14 * unit));
-                if (area.Left < 0 || area.Right > frame.Width || area.Top < 0 ||
-                    NativeEngine.ClassifyLabel(frame, area) == NativeEngine.LabelKind.Uniform) return null;
+                if (area.Left < 0 || area.Right > frame.Width || area.Top < 0) return null;
+                var kind = NativeEngine.ClassifyLabel(frame, area);
+                if (kind == NativeEngine.LabelKind.Uniform) return null;
+                verify[i] = !badge.Highlighted && (tiny || small || kind == NativeEngine.LabelKind.Color);
                 areas[i] = area;
             }
             if (localSlot < 0) return null;
@@ -382,7 +444,15 @@ internal static class RewardOcr
             {
                 // Start with smaller edge and luminance sheets. The narrow
                 // gold mask often erases dim strokes in small names.
-                foreach (var (normal, highlighted, scale) in new[] { (8, 8, 2d), (0, 0, 1.75), (7, 9, 2d), (8, 0, 2.5) })
+                // Enlarging tiny aliases too far can make two masks agree
+                // on the same distorted letters. Keep the retry scales.
+                (int, int, double)[] passes = unit switch
+                {
+                    < .6 => [(4, 0, .9), (8, 0, 1.15), (4, 10, 1.5), (8, 9, 2)],
+                    < .9 => [(8, 0, 1.5), (0, 0, 1.5), (7, 9, 2d), (8, 0, 2.5)],
+                    _ => [(8, 8, 2d), (0, 0, 1.75), (7, 9, 2d), (8, 0, 2.5)]
+                };
+                foreach (var (normal, highlighted, scale) in passes)
                 {
                     if (reads.Count == 3 && fast == null) break;
                     limit.Token.ThrowIfCancellationRequested();
@@ -391,34 +461,44 @@ internal static class RewardOcr
                     reads.Add(pass);
                     if (reads.Count < 2) continue;
                     fast = OwnerNames(reads, localSlot, player);
-                    if (fast != null && fast.All(s => s.Length > 0)) return RefineNames(fast);
+                    if (fast != null && fast.All(s => s.Length > 0))
+                    {
+                        if (!verify.Contains(true)) return RefineNames(fast);
+                        break;
+                    }
                 }
             }
 
             // Batch fallback into one process. Keep ambiguous slots empty.
-            var missing = Enumerable.Range(0, cards).Where(i => fast == null || fast[i] == "").ToArray();
+            var missing = Enumerable.Range(0, cards).Where(i => fast == null || fast[i] == "" || verify[i]).ToArray();
             // Textured backgrounds can be as bright as the gold text. Compare
             // channel contrast with distance from gold and local edge contrast
             // in one Tesseract call. Keep luminance for the highlighted name.
-            var strips = missing.Select(i => (areas[i], i == localSlot ? 9 : 7))
-                .Concat(missing.Select(i => (areas[i], i == localSlot ? 0 : 5)))
-                .Concat(missing.Select(i => (areas[i], i == localSlot ? 7 : 8))).ToArray();
-            var fallback = await ReadStrips(frame, strips, 3 / unit, executable, limit.Token,
+            (int Remote, int Local)[] masks = tiny ? [(4, 0), (8, 10), (7, 8)] : [(7, 9), (5, 0), (8, 7)];
+            var strips = masks.SelectMany(mask => missing.Select(i =>
+                (areas[i], i == localSlot ? mask.Local : mask.Remote))).ToArray();
+            var fallback = await ReadStrips(frame, strips, (tiny || small ? 2 : 3) / unit, executable, limit.Token,
                 minimumConfidence: 65);
+            var firstFallback = reads.Count;
             foreach (var pass in fallback.Chunk(missing.Length))
             {
                 var row = Enumerable.Repeat("", cards).ToArray();
                 for (var i = 0; i < missing.Length; i++) row[missing[i]] = pass[i];
                 reads.Add(row);
             }
-            return RefineNames(OwnerNames(reads, localSlot, player));
+            var names = ConfirmOwners(OwnerNames(reads, localSlot, player), verify, reads.Skip(firstFallback));
+            if (tiny && names != null)
+            {
+                for (var i = 0; i < cards; ++i)
+                    if (i != localSlot && !TinyOwnerAgrees(names[i], i, reads, firstFallback)) names[i] = "";
+                if (cards > 1 && names.Count(n => n.Length > 0) <= 1) return null;
+            }
+            return RefineNames(names);
         }
         catch (Exception e) when (e is IOException or Core.InventoryException or OperationCanceledException or
             System.ComponentModel.Win32Exception or UnauthorizedAccessException)
         {
-            // Fallback failure doesn't invalidate names already confirmed by
-            // Windows OCR. Cancellation by a screen change still wins.
-            return cancellation.IsCancellationRequested ? null : RefineNames(fast);
+            return cancellation.IsCancellationRequested ? null : RefineNames(ConfirmOwners(fast, verify, []));
         }
 
         // Only refine an agreed spelling within its lookalike family.
@@ -434,6 +514,34 @@ internal static class RewardOcr
             }
             return names;
         }
+    }
+
+    // At very small scales even different engines can confuse digits and
+    // letters. A damaged fragment counts against a name, never for it.
+    internal static bool TinyOwnerAgrees(string name, int slot, List<string[]> reads, int firstFallback)
+    {
+        if (name.Length == 0) return false;
+        int votes = 0, native = 0;
+        for (var i = 0; i < reads.Count; ++i)
+        {
+            var word = reads[i][slot];
+            if (word.Length == 0) continue;
+            if (!word.Equals(name, StringComparison.OrdinalIgnoreCase)) return false;
+            ++votes;
+            if (i < firstFallback) ++native;
+        }
+        return votes >= 3 && native > 0 && native < votes;
+    }
+
+    // Two Windows masks can repeat the same misread on small or textured
+    // aliases. Require an independent spelling in the same opening slot.
+    internal static string[]? ConfirmOwners(string[]? names, bool[] verify, IEnumerable<string[]> fallback)
+    {
+        if (names == null) return null;
+        for (var i = 0; i < names.Length; ++i)
+            if (verify[i] && !fallback.Any(row => string.Equals(row[i], names[i], StringComparison.OrdinalIgnoreCase)))
+                names[i] = "";
+        return names.Length > 1 && names.All(s => s is "" or "You") ? null : names;
     }
 
     internal static string RestoreDigits(string name, ulong digits)

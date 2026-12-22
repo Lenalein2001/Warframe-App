@@ -16,6 +16,25 @@ public static class ServiceTests
             Equal("", RewardOcr.SplitLabels(weak, 1, 100, 65)[0]);
             Equal("Alias", RewardOcr.SplitLabels(weak, 1, 100)[0]);
         });
+        test("Tiny owner labels require three consistent reads across both engines", () =>
+        {
+            Equal(true, RewardOcr.TinyOwnerAgrees("L0ki", 1, [["", "L0ki"], ["", "l0ki"], ["", ""], ["", "L0ki"]], 2));
+            Equal(false, RewardOcr.TinyOwnerAgrees("L0ki", 1, [["", "L0ki"], ["", "L0ki"], ["L0ki", ""]], 2));
+            Equal(false, RewardOcr.TinyOwnerAgrees("L0ki", 0, [[""], ["L0ki"], ["L0ki"], ["L0ki"]], 1));
+            Equal(false, RewardOcr.TinyOwnerAgrees("L0ki", 0, [["L0ki"], ["L0ki"], ["L0ki"], [""]], 3));
+            foreach (var other in new[] { "Loki", "L0ki!", "L0k" })
+                Equal(false, RewardOcr.TinyOwnerAgrees("L0ki", 0, [["L0ki"], [other], ["L0ki"], ["L0ki"]], 2));
+        });
+        test("Uncertain owners need independent evidence in their own slots", () =>
+        {
+            bool[] verify = [false, true, true, false];
+            string[] names = ["You", "Rider", "Moon", "Sky"];
+            Equal("You||Moon|Sky", string.Join('|', RewardOcr.ConfirmOwners(names, verify,
+                [["", "R1der", "moon", "Rider"]])!));
+            Equal("You|||Sky", string.Join('|', RewardOcr.ConfirmOwners(names, verify, [])!));
+            Equal(true, RewardOcr.ConfirmOwners(["You", "Moon"], [false, true], []) == null);
+            Equal(true, RewardOcr.ConfirmOwners(null, verify, []) == null);
+        });
         test("Owner text needs a verified player and matching reads in the same slot", () =>
         {
             var passes = new List<string[]> {

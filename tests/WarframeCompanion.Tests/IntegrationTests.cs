@@ -1362,6 +1362,14 @@ public static class IntegrationTests
             Check(Read("", "") == null, "Badges alone generated owner hints.");
             Check(Read("River", "Snow", new CancellationToken(true)) == null, "Cancelled read escaped.");
         });
+        test("Small antialiased owners cannot use repeated distorted spelling as proof", () =>
+        {
+            using var frame = RewardCards(["A", "B", "C", "D"], width: 1280,
+                owners: ["Pilot-20", "River", "Moon", "Fox-27"], splitBadge: true, antialias: true);
+            var hints = RewardOcr.ReadOwners(frame.Bitmap, 4, 1280 / 1920d, "Pilot-20",
+                ScreenCapture.Which("tesseract")!, default).GetAwaiter().GetResult();
+            Check(hints is ["You", "River" or "", "Moon" or "", "Fox-27" or ""], "Wrong 720p name or slot.");
+        });
         test("Relic owners stay aligned on split badges from 720p through 4K", () =>
         {
             var exe = ScreenCapture.Which("tesseract")!;
@@ -1957,7 +1965,7 @@ public static class IntegrationTests
     private static CapturedScreen RewardFrame(string? name, bool showCards = true) => RewardCards([name], showCards, gold: false);
 
     private static CapturedScreen RewardCards(string?[] labels, bool showCards = true, bool gold = true, int width = 1920,
-        string[]? owners = null, int localSlot = 0, bool splitBadge = false, int gap = 3)
+        string[]? owners = null, int localSlot = 0, bool splitBadge = false, int gap = 3, bool antialias = false)
     {
         var bitmap = new SkiaSharp.SKBitmap(width, width * 9 / 16, SkiaSharp.SKColorType.Bgra8888, SkiaSharp.SKAlphaType.Opaque);
         using var canvas = new SkiaSharp.SKCanvas(bitmap);
@@ -1978,6 +1986,7 @@ public static class IntegrationTests
             canvas.DrawText(name, x + 16, 447, SkiaSharp.SKTextAlign.Left, font, paint);
             if (owners != null)
             {
+                paint.IsAntialias = antialias;
                 paint.Color = i == localSlot ? SkiaSharp.SKColors.White : new SkiaSharp.SKColor(196, 169, 92);
                 canvas.DrawText(owners[i], x + 154, 521, SkiaSharp.SKTextAlign.Right, font, paint);
                 canvas.DrawRect(x + 159, 503, 17, 18, paint);
