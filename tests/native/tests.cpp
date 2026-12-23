@@ -232,6 +232,53 @@ int main(int argc, char** argv) {
         name=before;
         gold(1,1);
         check(!scan());
+        // A broad capital O or a shorter lowercase o is not a narrow zero.
+        name=before;
+        for (int y=0; y<14; ++y) {
+            for (int x=12; x<23; ++x) std::fill_n(name.data()+(y+5)*stride+x*4,4,0);
+        }
+        for (int x=13; x<21; ++x) { gold(x,0); gold(x,13); }
+        for (int y=1; y<13; ++y) { gold(12,y); gold(21,y); }
+        check(scan()==1);
+        for (int y=0; y<14; ++y) {
+            for (int x=12; x<23; ++x) std::fill_n(name.data()+(y+5)*stride+x*4,4,0);
+        }
+        for (int x=13; x<18; ++x) { gold(x,6); gold(x,13); }
+        for (int y=7; y<13; ++y) { gold(12,y); gold(18,y); }
+        check(scan()==1);
+    }
+    {
+        constexpr int width=46, height=27, stride=width*4;
+        std::array<std::uint8_t, stride*height> name{};
+        auto gold = [&](int x, int y, bool faint=false) {
+            auto p = name.data() + (y+5)*stride + x*4;
+            p[0]=faint ? 130 : 92; p[1]=faint ? 158 : 169; p[2]=faint ? 190 : 196;
+        };
+        auto one = [&](int x, bool faint=false) {
+            for (int y=0; y<14; ++y) gold(x+2,y,faint);
+            for (int i=0; i<6; ++i) gold(x+i,13,faint);
+            gold(x,0,faint); gold(x+1,0,faint);
+        };
+        one(2); one(9);
+        // The low threshold merges these two glyphs and sees the dim
+        // glyph at x=19. At the high threshold the merge and dim glyph
+        // disappear. Both masks see three runs, but slots do not align.
+        gold(8,13,true);
+        one(19,true);
+        for (int x=32; x<38; ++x) { gold(x,0); gold(x,13); }
+        for (int y=1; y<13; ++y) { gold(31,y); gold(38,y); }
+        const auto before=name;
+        check(wfc_owner_digits(name.data(),width,height,stride,3)==0 && name==before);
+        // Recover the genuine same-slot digits when both masks split the
+        // bridge and omit the dim glyph.
+        std::fill_n(name.data()+(13+5)*stride+8*4,4,0);
+        for (int y=0; y<14; ++y) {
+            for (int x=19; x<25; ++x) std::fill_n(name.data()+(y+5)*stride+x*4,4,0);
+        }
+        check(wfc_owner_digits(name.data(),width,height,stride,3)==(3ull | (1ull<<34)));
+        // Antialiased edges may shrink between masks without changing slots.
+        gold(1,0,true);
+        check(wfc_owner_digits(name.data(),width,height,stride,3)==(3ull | (1ull<<34)));
     }
     std::uint8_t strokes[]{92,169,196,0, 32,109,136,0, 155,155,155,0, 0,0,255,0, 23};
     check(wfc_prepare_bgra(strokes, 4, 1, 17, 7)==1);

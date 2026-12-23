@@ -51,7 +51,9 @@ static bool valid(const void* p, int w, int h, int stride) noexcept {
 // Match only isolated, full-height numerals on a teammate's gold name.
 // Low bits mark ones, high bits mark zeroes. A fused glyph, a clipped
 // character or stray foreground usually invalidates the entire alignment.
-static std::uint64_t owner_digits(const std::uint8_t* pixels, int w, int h, int stride, int count, int threshold) noexcept {
+struct OwnerGlyphSpan { int left, right; };
+static std::uint64_t owner_digits(const std::uint8_t* pixels, int w, int h, int stride, int count, int threshold,
+    std::array<OwnerGlyphSpan, 32>& spans, bool verify) noexcept {
     auto ink = [&](int x, int y) {
         const auto p = pixels + std::size_t(y)*stride + x*4;
         return p[2] > p[1] && p[1]-p[0] >= threshold && p[2] >= 100;
@@ -69,6 +71,12 @@ static std::uint64_t owner_digits(const std::uint8_t* pixels, int w, int h, int 
         while (x<w && !blank(x)) ++x;
         if (x==w) return 0;
         const int slot = index++, width = x-left;
+        // The stronger mask is a subset of the first one. Equal character
+        // counts alone cannot establish alignment: a faint bridge can vanish
+        // and split one glyph while an entire dim glyph disappears elsewhere.
+        if (verify) {
+            if (left < spans[slot].left || x > spans[slot].right) return 0;
+        } else spans[slot] = {left, x};
         int top=h, bottom=-1;
         for (int u=left; u<x; ++u) for (int y=0; y<h; ++y) if (ink(u,y)) {
             top=std::min(top,y);
@@ -109,8 +117,9 @@ std::uint64_t wfc_owner_digits(const std::uint8_t* pixels, int w, int h, int str
     if (!valid(pixels,w,h,stride) || count<2 || count>32 || h<20 || h>168 || w>1536) return 0;
     // Keep the antialiased edges of fine strokes, but require agreement
     // when the foreground threshold moves from roughly 1/3 to 2/5 of gold.
-    const auto shapes = owner_digits(pixels,w,h,stride,count,25);
-    return shapes ? shapes & owner_digits(pixels,w,h,stride,count,32) : 0;
+    std::array<OwnerGlyphSpan, 32> spans{};
+    const auto shapes = owner_digits(pixels,w,h,stride,count,25,spans,false);
+    return shapes ? shapes & owner_digits(pixels,w,h,stride,count,32,spans,true) : 0;
 }
 
 int wfc_label_kind(const std::uint8_t* pixels, int w, int h, int stride) noexcept {

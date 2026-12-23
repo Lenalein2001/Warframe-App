@@ -30,6 +30,13 @@ function rewardCounts(item, compact) {
   return need ? owned + " | " + need : owned;
 }
 
+// Preserve the distinguishing numeric suffix when a narrow HUD clips a name.
+function ownerName(alias) {
+  const suffix = /[-_]?\d{1,8}$/.exec(alias);
+  if (!suffix || !suffix.index || /\d/.test(alias[suffix.index - 1])) return esc(alias);
+  return `<span>${esc(alias.slice(0, suffix.index))}</span>${esc(suffix[0])}`;
+}
+
 export function renderRewards(result, boxes, style = "detailed", unit = 1) {
   if (!result.items?.length) {
     const box = boxes[0];
@@ -46,7 +53,7 @@ export function renderRewards(result, boxes, style = "detailed", unit = 1) {
     if (!item) continue;
     const alias = item.slot === k && result.ownerHints?.length === boxes.length ? result.ownerHints[k] : null;
     const owner = typeof alias === "string" && alias.length > 0 && alias.length <= 32 && !/^data:/i.test(alias)
-      ? `<div class="relic-owner">Likely owner <b>${esc(alias)}</b></div>`
+      ? `<div class="relic-owner">Likely owner <b>${ownerName(alias)}</b></div>`
       : result.ownerSpace ? `<div class="relic-owner">${ownerStatus}</div>` : "";
     const narrow = boxes[k][2] < 200 * unit;
     const frameOwned = item.frameOwned === true && item.have != null;

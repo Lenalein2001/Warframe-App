@@ -56,6 +56,10 @@ test("likely owners follow original card slots across styles and never appear by
     const html = renderRewards({ ...result, ownerHints: hints }, boxes, style);
     assert.match(html, /left:0px[^]*Likely owner <b>You<\/b>[^]*left:240px[^]*A&amp;B[^]*left:720px[^]*Snow/);
     assert.doesNotMatch(html, /Hidden/);
+    const digits = renderRewards({ ...result, ownerHints: ["A&B-2001", "Unit_002", "", "Snow007"] }, boxes, style);
+    assert.match(digits, /<span>A&amp;B<\/span>-2001<\/b>/);
+    assert.match(digits, /<span>Unit<\/span>_002<\/b>/);
+    assert.match(digits, /<span>Snow<\/span>007<\/b>/);
     assert.doesNotMatch(renderRewards({ ...result, ownerHints: hints.slice(1) }, boxes, style), /Likely owner/);
     assert.doesNotMatch(renderRewardPreview(style), /Likely owner/);
     assert.equal(renderRewardPreview(style, true).match(/Likely owner/g).length, 4);

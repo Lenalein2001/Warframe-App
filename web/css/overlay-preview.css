@@ -62,6 +62,8 @@
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis; flex: none;
 }
 .scan-hud .relic-owner b { color: var(--hud-good); overflow: hidden; text-overflow: ellipsis; unicode-bidi: isolate; }
+.scan-hud .relic-owner b:has(span) { display: flex; direction: ltr; }
+.scan-hud .relic-owner b span { overflow: hidden; text-overflow: ellipsis; unicode-bidi: isolate; }
 .scan-hud .kim-hud {
   box-sizing: border-box; max-height: 100%; padding: calc(8 * var(--u)) calc(10 * var(--u));
   background: linear-gradient(105deg, #a2edbc0e, transparent 55%), var(--hud-surface);
