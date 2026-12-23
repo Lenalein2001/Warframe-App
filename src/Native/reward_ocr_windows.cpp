@@ -1,4 +1,5 @@
 #include "native.h"
+#include "reward_geometry.h"
 #include <winrt/Windows.Foundation.h>
 #include <winrt/Windows.Foundation.Collections.h>
 #include <winrt/Windows.Globalization.h>
@@ -45,23 +46,35 @@ WFC_API int wfc_read_reward_labels(const std::uint8_t* pixels, std::size_t size,
             return 0;
         }
         std::array<std::string, 4> labels;
+        std::array<Foundation::Rect, 4> previous{};
+        std::array<bool, 4> incomplete{};
         for (auto const& line : operation.GetResults().Lines()) {
             for (auto const& word : line.Words()) {
                 const auto box = word.BoundingRect();
-                if (!std::isfinite(box.Y) || !std::isfinite(box.Height) || box.Y < 0 ||
+                if (!std::isfinite(box.X) || !std::isfinite(box.Width) || box.X < 0 || box.Width <= 0 ||
+                    box.X + box.Width > static_cast<float>(width) ||
+                    !std::isfinite(box.Y) || !std::isfinite(box.Height) || box.Y < 0 ||
                     box.Y >= static_cast<float>(cards * strip_height) || box.Height <= 0) return 0;
                 const int slot = static_cast<int>(box.Y) / strip_height;
                 if (box.Y + box.Height > static_cast<float>((slot + 1) * strip_height)) return 0;
                 auto& label = labels[slot];
+                const auto token = winrt::to_string(word.Text());
+                const auto& last = previous[slot];
+                if ((token == "Blueprint" || token == "blueprint") &&
+                    (label.ends_with("Prime") || label.ends_with("prime")) &&
+                    reward_ocr::missing_word({pixels, size}, width, static_cast<int>(last.X + last.Width),
+                        static_cast<int>(last.Y), static_cast<int>(last.Height), static_cast<int>(box.Y)))
+                    incomplete[slot] = true;
+                previous[slot] = box;
                 if (!label.empty()) label += ' ';
-                label += winrt::to_string(word.Text());
+                label += token;
                 if (label.size() > 512 || label.find_first_of("\r\n") != std::string::npos) return 0;
             }
         }
         std::string text;
         for (int i = 0; i < cards; ++i) {
             if (i) text += '\n';
-            text += labels[i];
+            if (!incomplete[i]) text += labels[i];
         }
         if (text.size() > capacity) return 0;
         std::memcpy(output, text.data(), text.size());

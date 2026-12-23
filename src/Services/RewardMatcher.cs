@@ -125,7 +125,11 @@ internal sealed class RewardMatcher
         var candidates = new HashSet<string>();
         foreach (var word in words.Distinct())
         {
-            var heads = byHead.Keys.Where(h => CouldMatch(h, word, .7))
+            // A long shared suffix like "Prime Systems Blueprint" can hide
+            // a wrong short name. Reject a substituted initial, but allow
+            // a clipped first character when the whole suffix survives.
+            var heads = byHead.Keys.Where(h => CouldMatch(h, word, .7) &&
+                    (h.Length > 4 || h[0] == word[0] || h.AsSpan(1).SequenceEqual(word)))
                 .Select(h => (Head: h, Score: NativeEngine.Similarity(h, word))).Where(h => h.Score >= .7)
                 .OrderByDescending(h => h.Score).ThenByDescending(h => h.Head, StringComparer.Ordinal).Take(3);
             foreach (var head in heads) candidates.Add(head.Head);

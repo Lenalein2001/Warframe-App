@@ -134,16 +134,18 @@ internal static class RewardOcr
         bool neutral, CancellationToken cancellation) => Task.Run(async () =>
     {
         const int padding = 16;
-        // Normal-size colour labels retain their strokes on a smaller sheet.
-        // Keep the original sampling for tiny text, 4K and grayscale themes.
+        // Textured tiny cards need the wider sheet to separate fine strokes.
+        // Very large labels on a dark background benefit from downsampling.
         var compact = !neutral && labels[0].Width is >= 242 and <= 320;
+        var textured = kinds.Contains(NativeEngine.LabelKind.Color);
         var (width, height) = labels[0].Width switch
         {
-            < 136 => (448, 108),
+            < 136 when !textured => (448, 108),
             < 160 => (576, 127),
             < 200 => (576, 118),
             < 242 => (640, 110),
             _ when compact => (416, 86),
+            _ when !neutral && !textured => (576, 127),
             _ => (640, 132)
         };
         var stride = height + 2 * padding;

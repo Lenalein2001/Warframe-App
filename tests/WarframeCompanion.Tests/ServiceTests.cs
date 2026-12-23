@@ -255,6 +255,16 @@ public static class ServiceTests
             Equal("Dual Kamas Prime Blade", multi.Match("Du al Kamas Prime Blade").Name);
             Equal("Dual Kamas Prime Blade", multi.Match("DualKamas Prime Blade").Name);
         });
+        test("Long shared blueprint suffixes do not outweigh a damaged short name", () =>
+        {
+            var matcher = new RewardMatcher(["Ash Prime Systems Blueprint", "Gara Prime Systems Blueprint", "Ivara Prime Systems Blueprint",
+                "Gara Prime Chassis Blueprint", "Ivara Prime Chassis Blueprint"]);
+            Equal(null, matcher.Match("Nara Prime Systems Blueprint").Name);
+            Equal("Ash Prime Systems Blueprint", matcher.Match("sh Prime Systems Blueprint").Name);
+            Equal(null, matcher.MatchRow(["hara PrimeChasss Blueprint", "Nara |PrimeChasss | Blueprint"]).Best.Name);
+            Equal("Gara Prime Chassis Blueprint", matcher.Match("Gara PrimeChasss Blueprint").Name);
+            Equal("Ivara Prime Systems Blueprint", matcher.Match("Ivara Prime Systems Blueprint").Name);
+        });
         test("Reward OCR handles joined Prime labels and rejects conflicting contrast passes", () =>
         {
             var matcher = new RewardMatcher(["Bronco Prime Barrel", "Bronco Prime Blueprint", "Caliban Prime Chassis Blueprint", "Caliban Prime Blueprint"]);

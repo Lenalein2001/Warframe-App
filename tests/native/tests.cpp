@@ -1,4 +1,5 @@
 #include "native.h"
+#include "reward_geometry.h"
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -76,6 +77,19 @@ static void reject_other_process() {
     check(result == -1 && !read);
 }
 int main(int argc, char** argv) {
+    {
+        std::array<std::uint8_t, 120 * 60> sheet;
+        sheet.fill(255);
+        auto missing = [&](int next) { return reward_ocr::missing_word(sheet, 120, 45, 5, 15, next); };
+        check(!missing(28));
+        for (int x = 56; x < 97; ++x) sheet[8 * 120 + x] = 0;
+        check(!missing(28)); // Thin noise is not a word.
+        for (int x = 56; x < 97; x += 2)
+            for (int y = 7; y < 19; ++y) sheet[y * 120 + x] = 0;
+        check(missing(28));
+        check(!missing(6)); // A single line already accounts for the ink.
+        check(!reward_ocr::missing_word(sheet, 120, 45, 55, 15, 80));
+    }
 #ifdef _WIN32
     if (argc == 2 && std::strcmp(argv[1], "--wait") == 0) { Sleep(30000); return 0; }
 #else
