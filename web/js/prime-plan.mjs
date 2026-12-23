@@ -10,7 +10,7 @@ export function planSet(set, data) {
   for (const part of set.parts) {
     if (!known || part.have >= part.need) continue;
     const gap = part.need - part.have;
-    const queued = data.pending ? 0 : Math.min(gap, set.queued?.[part.uid] || 0);
+    const queued = confirmed ? Math.min(gap, set.queued?.[part.uid] || 0) : 0;
     const missing = gap - queued;
     const held = confirmed && missing > 0 ? data.heldRelics[part.uid] : null;
     remaining += missing;
@@ -23,7 +23,9 @@ export function planSet(set, data) {
     compareNames(a.part.uid, b.part.uid));
   const best = parts[0]?.held;
   const target = confirmed && set.ownershipKnown && !set.owned && !set.building && set.status !== "mastered" && remaining > 0;
-  return { set, parts, best, remaining, target, cost: confirmed && remaining ? cost : null,
+  // Match Overview. Without a verified Foundry snapshot only compare held stock.
+  const oneLeft = confirmed ? target && remaining === 1 : known && set.need - set.have === 1;
+  return { set, parts, best, remaining, target, oneLeft, cost: confirmed && remaining ? cost : null,
     text: [set.name, ...set.parts.map(p => p.name)].join(" ").toLowerCase() };
 }
 

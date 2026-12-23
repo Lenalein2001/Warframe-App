@@ -464,9 +464,11 @@ function item(x) {
 }
 
 function part(x) {
+  const unknown = x.needed == null && x.usedIn.some(i => i.perSet > 0) ||
+    x.craftingCountKnown === false && x.needed > 0;
   return `<div class="dhead">${x.image ? art(x.image, "xl") : ""}<div class="grow"><h2>${esc(x.name)}</h2>
       <div class="row wrap">${x.vaulted ? `<span class="pill vaulted">Vaulted</span>` : x.relics.length ? `<span class="pill good">Drops now</span>` : ""}
-        ${x.needed > x.have ? (x.craftingCountKnown === false ? '<span class="pill">Set shortage unknown</span>' : `<span class="pill lotus">${fmt(x.needed - x.have)} short for sets</span>`) : ""}</div></div></div>
+        ${unknown ? '<span class="pill">Set shortage unknown</span>' : x.needed > x.have ? `<span class="pill lotus">${fmt(x.needed - x.have)} short for sets</span>` : ""}</div></div></div>
     <div class="kv">
       <div><span>Price</span><b>${plat(x.price)}</b></div>
       <div><span>Ducats</span><b>${x.ducats ? duc(x.ducats) : "–"}</b></div>

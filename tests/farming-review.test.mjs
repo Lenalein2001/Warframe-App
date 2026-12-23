@@ -7,6 +7,7 @@ test("Prime sets count missing copies, search part names, and bind tracking to t
   globalThis.document = { querySelector: el, createElement: () => ({ remove() {} }) };
   globalThis.window = { dispatchEvent() {} };
   globalThis.location = { hash: "#primes" };
+  globalThis.history = { replaceState() {} };
   t.mock.method(globalThis, "setInterval", () => 0);
   t.mock.method(globalThis, "setTimeout", () => 0);
   const { default: primes } = await import("../web/js/pages/primes.js");
@@ -31,6 +32,18 @@ test("Prime sets count missing copies, search part names, and bind tracking to t
   await sets.onclick({ target: { closest: s => s === "[data-track]" ? { dataset: { track: "/one" } } : null } });
   assert.deepEqual(saved, { accountKey: "one", uid: "/one", onBoard: true });
   assert.match(sets.innerHTML, /View farming goal/);
+  data.heldRelics = { "/part": { relic: "Axi T1", refinement: "Radiant", copies: 1, chance: 10 } };
+  Object.assign(data.sets[1], { ownershipKnown: true, queued: { "/part": 1 } });
+  await primes.render(view, new URLSearchParams("progress=near"), app);
+  assert.match(view.innerHTML, /One drop left/);
+  assert.match(sets.innerHTML, /Second Prime[^]*One drop left[^]*Receiver - 1 short[^]*1 in Foundry/);
+  assert.doesNotMatch(sets.innerHTML, /First Prime|2 short/);
+  data.pending = 1;
+  await primes.render(view, new URLSearchParams("progress=near"), app);
+  assert.match(view.innerHTML, /One part short/);
+  assert.match(sets.innerHTML, /First Prime/);
+  assert.doesNotMatch(sets.innerHTML, /Second Prime|One drop left|in Foundry/);
+  data.pending = 0;
   part.have = 4;
   row.have = 2;
   row.complete = true;

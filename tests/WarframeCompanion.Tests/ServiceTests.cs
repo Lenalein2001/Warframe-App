@@ -591,6 +591,93 @@ public static class ServiceTests
             Equal<(long?, long?)>((null, null), pending.RewardBalance(component.Uid, part));
             Equal(true, pending.RelicRow(relic)["needsCount"] == null);
         }));
+        test("Shared Prime demand counts held and queued stock once across recipes", () => WithView((view, manual) =>
+        {
+            var catalog = view.Catalog;
+            var frame = catalog.Items["/Frame"];
+            var component = frame.Components.Single();
+            var part = catalog.Parts[component.Uid];
+            var other = new GameItem { Uid = "/Other", Name = "Other Prime", Category = frame.Category, Kind = frame.Kind,
+                IsPrime = true, Components = [component] };
+            catalog.Items.Add(other.Uid, other);
+            part.Items.Add(other.Uid);
+            manual.Pinned.Add(part.Uid);
+            var relic = catalog.Relics["Lith T1"];
+            var stock = view.Inventory! with { Complete = true, FoundryCaptured = true, IdentityVerified = true,
+                Counts = new() { [part.Alt!] = 1 } };
+            GameView Account(InventorySnapshot inv) => new(catalog, inv, null, manual, view.Market);
+            JsonNode Drop(GameView v) => J.A(v.RelicRow(relic), "rewards").Single();
+            void ExpectShortage(GameView v, long expected)
+            {
+                var drop = Drop(v);
+                Equal(true, drop["needed"] != null);
+                Equal(expected, Math.Max(0, J.N(drop, "needed") - J.N(drop, "have")));
+                Equal(expected, v.RewardCardBalance(part.Alt!, part.Uid, part).Needed);
+                var detail = v.Detail(part.Uid)!;
+                Equal(true, detail["needed"] != null);
+                Equal(expected, Math.Max(0, J.N(detail, "needed") - J.N(detail, "have")));
+                var pin = J.A(v.Pinned()).Single(p => J.S(p, "key") == part.Uid);
+                Equal(J.N(detail, "needed"), J.N(pin, "need", -1));
+                Equal(expected > 0 ? 1L : 0L, J.N(v.RelicRow(relic), "needsCount", -1));
+                Equal(1L, v.PerSet(part));
+            }
+            var holding = Account(stock);
+            ExpectShortage(holding, 1);
+            foreach (var item in new[] { frame, other })
+                // Equipped-target planning is for that recipe, where one held copy is already enough.
+                Equal(0L, J.N(J.A(holding.RelicEquipment(item.Uid), "parts").Single(), "missing", -1));
+            foreach (var target in J.A(holding.RelicFrames()))
+                Equal(0L, J.N(J.A(target, "parts").Single(), "missing", -1));
+            ExpectShortage(Account(stock with { Foundry = [new(component.Uid, null)] }), 0);
+            ExpectShortage(holding, 1);
+            ExpectShortage(Account(stock with { Equipment = new() { [other.Uid] = new(1, 0) } }), 0);
+            ExpectShortage(Account(stock with { Foundry = [new(other.Uid, null)] }), 0);
+            ExpectShortage(Account(stock with { Xp = new() { [other.Uid] = (long)(other.MaxRank * other.MaxRank * other.XpFactor) } }), 0);
+            foreach (var incomplete in new[] { stock with { FoundryCaptured = false }, stock with { Complete = false } })
+            {
+                var v = Account(incomplete);
+                Equal<long?>(null, v.RewardCardBalance(part.Alt!, part.Uid, part).Needed);
+                Equal(true, Drop(v)["needed"] == null);
+                Equal(true, v.Detail(part.Uid)!["needed"] == null);
+                Equal(true, J.A(v.RelicEquipment(frame.Uid), "parts").Single()["missing"] == null);
+            }
+            var pending = new GameView(catalog, stock, null, manual, view.Market) { Pending = [new("pick", 105, part.Uid, [])] };
+            Equal<long?>(null, pending.RewardCardBalance(part.Alt!, part.Uid, part).Needed);
+            Equal(true, Drop(pending)["needed"] == null);
+            var unknownWeapon = new GameItem { Uid = "/Weapon", Name = "Unknown Prime", Category = "Primary", Kind = "Rifle",
+                IsPrime = true, Components = [component] };
+            catalog.Items.Add(unknownWeapon.Uid, unknownWeapon);
+            part.Items.Add(unknownWeapon.Uid);
+            var unknown = Account(stock with { OptionalQuantitySections = null });
+            Equal<long?>(null, unknown.RewardBalance(part.Uid, part).Needed);
+            Equal(true, Drop(unknown)["needed"] == null);
+            Equal(true, unknown.RelicRow(relic)["needsCount"] == null);
+            Equal(true, J.A(unknown.Pinned()).Single(p => J.S(p, "key") == part.Uid)["need"] == null);
+            Equal(true, J.A(unknown.RelicEquipment(unknownWeapon.Uid), "parts").Single()["missing"] == null);
+            // Unknown ownership of a different set does not erase the selected frame's known recipe.
+            Equal(0L, J.N(J.A(unknown.RelicEquipment(frame.Uid), "parts").Single(), "missing", -1));
+        }));
+        test("Sets near count matches the confirmed Foundry-adjusted Prime filter", () => WithView((view, manual) =>
+        {
+            var frame = view.Catalog.Items["/Frame"];
+            var component = frame.Components.Single();
+            frame.Components = [component with { Count = 3 }];
+            var stock = view.Inventory! with { Complete = true, FoundryCaptured = true, IdentityVerified = true,
+                Counts = new() { [component.Uid] = 1 }, Foundry = [new(component.Uid, null)] };
+            JsonNode Collection(InventorySnapshot inventory) => new GameView(view.Catalog, inventory, null, manual, view.Market).Collection();
+            var confirmed = Collection(stock);
+            Equal(true, J.B(confirmed["setsNearConfirmed"])); Equal(1L, J.N(confirmed, "setsNear"));
+            Equal(1L, J.N(confirmed, "setsStarted")); Equal(0L, J.N(confirmed, "setsComplete"));
+            foreach (var incomplete in new[] { stock with { IdentityVerified = false }, stock with { FoundryCaptured = false }, stock with { Complete = false } })
+            {
+                var raw = Collection(incomplete);
+                Equal(false, J.B(raw["setsNearConfirmed"])); Equal(0L, J.N(raw, "setsNear"));
+            }
+            var pending = new GameView(view.Catalog, stock, null, manual, view.Market) { Pending = [new("pick", 105, component.Uid, [])] };
+            Equal(false, J.B(pending.Collection()["setsNearConfirmed"])); Equal(0L, J.N(pending.Collection(), "setsNear"));
+            Equal(0L, J.N(Collection(stock with { Foundry = [new(frame.Uid, null), new(component.Uid, null)] }), "setsNear"));
+            Equal(0L, J.N(Collection(stock with { Equipment = new() { [frame.Uid] = new(1, 0) } }), "setsNear"));
+        }));
         test("Prime recommendations compare held tiers outside the short source list and suppress uncertain progress", () => WithView((view, manual) =>
         {
             var cat = view.Catalog;
@@ -627,6 +714,44 @@ public static class ServiceTests
             Equal(true, current.RewardCompletesSet(part, "first"));
             stock.Counts[part.Uid] = 1;
             Equal(false, current.RewardCompletesSet(part, "first"));
+        }));
+        test("Equally good held relic recommendations keep stable availability, name and refinement ties", () => WithView((view, manual) =>
+        {
+            var catalog = view.Catalog;
+            var part = catalog.Parts[catalog.Items["/Frame"].Components.Single().Uid];
+            var first = catalog.Relics.Values.Single();
+            first.Vaulted = true;
+            var reward = first.Rewards.Values.Single();
+            reward.Chance["Radiant"] = reward.Chance["Intact"];
+            var second = new GameRelic("Lith T2") { Vaulted = false };
+            second.Uids["Radiant"] = "/T2Radiant";
+            second.Uids["Intact"] = "/T2Intact";
+            second.Rewards[part.Uid] = reward;
+            var tenth = new GameRelic("Lith T10") { Vaulted = false };
+            tenth.Uids["Intact"] = "/T10Intact";
+            tenth.Rewards[part.Uid] = reward;
+            var stock = view.Inventory! with { Complete = true, FoundryCaptured = true, IdentityVerified = true,
+                Counts = new() { ["/Relic"] = 1, ["/RelicRadiant"] = 1, ["/T2Intact"] = 1, ["/T2Radiant"] = 1, ["/T10Intact"] = 1 } };
+            var current = new GameView(catalog, stock, null, manual, view.Market);
+            void ExpectT2()
+            {
+                var pick = current.PrimeRelicPicks()![part.Uid];
+                Equal("Lith T2", pick.Relic);
+                Equal("Intact", pick.Refinement);
+            }
+            catalog.Relics.Add(tenth.Name, tenth);
+            catalog.Relics.Add(second.Name, second);
+            ExpectT2();
+            catalog.Relics.Clear();
+            catalog.Relics.Add(second.Name, second);
+            catalog.Relics.Add(tenth.Name, tenth);
+            catalog.Relics.Add(first.Name, first);
+            second.Uids.Clear();
+            second.Uids["Intact"] = "/T2Intact";
+            second.Uids["Radiant"] = "/T2Radiant";
+            ExpectT2();
+            stock.Counts["/Relic"] = 2;
+            Equal(first.Name, current.PrimeRelicPicks()![part.Uid].Relic);
         }));
         test("Frame owned requires the matching Prime suit in the playing account's verified inventory", () => WithView((view, manual) =>
         {

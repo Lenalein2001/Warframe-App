@@ -50,7 +50,10 @@ export function filterRelics(relics, frames, filters, byEra) {
   for (const target of frames) {
     if (frame && frame !== "*" && target.name !== frame) continue;
     for (const part of target.parts) {
-      if (!filters.part || part.uid === filters.part) parts.set(part.uid, { frame: target.name, missing: part.missing });
+      if (filters.part && part.uid !== filters.part) continue;
+      const prior = parts.get(part.uid);
+      if (!prior || compareNames(target.name, prior.frame) < 0)
+        parts.set(part.uid, { frame: target.name, missing: part.missing });
     }
   }
   const rows = [];
@@ -70,7 +73,11 @@ export function filterRelics(relics, frames, filters, byEra) {
       const owner = parts.get(reward.uid);
       if (requireFrame && !owner || rarity && reward.rarity !== rarity) continue;
       if (!nameHit && !reward.name.toLowerCase().includes(q)) continue;
-      const shortage = equipmentParts ? equipmentParts.get(reward.uid) : owner ? owner.missing : rewardShortage(reward);
+      // Only a specific recipe can narrow demand. A shared drop may be
+      // covered for one frame and still be needed by another.
+      const namedFrame = !rewardUid && frame && frame !== "*";
+      const shortage = equipmentParts ? equipmentParts.get(reward.uid)
+        : owner && (namedFrame || !("needed" in reward)) ? owner.missing : rewardShortage(reward);
       if (missing && !(shortage > 0)) continue;
       hits.push({ reward, ...owner, missing: shortage });
     }

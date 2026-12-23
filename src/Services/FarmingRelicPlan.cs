@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text.Json.Nodes;
 
 namespace WarframeCompanion.Services;
@@ -12,7 +13,7 @@ public sealed partial class GameView
     // exclude a vaulted relic the player already has at a better refinement.
     internal Dictionary<string, HeldRelic>? PrimeRelicPicks()
     {
-        if (Inventory is not { Complete: true, FoundryCaptured: true, IdentityVerified: true } || Pending.Count != 0) return null;
+        if (!PrimeStockConfirmed) return null;
         var best = new Dictionary<string, HeldRelic>(StringComparer.Ordinal);
         foreach (var relic in Catalog.Relics.Values)
         {
@@ -25,16 +26,28 @@ public sealed partial class GameView
                     if (!Catalog.Parts.TryGetValue(group.Key, out var part) || part.Items.Count == 0) continue;
                     var chance = CombinedChance(group.Select(r => r.Chance.GetValueOrDefault(tier)));
                     if (chance == 0) continue;
-                    if (best.TryGetValue(group.Key, out var prior))
-                    {
-                        var order = Nullable.Compare(chance, prior.Chance);
-                        if (order < 0 || order == 0 && copies <= prior.Copies) continue;
-                    }
+                    if (best.TryGetValue(group.Key, out var prior) && !PreferHeldRelic(relic, tier, copies, chance, prior)) continue;
                     best[group.Key] = new(relic.Name, tier, copies, relic.Vaulted, chance);
                 }
             }
         }
         return best;
+    }
+
+    private static bool PreferHeldRelic(GameRelic candidate, string tier, long copies, double? chance, HeldRelic prior)
+    {
+        var order = Nullable.Compare(chance, prior.Chance);
+        if (order != 0) return order > 0;
+        order = copies.CompareTo(prior.Copies);
+        if (order != 0) return order > 0;
+        if (candidate.Vaulted != prior.Vaulted) return !candidate.Vaulted;
+        order = CultureInfo.InvariantCulture.CompareInfo.Compare(candidate.Name, prior.Relic,
+            CompareOptions.IgnoreCase | CompareOptions.NumericOrdering);
+        if (order == 0) order = StringComparer.Ordinal.Compare(candidate.Name, prior.Relic);
+        if (order != 0) return order < 0;
+        // Prefer the least refined tier when the odds and copies already tie.
+        order = Array.IndexOf(Services.Catalog.Refinements, tier).CompareTo(Array.IndexOf(Services.Catalog.Refinements, prior.Refinement));
+        return order < 0 || order == 0 && StringComparer.Ordinal.Compare(tier, prior.Refinement) < 0;
     }
 
     private static double? CombinedChance(IEnumerable<double?> entries)

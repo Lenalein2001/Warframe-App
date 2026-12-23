@@ -12,19 +12,39 @@ public sealed partial class GameView
         var alternate = Catalog.Parts.GetValueOrDefault(uid)?.Alt;
         return checked(RecordedStack(uid) + (alternate == null ? 0L : RecordedStack(alternate)));
     }
-    private bool PartOwnershipKnown(GamePart? part) => part == null || part.Items.All(id =>
-        Catalog.Items.TryGetValue(id, out var item) && OwnershipKnown(item));
+    private bool PartOwnershipKnown(GamePart part) => part.Items.All(id =>
+        Catalog.Items.TryGetValue(id, out var item) && (!item.IsPrime || OwnershipKnown(item)));
+
+    // The target shared by all eligible Prime sets excludes queued components.
+    // Held copies remain separate because the relic table subtracts them itself.
+    private long? RewardSetTarget(GamePart? part, long? demand = null)
+    {
+        if (Inventory?.Complete != true || Pending.Count > 0) return null;
+        if (part == null || part.Items.Count == 0) return 0;
+        if (!Inventory.FoundryCaptured || !PartOwnershipKnown(part)) return null;
+        // The relic table supplies a precomputed total; an individual reward
+        // needs to visit only the recipes that actually use its part.
+        var total = demand ?? part.Items.Select(id => Catalog.Items.GetValueOrDefault(id)).OfType<GameItem>()
+            .Where(HasPrimeDemand).Sum(item => RecipeQuantity(item, part.Uid) ?? 0);
+        return (long)Math.Max(0m, total - FoundryOutput(part.Uid));
+    }
+
+    private long? RecipeShortage(GameItem item, string partUid)
+    {
+        if (Pending.Count > 0 || Inventory is not { Complete: true, FoundryCaptured: true } || !OwnershipKnown(item))
+            return null;
+        var held = IngredientCount(partUid);
+        var quantity = RecipeQuantity(item, partUid);
+        if (!held.HasValue || !quantity.HasValue) return null;
+        return HasPrimeDemand(item) ? (long)Math.Max(0m, quantity.Value - (decimal)held.Value - FoundryOutput(partUid)) : 0;
+    }
+
     internal (long? Have, long? Needed) RewardBalance(string uid, GamePart? part)
     {
         if (Pending.Count > 0) return (null, null);
         var have = IngredientCount(uid);
-        if (Inventory?.Complete != true || !have.HasValue) return (have, null);
-        if (part?.Items.Count > 0 && (!Inventory.FoundryCaptured || !PartOwnershipKnown(part))) return (have, null);
-        var shortage = part?.Items.Select(id => Catalog.Items.GetValueOrDefault(id)).OfType<GameItem>()
-            .Where(item => Status(item) is { Status: not "mastered", Owned: 0, Building: false })
-            .SelectMany(item => item.Components).Where(c => c.Kind == "part" && c.Uid == uid)
-            .Select(c => Math.Max(0, c.Count - have.Value)).DefaultIfEmpty().Max() ?? 0;
-        return (have, (long)Math.Max(0m, shortage - FoundryOutput(uid)));
+        var target = RewardSetTarget(part);
+        return (have, target.HasValue && have.HasValue ? Math.Max(0, target.Value - have.Value) : null);
     }
     internal (long? Have, long? Needed) RewardCardBalance(string rewardUid, string componentUid, GamePart? part)
     {
@@ -158,7 +178,7 @@ public sealed partial class GameView
         {
             var slug = Market.Slug(canon, part.Slug, part.Name);
             return WithCommon((JsonObject)J.Node(new { kind = "part", key = canon, uid = canon, name = part.Name, image = ImageFor(canon), slug, price = Market.Price(slug)?.Sell, ducats = Market.Item(slug)?.Ducats,
-                vaulted = part.Vaulted, have = Count(canon), craftingCountKnown = IngredientCount(canon).HasValue, exactHeld = RecordedStack(canon), savedCount = HandCount(canon).HasValue, alternateHeld = part.Alt is { } alternate ? RecordedStack(alternate) : 0, needed = NeededParts().GetValueOrDefault(canon), relics = References(part.Relics), drops = Catalog.Drops.ForName(part.Name, true), recipe = PartRecipe(canon), recipesAvailable = Catalog.RecipesAvailable,
+                vaulted = part.Vaulted, have = Count(canon), craftingCountKnown = IngredientCount(canon).HasValue, exactHeld = RecordedStack(canon), savedCount = HandCount(canon).HasValue, alternateHeld = part.Alt is { } alternate ? RecordedStack(alternate) : 0, needed = RewardSetTarget(part), relics = References(part.Relics), drops = Catalog.Drops.ForName(part.Name, true), recipe = PartRecipe(canon), recipesAvailable = Catalog.RecipesAvailable,
                 dropCoverage = Coverage, usedIn = part.Items.Where(Catalog.Items.ContainsKey).Select(uid => Catalog.Items[uid]).Select(i => new { uid = i.Uid, name = i.Name, perSet = RecipeQuantity(i, canon), image = Services.Catalog.ImageUrl(i.Image), status = Status(i).Status }) }));
         }
         var relic = Catalog.FindRelic(key);

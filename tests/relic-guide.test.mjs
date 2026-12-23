@@ -19,6 +19,23 @@ const rows = [
 const select = filters => filterRelics(rows, frames, { q: "", sort: "name", ...filters }, new Map([["Lith", [{}]]]));
 const names = filters => select(filters).map(row => row.relic.name);
 
+test("shared drops use total demand unless a specific recipe is selected", () => {
+  const shared = { ...reward("part", "Shared", "Rare"), needed: 2, have: 1 };
+  const recipes = ["Nova", "Ash"].map(name => ({ name, parts: [{ uid: "part", missing: 0 }] }));
+  const find = filters => filterRelics([{ name: "Lith A1", rewards: [shared] }], recipes,
+    { q: "", sort: "name", missing: true, ...filters }, new Map());
+  for (const frame of ["*", ""]) {
+    assert.equal(find({ frame })[0].hits[0].missing, 1);
+    assert.equal(find({ frame })[0].hits[0].frame, "Ash");
+    recipes.reverse();
+  }
+  assert.deepEqual(find({ frame: "Nova" }), []);
+  assert.deepEqual(find({ equipmentParts: new Map([["part", 0]]) }), []);
+  shared.needed = null;
+  recipes[0].parts[0].missing = 1;
+  assert.deepEqual(find({ frame: "*" }), []);
+});
+
 test("frame and rarity must refer to the same reward, even on multi-frame relics", () => {
   assert.deepEqual(names({ frame: "Ash Prime", rarity: "Rare" }), ["Lith A2"]);
   assert.deepEqual(names({ frame: "*", rarity: "Rare" }), ["Lith A2", "Lith A10"]);

@@ -276,7 +276,7 @@ window.fetch = async (path, options = {}) => {
     Object.assign(data, { inventoryKnown: known, currencies: known ? { credits: 1250 } : null, pinned: [], foundryKnown: known,
       foundry: known ? [{ uid: "fixture-rifle", name: "Braton Prime", known: true, done: 1 },
         { uid: "fixture-bow", name: "Paris", known: true, done: Date.now() / 1000 + 300 }] : [],
-      collection: { setsNear: 1, setsStarted: 2, setsComplete: 1, primeParts: 6, modsKnown: false, relics: 3, relicKinds: 2 } });
+      collection: { setsNear: 1, setsNearConfirmed: true, setsStarted: 2, setsComplete: 1, primeParts: 6, modsKnown: false, relics: 3, relicKinds: 2 } });
   }
   if (route === "mastery/overview") {
     const known = key !== accountWithoutMastery;
@@ -296,6 +296,9 @@ window.fetch = async (path, options = {}) => {
       }));
       return { uid: name, name, category: "Primary", parts, have: 3 - i, need: 4, complete: false, ownershipKnown: known };
     });
+    sets[0].parts[3].need = 2;
+    sets[0].need = 5;
+    if (known) sets[0].queued = { "Braton Prime3": 1 };
     sets.push({ uid: "/Caliban", name: "Caliban Prime", category: "Warframes", parts: [{ name: "Caliban Prime Blueprint", uid: "main",
       need: 1, have: 0, relics: [{ relic: "Meso B2" }] }, { name: "Caliban Prime Systems", uid: "systems",
       need: 1, have: 0, relics: [{ relic: "Axi V1" }] }], have: 0, need: 2, complete: false, queued: known ? { systems: 1 } : undefined });
@@ -333,11 +336,13 @@ async function run() {
   check($("#view").textContent.includes("Connecting") && $("#nav").children.length >= 13, "Blank first paint");
   release();
   await until(() => ready("home"), "First account did not load");
+  check($("#collection a[href='#primes?progress=near']").innerText.toLowerCase().includes("one drop left"), "Overview filter label");
   $("#collection a[href='#primes?progress=near']").click();
   await until(() => ready("primes"), "Overview did not open Prime sets");
   check($("[data-progress]").value === "near" && document.querySelectorAll(".prime-set").length === 1 &&
     $(".prime-set").innerText.includes("One drop left") && $(".prime-source").innerText.includes("10%"), "Last part shortcut or best owned refinement missing");
   check($(".prime-part a").hash.includes("equipment=Braton+Prime&component=Braton+Prime3"), "Weapon comparison lost its target");
+  check($(".prime-part").innerText.includes("1 short") && $(".prime-part").innerText.includes("1 in Foundry"), "Queued parts were counted as missing");
   $("[data-reset]").click();
   $("[data-order]").value = "odds"; $("[data-order]").dispatchEvent(new Event("change"));
   check($(".prime-heading button").innerText === "Paris Prime", "Owned odds did not rank the higher chance first");
@@ -792,7 +797,7 @@ async function run() {
   check(!reserve().closest("details").open && reserve().value === "1" && reserve().closest("tr").cells[1].textContent === "7", "Late reserve response exposed previous account data");
   for (const [page, endpoint] of [["primes", "primes/overview"], ["farming", "tasks"]]) {
     await visit(page);
-    if (page === "primes") check($("[data-sets]").textContent.includes("3 of 4 parts held") &&
+    if (page === "primes") check($("[data-sets]").textContent.includes("3 of 5 parts held") &&
       $(".prime-missing [data-relic]")?.dataset.relic === "Lith T1", "Confirmed Prime shortfall or available relic source missing");
     else {
       const toggle = $("#goalFilter");

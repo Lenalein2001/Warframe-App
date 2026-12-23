@@ -80,13 +80,18 @@ public sealed partial class GameView(Catalog catalog, InventorySnapshot? invento
     public Dictionary<string, long> NeededParts()
     {
         var result = new Dictionary<string, long>();
-        foreach (var it in Catalog.Items.Values.Where(i => i.IsPrime))
+        foreach (var it in Catalog.Items.Values.Where(HasPrimeDemand))
         {
-            var st = Status(it); if (st.Status == "mastered" || st.Owned > 0 || st.Building) continue;
-            foreach (var c in it.Components.Where(c => c.Kind == "part")) result[c.Uid] = checked(result.GetValueOrDefault(c.Uid) + c.Count);
+            foreach (var c in it.Components.Where(c => c.Kind == "part"))
+            {
+                var uid = Catalog.Aliases.GetValueOrDefault(c.Uid) ?? c.Uid;
+                result[uid] = checked(result.GetValueOrDefault(uid) + c.Count);
+            }
         }
         return result;
     }
+    private bool HasPrimeDemand(GameItem item) => item.IsPrime && Status(item) is { Status: not "mastered", Owned: not > 0, Building: false };
+    private bool PrimeStockConfirmed => Inventory is { Complete: true, FoundryCaptured: true, IdentityVerified: true } && Pending.Count == 0;
     public static (long Rank, long Floor, long Next) RankFor(long points)
     {
         long rank = 0; while (rank < 30 && 2500 * (rank + 1) * (rank + 1) <= points) rank++;
@@ -226,7 +231,7 @@ public sealed partial class GameView(Catalog catalog, InventorySnapshot? invento
         return J.Node(new { name = item.Name, parts = RelicPartIds(item).Select(id =>
         {
             var part = Catalog.Parts[id];
-            return new { uid = id, name = part.Name, perSet = RecipeQuantity(item, id), missing = RewardBalance(id, part).Needed };
+            return new { uid = id, name = part.Name, perSet = RecipeQuantity(item, id), missing = RecipeShortage(item, id) };
         }) });
     }
 
@@ -235,8 +240,8 @@ public sealed partial class GameView(Catalog catalog, InventorySnapshot? invento
         .Select(item => new
         {
             name = item.Name,
-            parts = item.Components.Where(c => c.Kind == "part" && Catalog.Parts.GetValueOrDefault(c.Uid)?.Relics.Count > 0)
-                .Select(c => new { uid = c.Uid, name = c.Name, perSet = RecipeQuantity(item, c.Uid), missing = RewardBalance(c.Uid, Catalog.Parts[c.Uid]).Needed }).ToArray()
+            parts = RelicPartIds(item)
+                .Select(id => new { uid = id, name = Catalog.Parts[id].Name, perSet = RecipeQuantity(item, id), missing = RecipeShortage(item, id) }).ToArray()
         })
         .Where(frame => frame.parts.Length != 0).OrderBy(frame => frame.name, StringComparer.OrdinalIgnoreCase));
 
@@ -246,7 +251,7 @@ public sealed partial class GameView(Catalog catalog, InventorySnapshot? invento
         var known = Inventory is { Complete: true, FoundryCaptured: true } && Pending.Count == 0;
         var rewards = relic.Rewards.Values.OrderBy(r => r.Rarity switch { "Common" => 0, "Uncommon" => 1, "Rare" => 2, _ => 3 }).Select(r => {
             var part = Catalog.Parts.GetValueOrDefault(r.Uid); var slug = Market.Slug(r.Uid, r.Slug ?? part?.Slug, r.Name); var price = Market.Price(slug, total > 0)?.Sell;
-            var target = known && PartOwnershipKnown(part) ? (long?)Math.Max(0m, needed.GetValueOrDefault(r.Uid) - FoundryOutput(r.Uid)) : null;
+            var target = known ? RewardSetTarget(part, needed.GetValueOrDefault(r.Uid)) : null;
             return new { name = r.Name, uid = r.Uid, rarity = r.Rarity, chance = r.Chance, price, ducats = Market.Item(slug)?.Ducats, image = Market.Item(slug)?.Image, have = Count(r.Uid), held = Inventory?.Complete == true ? HeldStack(r.Uid) : (long?)null, perSet = PerSet(part), needed = target }; }).ToArray();
         var relicSlug = Market.Slug(null, relic.Slug, relic.Name + " Relic");
         double? Value(string refinement)
@@ -258,7 +263,7 @@ public sealed partial class GameView(Catalog catalog, InventorySnapshot? invento
             return value.HasValue ? Math.Round(value.Value, 1) : null;
         }
         return (JsonObject)J.Node(new { name = relic.Name, era = relic.Era, vaulted = relic.Vaulted, counts, image = Services.Catalog.ImageUrl(relic.Image), total, uids = relic.Uids,
-            rewards, needsCount = known ? rewards.Count(r => r.needed > r.have) : (int?)null, slug = relicSlug,
+            rewards, needsCount = known && rewards.All(r => r.needed.HasValue) ? rewards.Count(r => r.needed > r.have) : (int?)null, slug = relicSlug,
             ev = new Dictionary<string, double?> { ["Intact"] = Value("Intact"), ["Radiant"] = Value("Radiant") }, price = Market.Price(relicSlug, total > 0)?.Sell });
     }
     public JsonArray Relics(bool ownedOnly, bool sources = false)
@@ -357,34 +362,40 @@ public sealed partial class GameView(Catalog catalog, InventorySnapshot? invento
     public JsonNode Collection()
     {
         var counts = Inventory?.Counts ?? [];
+        bool setsNearConfirmed = PrimeStockConfirmed;
         int setsComplete = 0, setsStarted = 0, setsNear = 0;
         foreach (var item in Catalog.Items.Values.Where(i => i.IsPrime))
         {
             bool any = false;
             long missing = 0;
+            long missingAfterFoundry = 0;
             foreach (var part in item.Components.Where(c => c.Kind == "part"))
             {
                 var held = Count(part.Uid);
                 any |= held > 0;
-                missing += Math.Max(0, part.Count - held);
+                var gap = Math.Max(0, part.Count - held);
+                missing += gap;
+                if (setsNearConfirmed)
+                    missingAfterFoundry += (long)Math.Max(0m, gap - FoundryOutput(part.Uid));
             }
-            if (missing == 1) setsNear++;
+            if (setsNearConfirmed ? missingAfterFoundry == 1 && OwnershipKnown(item) && HasPrimeDemand(item) : missing == 1)
+                setsNear++;
             if (any && missing == 0) setsComplete++;
             else if (any) setsStarted++;
         }
         return J.Node(new { relics = counts.Where(p => Catalog.RelicUids.ContainsKey(p.Key) && p.Value > 0).Sum(p => p.Value), relicKinds = counts.Count(p => Catalog.RelicUids.ContainsKey(p.Key) && p.Value > 0),
             primeParts = counts.Where(p => p.Value > 0 && Catalog.Parts.GetValueOrDefault(Catalog.Aliases.GetValueOrDefault(p.Key) ?? p.Key)?.Name.Contains("Prime", StringComparison.Ordinal) == true).Sum(p => p.Value),
-            setsComplete, setsStarted, setsNear, modsKnown = Inventory?.Upgrades != null && Inventory.OptionalQuantitySections?.ContainsKey("RawUpgrades") == true,
+            setsComplete, setsStarted, setsNear, setsNearConfirmed, modsKnown = Inventory?.Upgrades != null && Inventory.OptionalQuantitySections?.ContainsKey("RawUpgrades") == true,
             mods = Inventory?.Mods ?? 0, stacks = counts.Count });
     }
     public JsonArray Pinned()
     {
         if (Manual.Pinned.Count == 0) return [];
-        var needed = NeededParts(); var result = new JsonArray();
+        var result = new JsonArray();
         foreach (var key in Manual.Pinned)
         {
             if (Catalog.Items.TryGetValue(key, out var it)) { var parts = Parts(it); result.Add(J.Node(new { key, kind = "item", name = it.Name, open = true, image = Services.Catalog.ImageUrl(it.Image), status = Status(it).Status, have = parts.Sum(p => Math.Min(p.Have, p.Need)), need = parts.Sum(p => p.Need), unit = "parts" })); }
-            else if (Catalog.Parts.TryGetValue(key, out var p)) result.Add(J.Node(new { key, kind = "part", name = p.Name, open = true, image = ImageFor(key), have = Count(key), need = needed.GetValueOrDefault(key), unit = "held" }));
+            else if (Catalog.Parts.TryGetValue(key, out var p)) result.Add(J.Node(new { key, kind = "part", name = p.Name, open = true, image = ImageFor(key), have = Count(key), need = RewardSetTarget(p), unit = "held" }));
             else if (Catalog.Relics.TryGetValue(key, out var relic)) result.Add(J.Node(new { key, kind = "relic", name = key + " Relic", open = true, image = Services.Catalog.ImageUrl(relic.Image), have = relic.Uids.Values.Sum(Count), need = 0, unit = "held" }));
             else if (Catalog.Crafts.FirstOrDefault(c => c.Uid == key) is { } craft) result.Add(J.Node(new { key, kind = "build", name = craft.Name, open = false, image = Services.Catalog.ImageUrl(craft.Image), have = craft.Needs.Count(n => Count(n.Uid) >= n.Count), need = craft.Needs.Count, unit = "needs met" }));
         }

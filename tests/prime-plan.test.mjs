@@ -50,6 +50,19 @@ test("No personal recommendation or shopping estimate survives pending, partial 
   }
 });
 
+test("One drop left needs an eligible set and counts only confirmed work in progress", () => {
+  const set = { ...base, queued: { barrel: 1 } };
+  assert.equal(planSet(set, data).oneLeft, true);
+  for (const patch of [{ owned: 1 }, { building: true }, { status: "mastered" },
+    { ownershipKnown: false }, { queued: { barrel: 1, bp: 1 } }])
+    assert.equal(planSet({ ...set, ...patch }, data).oneLeft, false);
+  for (const patch of [{ pending: 1 }, { heldRelics: null }]) {
+    const row = planSet(set, { ...data, ...patch });
+    assert.equal(row.remaining, 2);
+    assert.equal(row.oneLeft, false);
+  }
+});
+
 test("Duplicate display names use IDs to break set and part ties", () => {
   const parts = [
     { uid: "z", name: "Part", need: 1, have: 0 },

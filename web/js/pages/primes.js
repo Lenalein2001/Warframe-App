@@ -4,8 +4,7 @@ import { orderSets, planSet } from "../prime-plan.mjs";
 
 const defaults = { q: "", show: "all", sort: "suggested", category: "", held: false, unvaulted: false, unmastered: false, tracked: false };
 const filters = { ...defaults };
-const options = [["all","All sets"],["near","One part left"],["started","In progress"],["complete","All parts held"],["missing","No parts held"]];
-const left = r => Math.max(0, r.need - r.have);
+const options = [["all","All sets"],["near","One part short"],["started","In progress"],["complete","All parts held"],["missing","No parts held"]];
 function relics(set, part) {
   const frame = set.category === "Warframes";
   const query = new URLSearchParams(frame ? { frame: set.name } : { equipment: set.uid });
@@ -25,10 +24,10 @@ function recipe(set) {
   return parts.length ? `<div class="prime-recipe"><strong>Per set</strong> ${parts.join(" ")}</div>` : "";
 }
 
-function missingPart(set, { part, gap, queued, missing, held }) {
+function missingPart(set, { part, queued, missing, held }) {
   const name = partName(set, part);
   const source = missing && (held || part.relics?.find(r => !r.vaulted) || part.relics?.[0]);
-  return `<li><div class="prime-part"><button class="item-link" type="button" data-detail="${esc(part.uid)}">${esc(name)} - ${fmt(gap)} short</button>
+  return `<li><div class="prime-part"><button class="item-link" type="button" data-detail="${esc(part.uid)}">${esc(name)}${missing ? " - " + fmt(missing) + " short" : ""}</button>
     ${queued ? `<span class="pill">${fmt(queued)} in Foundry</span>` : ""}
     ${source ? `<a class="route-link" href="${relics(set, part)}" aria-label="Compare relics for ${esc(part.name)}">Compare relics</a>` : ""}</div>
     ${source ? `<div class="prime-source"><button type="button" class="route-link" data-relic="${esc(source.relic)}">${esc(source.relic)}${held ? " " + esc(held.refinement) : ""}</button>
@@ -36,10 +35,10 @@ function missingPart(set, { part, gap, queued, missing, held }) {
 }
 
 function setCard(row, data, tracked) {
-  const { set: r, parts, cost, target, best, remaining } = row;
+  const { set: r, parts, cost, target, best, oneLeft } = row;
   const progress = !data.inventoryKnown ? "Awaiting inventory" : r.complete ? "All parts held" : `${fmt(r.have)} of ${fmt(r.need)} parts held`;
   const status = [r.category, r.owned ? "Owned" : r.building ? "In Foundry" : "", r.status === "mastered" ? "Mastered" : r.status === "leveling" ? "Leveling" : "", r.vaulted ? "Vaulted" : ""].filter(Boolean);
-  const badge = target && best ? (remaining === 1 ? "One drop left" : "Relic held") : "";
+  const badge = target && best ? (oneLeft ? "One drop left" : "Relic held") : "";
   const list = rows => `<ul>${rows.map(p => missingPart(r, p)).join("")}</ul>`;
   return `<article class="card prime-set${badge ? " prime-match" : ""}">
     <div class="prime-heading">${r.image ? art(r.image,"sm") : ""}<div class="grow">
@@ -111,7 +110,7 @@ export default {
       ${data.inventoryKnown && !data.pending && !confirmed ? '<p class="callout info">Relic suggestions need a verified inventory and Foundry sync.</p>' : ""}
       <div class="catalog-tools prime-tools"><label>Search<input type="search" data-search placeholder="Set or part" aria-label="Search sets or parts" value="${esc(filters.q)}"></label>
       <label>Category<select aria-label="Equipment type" data-category><option value="">All categories</option>${categories.map(c => `<option${filters.category === c ? " selected" : ""}>${esc(c)}</option>`).join("")}</select></label>
-      <label>Progress <select data-progress ${data.inventoryKnown ? "" : "disabled"}>${options.map(([v,t])=>`<option value="${v}"${v === filters.show ? " selected" : ""}>${t}</option>`).join("")}</select></label>
+      <label>Progress <select data-progress ${data.inventoryKnown ? "" : "disabled"}>${options.map(([v,t])=>`<option value="${v}"${v === filters.show ? " selected" : ""}>${v === "near" && confirmed ? "One drop left" : t}</option>`).join("")}</select></label>
       <label>Sort by<select data-order>${sorts.map(([v,t]) => `<option value="${v}"${filters.sort === v ? " selected" : ""}>${t}</option>`).join("")}</select></label>
       </div><div class="toolbar catalog-scope prime-scope">
       ${[["held","Relic in stock"],["tracked","On farming board"],["unvaulted","Unvaulted"],["unmastered","Not mastered"]].map(([v,t])=>`<label class="check"><input type="checkbox" data-filter="${v}"${filters[v] ? " checked" : ""}${v === "unmastered" && !data.masteryKnown || v === "held" && !confirmed ? " disabled" : ""}>${t}</label>`).join("")}
@@ -126,10 +125,10 @@ export default {
         orderedBy = filters.sort;
         sets.sort(orderSets(orderedBy, data.inventoryKnown));
       }
-      const rows = sets.filter(({set:r, text, best}) => (!filters.category || filters.category === r.category) &&
+      const rows = sets.filter(({set:r, text, best, oneLeft}) => (!filters.category || filters.category === r.category) &&
         (!filters.held || best) && (!filters.tracked || tracked.has(r.uid)) && (!filters.unvaulted || !r.vaulted) &&
         (!filters.unmastered || r.status !== "mastered") && (!q || text.includes(q)) &&
-        (!data.inventoryKnown || filters.show === "all" || filters.show === "near" && left(r) === 1 || filters.show === "started" && r.have > 0 && !r.complete ||
+        (!data.inventoryKnown || filters.show === "all" || filters.show === "near" && oneLeft || filters.show === "started" && r.have > 0 && !r.complete ||
          filters.show === "complete" && r.complete || filters.show === "missing" && !r.have));
       el("[data-count]").textContent = `${fmt(rows.length)} ${rows.length === 1 ? "set" : "sets"}`;
       el("[data-reset]").disabled = Object.keys(defaults).every(k => filters[k] === defaults[k]);

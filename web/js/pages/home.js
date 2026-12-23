@@ -179,7 +179,7 @@ function collection(S) {
   const c = S.collection || {};
   const recorded = S.inventoryKnown;
   return `<div class="tiles">
-    <a class="tile" href="#primes?progress=near"><b>${recorded ? fmt(c.setsNear) : "Unknown"}</b><span>one part left</span></a>
+    <a class="tile" href="#primes?progress=near"><b>${recorded ? fmt(c.setsNear) : "Unknown"}</b><span>${c.setsNearConfirmed ? "one drop left" : "one part short"}</span></a>
     <a class="tile" href="#primes?progress=started"><b>${recorded ? fmt(c.setsStarted) : "Unknown"}</b><span>sets in progress</span></a>
     <a class="tile" href="#primes?progress=complete"><b>${recorded ? fmt(c.setsComplete) : "Unknown"}</b><span>all parts held</span></a>
     <div class="tile"><b>${recorded ? fmt(c.primeParts) : "Unknown"}</b><span>prime parts held</span></div>

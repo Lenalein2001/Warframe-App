@@ -69,7 +69,7 @@ function targetDrops(hits, needsKnown, owned, refinement) {
   }).join("")}</ul>`;
 }
 
-function rewardLine(reward, highlight, known, synced, refinement) {
+function rewardLine(reward, highlight, known, synced, refinement, shortage = rewardShortage(reward)) {
   const name = esc(reward.name);
   const details = [esc(reward.rarity || "Unknown rarity")];
   if (refinement) {
@@ -79,8 +79,7 @@ function rewardLine(reward, highlight, known, synced, refinement) {
   }
   if (known && reward.held != null) details.push(`${fmt(reward.held)} held`);
   if (reward.perSet > 0) details.push(`${fmt(reward.perSet)} per set`);
-  const shortage = synced ? rewardShortage(reward) : null;
-  if (shortage > 0) details.push(`<strong>${fmt(shortage)} needed</strong>`);
+  if (synced && shortage > 0) details.push(`<strong>${fmt(shortage)} needed</strong>`);
   return `<li>${highlight ? `<mark>${name}</mark>` : name} - ${details.join(", ")}</li>`;
 }
 
@@ -251,7 +250,8 @@ export default {
           ${r.ev.Radiant != null || r.ev.Intact != null ? `<span title="Expected platinum from priced rewards">${plat(r.ev.Radiant)} radiant / ${plat(r.ev.Intact)} intact</span>` : ""}
           <button type="button" class="ghost relic-copy" data-copy-name="${esc(r.name)}" aria-label="Copy name of ${esc(r.name)}">Copy name</button></div>
           <details${st.showRewards || rewardHits.size && !spotlight.length ? " open" : ""}><summary>Rewards (${r.rewards.length})${rewardHits.size ? ` / ${rewardHits.size} matching` : ""}</summary>
-          <ul>${r.rewards.map(x => rewardLine(x, rewardHits.has(x), known, canRankOdds, st.refinement)).join("")}</ul></details></article>`;
+          <ul>${r.rewards.map(x => rewardLine(x, rewardHits.has(x), known, canRankOdds, st.refinement,
+            hits.find(hit => hit.reward === x)?.missing)).join("")}</ul></details></article>`;
       }).join("") || `<div class="empty">${st.equipment && !data.equipment ? "This equipment is unavailable in the catalog."
         : (st.open || st.tracked) && !rotation?.available ? "The active fissure filter needs a schedule."
         : st.tracked && !missions.some(f => f.tracked) ? 'No tracked fissures are open. <a href="#fissures">View tracking filter</a>'
