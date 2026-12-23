@@ -23,8 +23,11 @@ s = (root/'src/Services/CompanionRuntime.cs').read_text(encoding='utf-8')
 g = s[s.index('public JsonNode Get('):s.index('public async Task<JsonNode> Post(')]
 p = s[s.index('public async Task<JsonNode> Post('):]
 routes = {'GET': set(re.findall(r'"([a-z/-]+)"\s*=>',g)) | set(re.findall(r'path == "([a-z/-]+)"',g)) | {'art'}, 'POST': set(re.findall(r'case "([a-z/-]+)":',p))}
-for method, expected in manifest['routes'].items():
-    missing = set(expected) - routes[method]
+for method, handlers in routes.items():
+    expected = set(manifest['routes'][method])
+    missing = expected - handlers
     assert not missing, f'Missing {method} handlers: {sorted(missing)}'
+    unlisted = handlers - expected
+    assert not unlisted, f'Unlisted {method} handlers: {sorted(unlisted)}'
 assert not list((root/'src').rglob('*.rs')), 'Retired source still present.'
 print(f'Preserved {len(actual)} frontend files and {sum(map(len,manifest["routes"].values()))} API routes.')

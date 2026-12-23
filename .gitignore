@@ -21,6 +21,7 @@ codex-clipboard-*
 *.ppm
 /frames/
 ocr-samples/
+ocr-reward-names/
 /src/**/bin/
 /src/**/obj/
 /tests/**/bin/
