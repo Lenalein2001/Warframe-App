@@ -37,6 +37,23 @@ internal static class RewardSampleStoreTests
                 Price(reloaded.Screen("first", "id1")) == 42 && Price(reloaded.Screen("first", "newest")) == 77,
                 "History did not evict only the oldest row and refresh the matching screen");
         }));
+        test("A busy day keeps more than 300 reward screens and expires each at the rolling cutoff", () => Run(root =>
+        {
+            var store = new StateStore(Path.Combine(root, "fixture.db"));
+            var now = Math.Floor(J.Now);
+            var cutoff = now - 86400;
+            store.Write("reward-history", Enumerable.Range(0, 300).Select(i => new
+            {
+                id = "day" + i, account = "first", t = cutoff + i + 30, drops = new[] { new { uid = "/Part" } }
+            }).ToArray());
+            var history = new RewardHistory(store);
+            history.Record(J.Node(new { t = now, screenId = "new", items = new[] { new { uid = "/Part" } } }), "first");
+            history = new RewardHistory(store);
+            Check(J.N(history.LastDay("first", now + 30), "screens") == 301 &&
+                J.N(history.LastDay("first", now + 31), "screens") == 300 &&
+                J.A(history.Read("first", cutoff + 31, now + 31), "entries").Count() == 300,
+                "The old screen limit or day boundary dropped a recent reward");
+        }));
         test("PNG counting sees files added or moved between calls and ignores unfinished samples", () => Run(root =>
         {
             var directory = Directory.CreateDirectory(Path.Combine(root, "ocr-reward-names")).FullName;

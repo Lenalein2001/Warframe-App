@@ -392,6 +392,29 @@ internal static class MissionRefreshTests
                 throw new Exception("Duplicate notifications added extra history");
         });
 
+        test("Mission refresh matches a blueprint by inventory ID without adding another read or projected copy", () =>
+        {
+            using var fixture = new Fixture();
+            const string item = "/Recipes/FixtureBlueprint";
+            var prior = Capture(100).Snapshot with { Complete = true };
+            prior.Counts[item] = 3;
+            fixture.Store.Commit(prior);
+            var next = Capture(200);
+            next.Snapshot.Counts[item] = 4;
+            var runtime = fixture.Runtime;
+            runtime.History.Record(J.Node(new { t = 150, screenId = "mission", cards = 2, items = new[]
+            {
+                new { uid = "/Part", inventoryUid = item, name = "Fixture Blueprint", score = 1 },
+                new { uid = "/Other", inventoryUid = "/Other", name = "Other Part", score = 1 }
+            }}), "fixture");
+            fixture.StartBlockedRead(() => next, nextSync: 200);
+            fixture.FinishRead();
+            Wait(() => fixture.Store.CurrentMetadata(Account)?.SourceTimestamp == 200, "The mission sync did not finish");
+            var row = J.A(runtime.Get("history", new Dictionary<string, string>()), "entries").Single();
+            if (J.S(row, "picked") != "/Part" || !J.B(row["automatic"]) || fixture.Attempts != 1 ||
+                runtime.View().HeldStack(item) != 4 || fixture.Store.HasPending("fixture"))
+                throw new Exception("The confirmed blueprint was missed or applied twice");
+        });
         test("Mission refresh limits rechecks when the inventory stays unchanged", () =>
         {
             using var fixture = new Fixture();

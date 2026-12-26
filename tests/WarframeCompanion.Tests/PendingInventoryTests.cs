@@ -109,9 +109,12 @@ internal static class PendingInventoryTests
             var gun = J.A(report, "items").Single(row => J.S(row, "uid") == "/Gun");
             Check(J.B(report["masteryKnown"]) && !J.B(report["inventoryKnown"]) && J.N(gun, "rank") == 20 &&
                 !J.B(gun["ownershipKnown"]), "A profile gave the wrong rank or invented equipment ownership");
-            f.Screen((long)Math.Ceiling(J.Now));
-            Check(J.N(f.Get("history")["session"], "screens") == 1 &&
-                JsonNode.DeepEquals(f.Get("history")["session"], f.Get("state")["session"]), "Overview reward session diverged from history");
+            f.Screen(f.At - 60);
+            var history = f.Query("history", "hours", "24")["session"];
+            var summary = f.Get("state")["session"];
+            Check(J.N(history, "screens") == 1 && J.N(summary, "screens") == 1 &&
+                J.N(history, "revision") == J.N(summary, "revision") && J.N(history, "bestValue") == J.N(summary, "bestValue"),
+                "The daily reward summary diverged from history before the first sync");
         });
         test("Overview counts one of two required Prime parts and waits for inventory before counting a reward", () =>
         {
@@ -447,6 +450,139 @@ internal static class PendingInventoryTests
             Check(!J.A(fixture.Get("primes/overview"), "tracked").Any(), "Prime board membership leaked across accounts");
             fixture.Switch("first");
             Review("done");
+        });
+        test("Overview includes every reward screen from the last 24 hours across restarts", () =>
+        {
+            using var f = new Fixture();
+            f.Scan(f.At - 86460);
+            var oldest = f.Scan(f.At - 86340);
+            f.Pick(oldest, "/Alt");
+            for (var i = 1; i <= 40; i++) f.Scan(f.At - 3600 + i * 30);
+            f.Restart();
+            var history = f.Query("history", "hours", "24");
+            var rows = J.A(history, "entries").ToArray();
+            Check(rows.Length == 41 && J.S(rows.Last(), "id") == oldest && J.S(rows.Last(), "picked") == "/Alt",
+                "The daily view lost an earlier pick or included yesterday's expired screen");
+            Check(JsonNode.DeepEquals(history["entries"], f.Get("overview/details")["history"]?["entries"]) &&
+                J.N(f.Get("state")["session"], "screens") == 41, "Overview and daily history disagree");
+            f.Switch("second");
+            Check(!J.A(f.Get("overview/details")["history"], "entries").Any(), "Another account saw the first account's daily rewards");
+        });
+        test("Inventory gains annotate offered rewards once even when already owned", () =>
+        {
+            using var f = new Fixture();
+            f.Import(f.At - 120, reward: 7, verified: true);
+            var id = f.Scan(f.At - 80);
+            Check(J.B(f.History.Single()["awaitingSync"]), "The pending match was shown as a missed pick");
+            f.Restart();
+            f.Import(f.At - 40, reward: 8, material: 11, verified: true);
+            void Confirm()
+            {
+                var row = f.History.Single();
+                Check(J.S(row, "id") == id && J.S(row, "picked") == "/Reward" && J.B(row["automatic"]) && !J.B(row["awaitingSync"]),
+                    "A newly acquired copy of an existing part was not matched to its offer");
+                Check(f.View.HeldStack("/Reward") == 8 && f.Raw!.Counts["/Reward"] == 8 && f.View.Pending.Count == 0,
+                    "A synced reward was added to the inventory twice");
+            }
+            Confirm();
+            f.Import(f.At - 40, reward: 8, material: 11, verified: true);
+            f.Restart();
+            Confirm();
+            Reject(() => f.Send("rewards/pick", J.Node(new { id, accountKey = "first", previous = (string?)null, uid = "/Alt" })),
+                "A stale picker replaced a synced reward");
+            f.Send("rewards/pick", J.Node(new { id, accountKey = "first", previous = "/Reward", uid = (string?)null }));
+            f.Restart();
+            f.Import(f.At - 10, reward: 9, verified: true);
+            Check(J.S(f.History.Single(), "picked") == null && f.View.Pending.Count == 0 && f.View.HeldStack("/Reward") == 9,
+                "A manual clear was undone or changed the confirmed quantity");
+        });
+        test("Automatic picks require two verified, complete syncs around the reward", () =>
+        {
+            using var f = new Fixture();
+            f.Scan(f.At - 200);
+            f.Import(f.At - 180, reward: 1, verified: true);
+            f.Scan(f.At - 160);
+            f.Import(f.At - 180, reward: 2, verified: true);
+            f.Import(f.At - 170, reward: 2, verified: true);
+            f.Import(f.At - 140, reward: 2, complete: false, verified: true);
+            Check(f.History.Length == 2 && f.History.All(r => J.S(r, "picked") == null), "A first, duplicate, early or partial sync supplied a pick");
+            f.Import(f.At - 120, reward: 2);
+            f.Scan(f.At - 90);
+            f.Import(f.At - 30, reward: 3, verified: true);
+            Check(f.History.Length == 3 && f.History.All(r => J.S(r, "picked") == null), "An unverified sync was used as the new or previous count");
+        });
+        test("Competing reward gains and shared offers stay unpicked", () =>
+        {
+            using var f = new Fixture();
+            f.Import(f.At - 160, verified: true);
+            f.Scan(f.At - 140);
+            f.Import(f.At - 120, reward: 1, alternate: 1, verified: true);
+            f.Scan(f.At - 90);
+            f.Scan(f.At - 60);
+            f.Import(f.At - 30, reward: 2, alternate: 1, verified: true);
+            Check(f.History.Length == 3 && f.History.All(r => J.S(r, "picked") == null),
+                "An ambiguous inventory delta was assigned to an offer or spent on two screens");
+        });
+        test("Missing cards and uncertain OCR stay available for manual review", () =>
+        {
+            using var f = new Fixture();
+            f.Import(f.At - 150, verified: true);
+            f.UncertainScan(f.At - 130, 2, 1);
+            f.Import(f.At - 100, reward: 1, verified: true);
+            f.UncertainScan(f.At - 70, 1, .85);
+            f.Import(f.At - 50, reward: 2, verified: true);
+            Check(f.History.Length == 2 && f.History.All(row => row["picked"] == null && !J.B(row["awaitingSync"])),
+                "Unreliable OCR was used to infer a pick");
+        });
+        test("A single sync distinguishes multiple relic rewards and the two Forma quantities", () =>
+        {
+            using var f = new Fixture();
+            f.Import(f.At - 160, reward: 3, verified: true);
+            var forma = f.Scan(f.At - 120, ("/Reward", "Forma Blueprint"), ("/Reward", "2X Forma Blueprint"));
+            var part = f.Scan(f.At - 80, ("/Alt", "Alternate"), ("/Metal", "Metal"));
+            f.Import(f.At - 40, reward: 5, alternate: 1, verified: true);
+            var picks = f.History.ToDictionary(row => J.S(row, "id")!);
+            Check(J.S(picks[forma], "picked") == "/Reward#2" && J.S(picks[part], "picked") == "/Alt" &&
+                picks.Values.All(row => J.B(row["automatic"])), "The same sync mixed up two screens or the number of Forma");
+            Check(f.View.HeldStack("/Reward") == 5 && f.View.HeldStack("/Alt") == 1 && f.View.Pending.Count == 0,
+                "Multiple inferred picks changed the synced totals");
+        });
+        test("Manual selections take priority and matching stays with the original account", () =>
+        {
+            using var f = new Fixture();
+            f.Import(f.At - 150, verified: true);
+            var screen = f.Scan(f.At - 120);
+            f.Switch("second");
+            f.Import(f.At - 150, reward: 3, verified: true);
+            f.Import(f.At - 90, reward: 4, verified: true);
+            Check(f.History.Length == 0, "A foreign screen appeared during inventory sync");
+            f.Switch("first");
+            Check(J.S(f.History.Single(), "picked") == null, "Another account's gain inferred a pick on the original screen");
+            f.Pick(screen, "/Alt");
+            f.Import(f.At - 60, reward: 1, verified: true);
+            var row = f.History.Single();
+            Check(J.S(row, "picked") == "/Alt" && !J.B(row["automatic"]) && f.View.Pending.Count == 0,
+                "Matching replaced a manual pick or left it pending past a covering sync");
+        });
+        test("Duplicate offers and manual picks consume each confirmed gain just once", () =>
+        {
+            using var f = new Fixture();
+            f.Import(f.At - 150, verified: true);
+            var first = f.Scan(f.At - 140);
+            f.Pick(first, "/Reward");
+            f.Scan(f.At - 130);
+            f.Import(f.At - 110, reward: 1, verified: true);
+            Check(f.History.Count(e => J.S(e, "picked") != null) == 1, "A manual pick was spent again");
+            var repeated = f.Scan(f.At - 85, ("/Alt", "Alternate"), ("/Alt", "Alternate"));
+            f.Import(f.At - 70, reward: 1, alternate: 1, verified: true);
+            Check(f.History.Any(e => J.S(e, "id") == repeated && J.S(e, "picked") == "/Alt" && J.B(e["automatic"])),
+                "Two identical offered cards prevented an unambiguous pick");
+            f.Pick(repeated, null);
+            f.Scan(f.At - 55);
+            f.Scan(f.At - 40);
+            f.Import(f.At - 20, reward: 3, alternate: 1, verified: true);
+            Check(f.History.Count(e => J.B(e["automatic"])) == 2 && f.View.HeldStack("/Reward") == 3,
+                "Two identical gains were not reconciled against two separate screens");
         });
         test("Double Forma shares an inventory ID with single Forma and reconciles once", () =>
         {
@@ -859,6 +995,19 @@ internal static class PendingInventoryTests
             new { name = "2X Forma Blueprint", uid = "/Reward" }
         } }), account);
 
+        internal void UncertainScan(long time, int cards, double score) =>
+            runtime.History.Record(J.Node(new { t = time, screenId = "scan-" + time, cards,
+                items = new[] { new { name = "Reward", uid = "/Reward", score, slot = 0 } } }), account);
+
+        internal string Scan(long time, params (string Uid, string Name)[] offers)
+        {
+            if (offers.Length == 0) offers = [("/Reward", "Reward"), ("/Alt", "Alternate")];
+            var screenId = "scan-" + time;
+            var items = offers.Select((offer, slot) => new { name = offer.Name, uid = offer.Uid, inventoryUid = offer.Uid, score = 1, slot }).ToArray();
+            runtime.History.Record(J.Node(new { t = time, screenId, cards = items.Length, items }), account);
+            return screenId;
+        }
+
         internal string Screen(long time, string? screenId = null)
         {
             runtime.History.Record(J.Node(new { t = time, screenId, items = new[] { new { name = "Reward", uid = "/Reward" }, new { name = "Alternate", uid = "/Alt" } } }), account);
@@ -872,7 +1021,8 @@ internal static class PendingInventoryTests
         internal void Built(JsonNode build) => Post("foundry/built", build.DeepClone());
 
         internal void Import(double? time, int reward = 0, int alternate = 0, int material = 0, int guns = 0, bool inFoundry = false,
-            bool complete = true, int jobs = 1, bool unknownCompletion = false, bool includeWeapons = true, bool includeFoundry = true, int xp = 0)
+            bool complete = true, int jobs = 1, bool unknownCompletion = false, bool includeWeapons = true, bool includeFoundry = true, int xp = 0,
+            bool verified = false)
         {
             var body = (JsonObject)JsonSerializer.SerializeToNode(new
             {
@@ -884,6 +1034,7 @@ internal static class PendingInventoryTests
                 LongGuns = Enumerable.Repeat(new { ItemType = "/Gun" }, guns),
                 PendingRecipes = Enumerable.Repeat(new { ItemType = "/Blueprint", CompletionDate = unknownCompletion ? (long?)null : At - 120 }, inFoundry ? jobs : 0)
             })!;
+            if (verified) body["AccountId"] = account;
             if (!time.HasValue) body.Remove("LastInventorySync");
             if (!complete) body.Remove("XPInfo");
             if (!includeWeapons) body.Remove("LongGuns");

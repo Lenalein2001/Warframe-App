@@ -6,14 +6,39 @@ namespace WarframeCompanion.Services;
 
 public sealed partial class CompanionRuntime
 {
-    private JsonNode RewardSelections(string? owner)
+    private CommitResult CommitInventory(InventorySnapshot snapshot, CancellationToken cancellation, WatchedExport? export = null)
     {
-        var history = History.Read(owner, Started);
+        lock (sync)
+        {
+            RewardWindow? window = null;
+            if (snapshot is { Complete: true, IdentityVerified: true, SourceTimestamp: { } through } &&
+                Active is { } account && (account.Id ?? account.Key) == snapshot.AccountId &&
+                through <= J.Now + 1)
+            {
+                var offers = History.Offers(account.Key, through - RewardHistory.DaySeconds, through);
+                if (offers.Length > 0) window = new(account.Key, snapshot.AccountId, offers);
+            }
+            return snapshots.Commit(snapshot, cancellation, export, window);
+        }
+    }
+
+    private JsonNode RewardSelections(string? owner, InventorySnapshot? inventory, bool lastDay)
+    {
+        var now = J.Now;
+        var history = lastDay ? History.Read(owner, now - RewardHistory.DaySeconds, now) : History.Read(owner, Started);
         history["accountKey"] = owner;
         if (owner == null) return history;
         var rows = J.A(history, "entries").Where(e => J.S(e, "account") == owner).ToArray();
-        var selected = snapshots.Picks(owner, rows.Select(e => J.S(e, "id")!).ToArray());
-        foreach (var row in rows) row["picked"] = selected.GetValueOrDefault(J.S(row, "id")!);
+        var automatic = new HashSet<string>();
+        var selected = snapshots.Picks(owner, rows.Select(e => J.S(e, "id")!).ToArray(), automatic);
+        foreach (var row in rows)
+        {
+            var id = J.S(row, "id")!;
+            row["picked"] = selected.GetValueOrDefault(id);
+            row["automatic"] = automatic.Contains(id);
+            row["awaitingSync"] = !selected.ContainsKey(id) && J.B(row["complete"]) &&
+                inventory is { Complete: true, IdentityVerified: true, SourceTimestamp: { } at } && J.D(row["t"]) > at;
+        }
         return history;
     }
 

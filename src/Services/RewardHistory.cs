@@ -1,9 +1,12 @@
 using System.Text.Json.Nodes;
+using WarframeCompanion.Persistence;
 
 namespace WarframeCompanion.Services;
 
 public sealed class RewardHistory(StateStore store)
 {
+    internal const int DaySeconds = 24 * 60 * 60;
+    private long revision;
     // The catalog uses the same item ID for single and double Forma.
     // Keep the choice distinct without changing the inventory's item ID.
     internal static int Quantity(JsonNode drop) => J.S(drop, "name") switch
@@ -68,10 +71,18 @@ public sealed class RewardHistory(StateStore store)
                 index = next.Count - 1;
             }
             var id = existing == null ? screen ?? Guid.NewGuid().ToString("N") : Id(existing);
-            var entry = J.Node(new { id, t = J.D(existing?["t"]) ?? time, drops, best = J.S(result, "best"), account });
+            // A partial screen may hide a second matching gain. Keep it
+            // available for review without treating it as reliable evidence.
+            var complete = J.N(result, "cards") == drops.Length &&
+                J.A(result, "items").All(i => J.D(i["score"]) >= .9);
+            var entry = J.Node(new { id, t = J.D(existing?["t"]) ?? time, drops, best = J.S(result, "best"), account, complete });
             if (existing == null) next.Add(entry); else next[index] = entry;
-            while (next.Count > 300) next.RemoveAt(0);
+            // Retain a busy day's screens even across account switches.
+            // Bound the file if the local clock jumps or timestamps are bad.
+            var cutoff = J.Now - DaySeconds;
+            while (next.Count > 300 && (next.Count > 2048 || J.D(next[0]?["t"]) < cutoff)) next.RemoveAt(0);
             store.Write("reward-history", next); rows = next;
+            revision++;
         }
     }
     private static string Id(JsonNode row) => J.S(row, "id") ?? "legacy-" + BitConverter.DoubleToInt64Bits(J.D(row["t"]) ?? 0).ToString("X16");
@@ -80,31 +91,47 @@ public sealed class RewardHistory(StateStore store)
     {
         lock (sync) return rows.OfType<JsonNode>().FirstOrDefault(e => J.S(e, "account") == account && Id(e) == id)?.DeepClone();
     }
-    private static JsonNode SessionTotals(IEnumerable<JsonNode?> entries, double since)
+    internal RewardScreen[] Offers(string owner, double after, double through)
+    {
+        lock (sync)
+            return rows.OfType<JsonNode>().Where(e => J.S(e, "account") == owner &&
+                J.D(e["t"]) is { } t && t > after && t <= through)
+                .Select(e => new RewardScreen(Id(e), J.D(e["t"])!.Value, J.B(e["complete"]),
+                    J.A(e, "drops").Select(d => new RewardOffer(PickKey(d)!,
+                        J.S(d, "inventoryUid") ?? J.S(d, "uid")!, Quantity(d))).Distinct().ToArray())).ToArray();
+    }
+
+    private JsonNode SessionTotals(IEnumerable<JsonNode?> entries, double since, double until)
     {
         int screens = 0; long bestValue = 0;
-        foreach (var row in entries.Where(e => J.D(e?["t"]) >= since))
+        foreach (var row in entries.Where(e => J.D(e?["t"]) is { } t && t >= since && t <= until))
         {
             screens++;
             bestValue = checked(bestValue + J.A(row, "drops").Select(d => J.N(d, "price")).DefaultIfEmpty().Max());
         }
-        return J.Node(new { since, screens, bestValue });
+        return J.Node(new { since, screens, bestValue, revision });
     }
-    public JsonNode Session(string? account, double since)
+    public JsonNode LastDay(string? account, double now)
     {
-        lock (sync) return SessionTotals(rows.Where(e => J.S(e, "account") == account), since);
+        lock (sync) return SessionTotals(rows.Where(e => J.S(e, "account") == account), now - DaySeconds, now);
     }
-    public JsonNode Read(string? account, double since)
+    public JsonNode Read(string? account, double since, double? until = null)
     {
         lock (sync)
         {
             var selected = rows.Where(e => J.S(e, "account") == account).ToArray();
-            var result = J.Node(new { entries = selected.Reverse().Take(40), session = SessionTotals(selected, since) });
+            var entries = until is { } end
+                ? selected.Where(e => J.D(e?["t"]) is { } t && t >= since && t <= end).OrderByDescending(e => J.D(e?["t"]))
+                : selected.Reverse().Take(40);
+            var result = J.Node(new { entries, session = SessionTotals(selected, since, until ?? double.MaxValue) });
             foreach (var row in J.A(result, "entries"))
             {
                 row["id"] = Id(row);
                 foreach (var drop in J.A(row, "drops"))
+                {
+                    drop["quantity"] = Quantity(drop);
                     if (Quantity(drop) > 1) drop["pickKey"] = PickKey(drop);
+                }
             }
             return result;
         }

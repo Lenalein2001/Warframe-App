@@ -65,17 +65,22 @@ public sealed partial class SnapshotStore
         return cmd.ExecuteScalar() != null;
     }
 
-    public Dictionary<string,string> Picks(string owner, string[] ids)
+    public Dictionary<string,string> Picks(string owner, string[] ids, ISet<string>? automatic = null)
     {
         var picks = new Dictionary<string,string>();
         if (ids.Length == 0) return picks;
         using var db = Open();
         using var cmd = db.CreateCommand();
         var parameters = ids.Select((id, i) => cmd.Parameters.AddWithValue("$p" + i, "pick:" + id).ParameterName).ToArray();
-        cmd.CommandText = $"SELECT token,uid FROM inventory_actions WHERE owner=$owner AND uid IS NOT NULL AND token IN ({string.Join(',', parameters)})";
+        cmd.CommandText = $"SELECT token,uid,automatic FROM inventory_actions WHERE owner=$owner AND uid IS NOT NULL AND token IN ({string.Join(',', parameters)})";
         cmd.Parameters.AddWithValue("$owner", owner);
         using var rows = cmd.ExecuteReader();
-        while (rows.Read()) picks[rows.GetString(0)[5..]] = rows.GetString(1);
+        while (rows.Read())
+        {
+            var id = rows.GetString(0)[5..];
+            picks[id] = rows.GetString(1);
+            if (rows.GetBoolean(2)) automatic?.Add(id);
+        }
         return picks;
     }
 
@@ -112,7 +117,7 @@ public sealed partial class SnapshotStore
             INSERT INTO inventory_actions(owner,inventory_account,token,event_time,uid,settled,effects)
             VALUES ($owner,$account,$token,$t,$uid,
                 $historical AND EXISTS(SELECT 1 FROM current_snapshots c JOIN snapshots s ON s.id=c.snapshot_id WHERE c.account=$account AND s.source_time >= $t),$effects)
-            ON CONFLICT(owner,token) DO UPDATE SET uid=excluded.uid,
+            ON CONFLICT(owner,token) DO UPDATE SET uid=excluded.uid,automatic=0,
                 settled=MAX(settled,excluded.settled),effects=CASE WHEN MAX(settled,excluded.settled)=1 THEN '[]' ELSE excluded.effects END;
             """;
         cmd.ExecuteNonQuery();

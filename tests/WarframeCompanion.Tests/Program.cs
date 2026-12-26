@@ -171,6 +171,29 @@ Test("Newer database schema fails closed", () =>
     Throws<InventoryException>(() => new SnapshotStore(file));
 });
 
+Test("Existing v3 reward choices stay manual and retain their pending effects", () =>
+{
+    var path = Path.Combine(temp, Guid.NewGuid() + ".sqlite");
+    var store = new SnapshotStore(path);
+    store.Commit(Snapshot(100));
+    store.SaveAction("test", "test", "pick:old", 150, "/P", [new("stack", "/P", 1)]);
+    using (var db = new SqliteConnection($"Data Source={path};Pooling=False"))
+    {
+        db.Open();
+        using var command = db.CreateCommand();
+        command.CommandText = "ALTER TABLE inventory_actions DROP COLUMN automatic; PRAGMA user_version=3;";
+        command.ExecuteNonQuery();
+    }
+    store = new(path);
+    var automatic = new HashSet<string>();
+    Equal("/P", store.Picks("test", ["old"], automatic)["old"]);
+    Equal(0, automatic.Count);
+    Equal(1L, store.Working("test", "test").Pending.Single().Effects.Single().Change);
+    store.Commit(Snapshot(200, 6));
+    Equal(false, store.HasPending("test"));
+    Equal("/P", store.Picks("test", ["old"])["old"]);
+});
+
 Test("Inventory comparison retains the confirmed baseline across v1 migration, restart and rejected observations", () =>
 {
     var path = Path.Combine(temp, Guid.NewGuid() + ".sqlite");

@@ -29,7 +29,7 @@ public sealed partial class SnapshotStore
         version.Transaction = transaction;
         version.CommandText = "PRAGMA user_version";
         var schema = Convert.ToInt32(version.ExecuteScalar(), CultureInfo.InvariantCulture);
-        if (schema > 3) throw new InventoryException("Database was created by a newer engine; refusing to modify it.");
+        if (schema > 4) throw new InventoryException("Database was created by a newer engine; refusing to modify it.");
         if (schema == 0)
         {
             using var cmd = db.CreateCommand();
@@ -86,6 +86,16 @@ public sealed partial class SnapshotStore
                 """;
             upgrade.ExecuteNonQuery();
         }
+        if (schema < 4)
+        {
+            using var upgrade = db.CreateCommand();
+            upgrade.Transaction = transaction;
+            upgrade.CommandText = """
+                ALTER TABLE inventory_actions ADD COLUMN automatic INTEGER NOT NULL DEFAULT 0;
+                PRAGMA user_version=4;
+                """;
+            upgrade.ExecuteNonQuery();
+        }
         transaction.Commit();
     }
 
@@ -99,7 +109,8 @@ public sealed partial class SnapshotStore
         return db;
     }
 
-    public CommitResult Commit(InventorySnapshot snapshot, CancellationToken cancellation = default, WatchedExport? export = null)
+    public CommitResult Commit(InventorySnapshot snapshot, CancellationToken cancellation = default, WatchedExport? export = null,
+        RewardWindow? rewards = null)
     {
         InventoryParser.ValidateAccount(snapshot.AccountId);
         if (snapshot.SchemaVersion != 1) throw new InventoryException("Unsupported snapshot schema.");
@@ -163,6 +174,11 @@ public sealed partial class SnapshotStore
         var id = (long)insert.ExecuteScalar()!;
         if (promote)
         {
+            if (previousTime is { } from && snapshot.SourceTimestamp is { } through && snapshot.IdentityVerified &&
+                rewards != null && rewards.Account == snapshot.AccountId &&
+                rewards.Screens.Any(s => s.Time > from && s.Time <= through) &&
+                Current(db, tx, snapshot.AccountId) is { Complete: true, IdentityVerified: true } previous)
+                MatchRewards(db, tx, rewards, previous, snapshot);
             using var update = db.CreateCommand();
             update.Transaction = tx;
             update.CommandText = """

@@ -188,7 +188,7 @@ public sealed partial class CompanionRuntime : IAsyncDisposable
                     return new { key = a.Key, name = a.Name, id = a.Id, source = a.Source, active = a.Key == registry.Active, playing = GameProcess != null && a.Key == playingKey, masteryRank = a.Profile?.MasteryRank ?? saved?.MasteryRank ?? a.Badge, masteryRankMax = a.Profile?.MasteryRank == null && saved?.MasteryRank == null ? a.BadgeMax : null,
                         profile = a.Profile?.Fetched, profileError = a.ProfileError, inventory = saved?.SourceTimestamp, seen = a.Seen, evidence = a.Evidence }; }),
                 masteryRank = profile?.MasteryRank ?? inv?.MasteryRank ?? account?.Badge, masteryRankMax = profile?.MasteryRank == null && inv?.MasteryRank == null ? account?.BadgeMax : null, mastered = J.N(mastery, "mastered"), total = Catalog.Items.Count, mastery, currencies = inv?.Currencies,
-                foundry = view.PendingFoundry(includeBuildOffers: false), foundryKnown = view.FoundryKnown, collection = view.Collection(), pinned = view.Pinned(), tasks = new FarmingPlanner(view).Board(true), session = History.Session(registry.Active, Started), sources,
+                foundry = view.PendingFoundry(includeBuildOffers: false), foundryKnown = view.FoundryKnown, collection = view.Collection(), pinned = view.Pinned(), tasks = new FarmingPlanner(view).Board(true), session = History.LastDay(registry.Active, J.Now), sources,
                 events = events.TakeLast(15), logLines = Array.Empty<string>() });
         }
     }
@@ -211,7 +211,7 @@ public sealed partial class CompanionRuntime : IAsyncDisposable
             "mastery/overview" => J.Node(new { accountKey, items = view.Mastery(), inventoryKnown = view.Inventory?.Complete == true, masteryKnown = view.MasteryKnown }),
             "overview/details" => J.Node(new { accountKey, inventoryKnown = view.Inventory?.Complete == true, currencies = view.Inventory?.Currencies, collection = view.Collection(), pinned = view.Pinned(),
                 foundry = view.PendingFoundry(includeBuildOffers: false), foundryKnown = view.FoundryKnown, fissures = World.Fissures(view, GetSettings()),
-                world = WorldSummary(view), history = RewardSelections(accountKey), standing = Standing(view) }),
+                world = WorldSummary(view), history = RewardSelections(accountKey, view.Inventory, lastDay: true), standing = Standing(view) }),
             "primes/overview" => J.Node(new { accountKey, sets = view.Primes(), heldRelics = view.PrimeRelicPicks(), inventoryKnown = view.Inventory?.Complete == true,
                 synced = view.Inventory?.SourceTimestamp, masteryKnown = view.Profile != null || view.Inventory?.Complete == true,
                 tracked = view.Manual.Tasks.Select(t => t.Uid), pending = view.Pending.Count }),
@@ -231,7 +231,7 @@ public sealed partial class CompanionRuntime : IAsyncDisposable
             "item" => view.Detail(Q("key"), World.OpenEras, Q("actions") != "0") ?? throw new InventoryException("Unknown item."),
             "search" => Market.Search(Q("q")), "world" => WorldSummary(view), "fissures" => World.Fissures(view, GetSettings()),
             "rivens" => Rivens.Rows(Catalog), "riven" => RivenService.Table(Catalog, Q("weapon"), ParseCount(Q("pos"), 3), ParseCount(Q("neg"), 1)),
-            "history" => RewardSelections(accountKey),
+            "history" => RewardSelections(accountKey, view.Inventory, lastDay: Q("hours") == "24"),
             "rewards" => RewardResult(accountKey), "riven/result" => RivenResult(accountKey), "hotkeys" => HotkeyStatus?.Invoke() ?? J.Node(new { compositor = (string?)null, lines = Array.Empty<string>(), note = "Open the desktop app to register global hotkeys." }),
             "standing" => Standing(view), "syndicate" => new StandingService(view).Detail(Q("tag"), view.Profile?.MasteryRank ?? view.Inventory?.MasteryRank) ?? throw new InventoryException("Unknown syndicate."),
             _ => throw new NotSupportedException("This service is not attached: " + path)
@@ -509,7 +509,7 @@ public sealed partial class CompanionRuntime : IAsyncDisposable
         if (payload is JsonValue val && val.TryGetValue<string>(out var raw)) payload = JsonNode.Parse(raw)!;
         var complete = new[] { "MiscItems", "Suits", "Recipes", "XPInfo" }.All(k => payload[k] is JsonArray);
         snapshot = snapshot with { Complete = complete, Provider = "imported file", Warnings = complete ? snapshot.Warnings.Where(w => !w.StartsWith("Partial observation", StringComparison.Ordinal)).ToArray() : snapshot.Warnings };
-        var result = snapshots.Commit(snapshot, cancellation, export);
+        var result = CommitInventory(snapshot, cancellation, export);
         FarmingInventoryObserved(snapshot, result);
         if (result.Recorded) Event(result.Reason, result.Promoted ? "info" : "error");
         return J.Node(new { ok = true, promoted = result.Promoted, message = result.Reason });

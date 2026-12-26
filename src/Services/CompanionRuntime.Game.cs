@@ -507,7 +507,7 @@ public sealed partial class CompanionRuntime
                 if (!repeatedSync)
                 {
                     var observed = capture.Snapshot with { Complete = complete, IdentityVerified = true };
-                    var result = snapshots.Commit(observed, cancellation);
+                    var result = CommitInventory(observed, cancellation);
                     FarmingInventoryObserved(observed, result);
                     Event(result.Reason, result.Promoted ? "info" : "error");
                     if (!result.Promoted)
