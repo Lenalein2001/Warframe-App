@@ -709,8 +709,13 @@ details.more summary:hover { color: var(--text); }
 :is(.finished-goals, .pending-records) summary { width: fit-content; cursor: pointer; }
 :is(.finished-goals, .pending-records) ul { max-height: 12em; overflow: auto; padding-left: 24px; }
 #rewards .tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.reward-totals { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 210px), 1fr)); gap: 4px; }
+.reward-totals button.ghost { min-width: 0; overflow-wrap: anywhere; text-align: left; padding: 5px 0; color: var(--text-2); }
+.reward-totals b { color: var(--gold-2); }
 .list-row.reward-screen { display: grid; gap: 5px; padding-block: 10px 14px; }
 .reward-screen > .num { font-size: 13px; font-weight: 600; }
+.reward-screen details.more { margin: 0; }
+.reward-screen details.more summary { padding: 4px 0; }
 .reward-offers { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 232px), 1fr)); gap: 6px; }
 .reward-choice {
   display: flex; align-items: center; min-width: 0; gap: 4px; padding-right: 5px;

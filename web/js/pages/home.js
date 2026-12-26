@@ -100,38 +100,67 @@ export function crackNow(data) {
     </div>`).join("")}</div>`;
 }
 
-export function rewards(h) {
+const rewardBatch = 5;
+const rewardKey = drop => drop.pickKey ?? drop.uid;
+const pickedDrop = screen => screen.picked ? screen.drops.find(d => rewardKey(d) === screen.picked) : null;
+
+function rewardTotals(picks) {
+  if (picks.length < 2) return "";
+  const items = new Map();
+  for (const drop of picks) {
+    const name = drop.quantity > 1 ? drop.name.replace(/^\d+X\s+/i, "") : drop.name;
+    const item = items.get(drop.uid) ?? { name, count: 0 };
+    item.count += drop.quantity ?? 1;
+    items.set(drop.uid, item);
+  }
+  return `<details class="more" data-reward-totals><summary>Item totals (${fmt(items.size)})</summary>
+    <div class="reward-totals">${[...items].map(([uid, item]) =>
+      `<button type="button" class="ghost" data-part="${esc(uid)}"><b class="num">${fmt(item.count)}x</b> ${esc(item.name)}</button>`).join("")}</div></details>`;
+}
+
+export function rewards(h, limit = rewardBatch) {
   const entries = h?.entries || [];
-  const s = h?.session || {};
-  const head = `<div class="tiles" style="margin-bottom:10px">
-      <div class="tile"><b>${fmt(s.screens || 0)}</b><span>reward screens this session</span></div>
-      <div class="tile"><b>${plat(s.bestValue || 0)}</b><span>sum of top quotes this session</span></div></div>`;
-  if (!entries.length) return '<p class="muted">Scanned relic rewards will appear here.</p>';
-  const pickButton = (e, d) => {
+  if (!entries.length) return '<p class="muted">No relic rewards scanned in the last 24 hours.</p>';
+  // One pick per screen, even if squadmates offered the same drop.
+  const picks = entries.map(pickedDrop).filter(Boolean);
+  const quoted = picks.filter(d => d.price != null);
+  const value = quoted.reduce((total, d) => total + d.price, 0);
+  const coverage = quoted.length > 0 && quoted.length < picks.length ? ` (${fmt(quoted.length)} of ${fmt(picks.length)} priced)` : "";
+  const head = `<div class="tiles">
+      <div class="tile"><b>${fmt(picks.length)} / ${fmt(entries.length)}</b><span>picks recorded</span></div>
+      <div class="tile"><b>${quoted.length ? plat(value) : picks.length ? "No quotes" : "-"}</b><span>rewards at scan prices${coverage}</span></div></div>`;
+  const pickButton = (e, d, picked) => {
     if (!e.account || !e.id) return "";
-    const key = d.pickKey ?? d.uid;
-    const picked = key === e.picked;
+    const key = rewardKey(d);
     return `<button type="button" class="ghost" data-pick="${esc(key)}" data-screen="${esc(e.id)}" data-account="${esc(e.account)}" data-previous="${esc(e.picked)}"
           aria-label="${esc((picked ? "Clear pick of " : "Mark as picked: ") + d.name)}" aria-pressed="${picked}">${picked ? "Picked" : "Pick"}</button>`;
   };
   const row = e => {
     const leaders = rewardLeaders(e.drops);
-    return `<div class="list-row reward-screen">
-      <span class="muted num">${ago(e.t)}</span>
-      <div class="reward-offers">${e.drops.map(d => {
-        const top = leaders(d);
-        const quote = d.price == null ? '<span class="muted">No quote</span>'
-          : `<span class="${top.price ? "top-price" : ""}" title="${top.price ? "Highest known platinum quote" : "Platinum"}">${plat(d.price)}</span>`;
-        const ducats = d.ducats > 0 ? `<span class="${top.ducats ? "top-ducats" : ""}" title="${top.ducats ? "Highest known ducat value" : "Ducats"}">${duc(d.ducats)}</span>` : "";
-        return `<div class="reward-choice">
+    const selected = pickedDrop(e);
+    const offer = d => {
+      const top = leaders(d);
+      const quote = d.price == null ? '<span class="muted">No quote</span>'
+        : `<span class="${top.price ? "top-price" : ""}" title="${top.price ? "Highest known platinum quote" : "Platinum"}">${plat(d.price)}</span>`;
+      const ducats = d.ducats > 0 ? `<span class="${top.ducats ? "top-ducats" : ""}" title="${top.ducats ? "Highest known ducat value" : "Ducats"}">${duc(d.ducats)}</span>` : "";
+      return `<div class="reward-choice">
           <button type="button" class="reward-detail" data-part="${esc(d.uid)}">
             <span class="reward-name">${esc(d.name)}</span>
             <span class="reward-values">${quote}${ducats}${d.needed === true ? '<span class="reward-needed">Needed at scan</span>' : ""}</span>
-          </button>${pickButton(e, d)}</div>`;
-      }).join("")}</div></div>`;
+          </button>${pickButton(e, d, d === selected)}</div>`;
+    };
+    const others = e.drops.filter(d => !selected || rewardKey(d) !== e.picked);
+    const offers = `<div class="reward-offers">${others.map(offer).join("")}</div>`;
+    const status = selected ? (e.automatic ? "Matched from inventory" : "Picked manually")
+      : e.awaitingSync ? "Awaiting inventory sync" : e.account && e.id ? "Choose your reward" : "Pick unknown";
+    return `<div class="list-row reward-screen">
+      <div class="row wrap spread muted num"><span>${status}</span><span>${ago(e.t)}</span></div>
+      ${selected ? offer(selected) : offers}
+      ${selected && others.length ? `<details class="more" data-offers="${esc(e.id)}"><summary>Other offers (${others.length})</summary>${offers}</details>` : ""}</div>`;
   };
-  return head + `<div class="list">${entries.slice(0, 5).map(row).join("")}</div>`
-    + (entries.length > 5 ? `<details><summary>Earlier reward screens (${entries.length - 5})</summary><div class="list">${entries.slice(5).map(row).join("")}</div></details>` : "");
+  const remaining = entries.length - limit;
+  return head + rewardTotals(picks) + `<div class="list">${entries.slice(0, limit).map(row).join("")}</div>`
+    + (remaining > 0 ? `<button type="button" class="ghost" data-more-rewards>Show older rewards (${fmt(remaining)} more)</button>` : "");
 }
 
 function worldCard(w) {
@@ -195,8 +224,18 @@ function activity(S) {
 const card = (title, body, link, id) => `<div class="card"><div class="card-head"><h2>${title}</h2><span class="grow"></span>
     ${link ? `<a class="card-link" href="#${link}" aria-label="Open ${esc(title)}">Open ${icon("next")}</a>` : ""}</div><div id="${id}">${body}</div></div>`;
 
-let lastScreens = null;
-const rewardState = s => JSON.stringify([s.account?.key, s.session?.screens, s.session?.bestValue, s.sources?.inventory?.pendingSig]);
+let lastScreens = null, rewardLimit = rewardBatch;
+const rewardState = s => JSON.stringify([s.account?.key, s.session?.screens, s.session?.revision,
+  s.sources?.inventory?.synced, s.sources?.inventory?.pendingSig]);
+
+function updateRewards(history) {
+  const panel = $("#rewards");
+  if (!panel || history?.accountKey !== displayedAccount) return;
+  const expanded = new Set([...panel.querySelectorAll("details[open]")].map(d => d.dataset.offers));
+  confirmed.history = history;
+  paint(panel, rewards(history, rewardLimit), true);
+  for (const d of panel.querySelectorAll("details")) d.open = expanded.has(d.dataset.offers);
+}
 
 function pinned(S) {
   return `<div class="list">${(S.pinned || []).map((p) => {
@@ -210,6 +249,13 @@ function pinned(S) {
 }
 
 function wire(view) {
+  const more = view.querySelector("[data-more-rewards]");
+  if (more) more.onclick = () => {
+    const previousCount = rewardLimit;
+    rewardLimit += 10;
+    updateRewards(confirmed.history);
+    $("#rewards").querySelectorAll(".reward-screen")[previousCount]?.querySelector("[data-part]")?.focus({ preventScroll: true });
+  };
   for (const button of view.querySelectorAll("[data-pick]")) button.onclick = async () => {
     const row = button.closest(".list-row");
     const buttons = row.querySelectorAll("[data-pick]");
@@ -265,7 +311,10 @@ export default {
     homeApp = app;
     const version = ++requestVersion, route = location.hash, owner = S.account?.key ?? null;
     const current = () => app.active !== false && version === requestVersion && route === location.hash && owner === (app.state?.account?.key ?? null);
-    if (!loaded || owner !== displayedAccount) view.innerHTML = '<p role="status">Loading account overview...</p>';
+    if (!loaded || owner !== displayedAccount) {
+      rewardLimit = rewardBatch;
+      view.innerHTML = '<p role="status">Loading account overview...</p>';
+    }
     loaded = false; displayedAccount = owner; currentRoute = route; reportVersion = reportKey(S);
     const details = await api("overview/details").catch(() => null);
     if (!current()) return;
@@ -285,7 +334,7 @@ export default {
         <div class="stack">
           ${card("Foundry queue", "", "foundry", "foundry")}
           ${card("Collection", collection(details), "primes", "collection")}
-          ${card("Recent relic rewards", rewards(hist), null, "rewards")}
+          ${card('Relic rewards <span class="count">Last 24 hours</span>', rewards(hist, rewardLimit), null, "rewards")}
         </div>
         <div class="stack">
           <div id="pinnedCard" ${details.pinned?.length ? "" : "hidden"}>${card("Pinned", pinned(details), null, "pinned")}</div>
@@ -307,7 +356,7 @@ export default {
       if (!update || update.accountKey !== owner) { app.refresh(); return; }
       const {fissures:f,world:w,standing:st} = update;
       fis = f;
-      if (historyAtRequest === historyVersion && update.history) paint($("#rewards"), rewards(update.history), true);
+      if (historyAtRequest === historyVersion && update.history) updateRewards(update.history);
       const c = $("#crack"), wo = $("#world"), sc = $("#standingCard");
       if (c && f) { c.innerHTML = crackNow(f); wire(c); }
       if (wo && w) wo.innerHTML = worldCard(w);
@@ -337,10 +386,10 @@ export default {
     if (rewardState(S) !== lastScreens) {
       lastScreens = rewardState(S);
       const version = requestVersion, read = ++historyVersion;
-      const hist = await api("history").catch(() => null);
+      const hist = await api("history?hours=24").catch(() => null);
       if (version !== requestVersion || read !== historyVersion || currentRoute !== location.hash) return;
       if (!hist || hist.accountKey !== (homeApp.state?.account?.key ?? null)) { lastScreens = null; return; }
-      paint($("#rewards"), rewards(hist), true);
+      updateRewards(hist);
     }
   },
 };

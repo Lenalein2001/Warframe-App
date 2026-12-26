@@ -273,6 +273,12 @@ window.fetch = async (path, options = {}) => {
   }
   if (route === "overview/details") {
     const known = key !== accountWithoutMastery;
+    data.history = { accountKey: key, entries: known ? Array.from({length: 7}, (_, i) => ({
+      id: "round-" + i, account: key, t: Date.now() / 1000 - 120 * (i + 1),
+      picked: "chassis", automatic: true, drops: [
+        { uid: "chassis", name: "Caliban Prime Chassis Blueprint", quantity: 1, price: 4, ducats: 15 },
+        { uid: "blade", name: "Fang Prime Blade", quantity: 1, price: 12, ducats: 45 }
+      ] })) : [] };
     Object.assign(data, { inventoryKnown: known, currencies: known ? { credits: 1250 } : null, pinned: [], foundryKnown: known,
       foundry: known ? [{ uid: "fixture-rifle", name: "Braton Prime", known: true, done: 1 },
         { uid: "fixture-bow", name: "Paris", known: true, done: Date.now() / 1000 + 300 }] : [],
@@ -829,6 +835,13 @@ async function run() {
       check(document.activeElement === link && link.isConnected, "Unchanged Overview poll replaced a focused job");
       check($("#hero .purse").innerText.includes("1,250") && $("#foundry [data-until]"), "Overview omitted confirmed credits or job timer");
       check($("#collection").innerText.includes("Unknown") && $("#hero .facts"), "Overview treated missing mod coverage as zero");
+      check($("#rewards").innerText.includes("Matched from inventory") && !$("#rewards").innerText.includes("Fang Prime Blade"),
+        "Overview mixed inventory matches with other offers");
+      $("#rewards [data-reward-totals] summary").click();
+      $("#rewards [data-offers] summary").click();
+      $("#rewards [data-more-rewards]").click();
+      check($("#rewards").innerText.includes("7x") && $("#rewards").innerText.includes("Fang Prime Blade") &&
+        document.querySelectorAll("#rewards .reward-screen").length === 7, "Reward expansion lost totals or alternative offers");
     } else {
       $("#resetEquipment").closest("details").open = true;
       const category = $("#cat");
@@ -846,7 +859,8 @@ async function run() {
     await until(() => ready(page) && $("#acctBtn").textContent.includes(accountWithoutMastery) &&
       $("#view").textContent.includes("Waiting for a profile"), "Missing coverage retained the previous account");
     old(); await pause(15);
-    if (page === "home") check(!$("#hero .facts") && !$("#foundry .item-link") && !$("#hero .purse") && [...document.querySelectorAll("#collection .tile b")].every(tile => tile.textContent === "Unknown"), "Late Overview or old collection leaked");
+    if (page === "home") check(!$("#hero .facts") && !$("#foundry .item-link") && !$("#hero .purse") && !$("#rewards [data-pick]") &&
+      [...document.querySelectorAll("#collection .tile b")].every(tile => tile.textContent === "Unknown"), "Late Overview, rewards or old collection leaked");
     else check(!$("#tb").textContent.includes("0/30") && $("#tb").textContent.includes("Awaiting sync") &&
       $("#status [data-v=todo]").disabled && !$('#order option[value="xp"]'), "Unknown mastery was displayed as rank zero");
     accountWithoutMastery = null;
