@@ -52,11 +52,11 @@ static bool valid(const void* p, int w, int h, int stride) noexcept {
 // Low bits mark ones, high bits mark zeroes. A fused glyph, a clipped
 // character or stray foreground usually invalidates the entire alignment.
 struct OwnerGlyphSpan { int left, right; };
-static std::uint64_t owner_digits(const std::uint8_t* pixels, int w, int h, int stride, int count, int threshold,
+static std::uint64_t owner_digits(const std::uint8_t* pixels, int w, int h, int stride, int count, int threshold, int min_red,
     std::array<OwnerGlyphSpan, 32>& spans, bool verify) noexcept {
     auto ink = [&](int x, int y) {
         const auto p = pixels + std::size_t(y)*stride + x*4;
-        return p[2] > p[1] && p[1]-p[0] >= threshold && p[2] >= 100;
+        return p[2] > p[1] && p[1]-p[0] >= threshold && p[2] >= min_red;
     };
     auto blank = [&](int x) {
         for (int y=0; y<h; ++y) if (ink(x,y)) return false;
@@ -115,11 +115,26 @@ static std::uint64_t owner_digits(const std::uint8_t* pixels, int w, int h, int 
 
 std::uint64_t wfc_owner_digits(const std::uint8_t* pixels, int w, int h, int stride, int count) noexcept {
     if (!valid(pixels,w,h,stride) || count<2 || count>32 || h<20 || h>168 || w>1536) return 0;
+    // On warm backgrounds, dim pixels at the edges of a zero can join
+    // it to its neighbor. Scale the brightness floor to the gold lettering,
+    // leaving fine strokes on a plain dark panel alone.
+    int min_red = 100;
+    if (wfc_label_kind(pixels,w,h,stride)==2) {
+        int peak = 0;
+        for (int y=0; y<h; ++y) {
+            auto p = pixels + std::size_t(y)*stride;
+            for (int x=0; x<w; ++x, p+=4)
+                if (p[2]>p[1] && p[1]-p[0]>=32) peak = std::max(peak,int(p[2]));
+        }
+        // On downscaled names even the brightest stroke is blended.
+        const int percent = h < 25 ? 70 : 64;
+        min_red = std::clamp((peak*percent+99)/100,100,126);
+    }
     // Keep the antialiased edges of fine strokes, but require agreement
     // when the foreground threshold moves from roughly 1/3 to 2/5 of gold.
     std::array<OwnerGlyphSpan, 32> spans{};
-    const auto shapes = owner_digits(pixels,w,h,stride,count,25,spans,false);
-    return shapes ? shapes & owner_digits(pixels,w,h,stride,count,32,spans,true) : 0;
+    const auto shapes = owner_digits(pixels,w,h,stride,count,25,min_red,spans,false);
+    return shapes ? shapes & owner_digits(pixels,w,h,stride,count,32,min_red,spans,true) : 0;
 }
 
 int wfc_label_kind(const std::uint8_t* pixels, int w, int h, int stride) noexcept {

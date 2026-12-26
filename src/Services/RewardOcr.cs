@@ -459,6 +459,7 @@ internal static class RewardOcr
         var tiny = OperatingSystem.IsWindows() && unit < .6;
         var small = unit is >= .6 and < .9;
         var verify = new bool[cards];
+        var empty = new bool[cards];
         try
         {
             // A second row anywhere means selections have moved. Check the
@@ -480,25 +481,44 @@ internal static class RewardOcr
                     badge.Left, (int)Math.Round(mid - 14 * unit));
                 if (area.Left < 0 || area.Right > frame.Width || area.Top < 0) return null;
                 var kind = NativeEngine.ClassifyLabel(frame, area);
-                if (kind == NativeEngine.LabelKind.Uniform) return Skip("empty");
-                verify[i] = !badge.Highlighted && (tiny || small || kind == NativeEngine.LabelKind.Color);
+                empty[i] = kind == NativeEngine.LabelKind.Uniform;
+                verify[i] = !empty[i] && !badge.Highlighted && (tiny || small || kind == NativeEngine.LabelKind.Color);
                 areas[i] = area;
             }
+            // A compressed split badge can lose a bright stroke at the
+            // sampling line. Require the same badge boundaries on a second
+            // line and a unique highlight before checking the local alias.
+            if (localSlot < 0 && unit < 1)
+            {
+                for (var i = 0; i < cards; ++i)
+                {
+                    if (OwnerBadge(frame, Center(i), mid - 28 * unit, unit) is not { } badge ||
+                        Math.Abs(badge.Left - areas[i].Right) > 1) return Skip("highlight");
+                    if (!badge.Highlighted) continue;
+                    if (localSlot >= 0) return Skip("highlight");
+                    localSlot = i;
+                    verify[i] = false;
+                }
+            }
             if (localSlot < 0) return Skip("highlight");
+            if (empty[localSlot] || cards > 1 && empty.Count(b => b) == cards - 1) return Skip("empty");
             // Read only the opening frame. Never recover a name from a later
             // selection or let a fuzzy match between player names assign a slot.
             var reads = new List<string[]>();
-            if (OperatingSystem.IsWindows())
+            var visible = Enumerable.Range(0, cards).Where(i => !empty[i]).ToArray();
+            var remote = visible.Where(i => i != localSlot).ToArray();
+            var useColumnContrast = OperatingSystem.IsWindows() && areas.All(area => area.Height <= 64);
+            Task<string[]>? verification = null;
+            async Task ReadWindows()
             {
-                // Start with smaller edge and luminance sheets. The narrow
-                // gold mask often erases dim strokes in small names.
-                // Enlarging tiny aliases too far can make two masks agree
-                // on the same distorted letters. Keep the retry scales.
+                // Column contrast preserves fine digits on textured cards.
+                // The native column filter supports at most 64 source rows.
+                var contrast = useColumnContrast ? ColumnContrast : 0;
                 (int, int, double)[] passes = unit switch
                 {
-                    < .6 => [(4, 0, .9), (8, 0, 1.15), (4, 10, 1.5), (8, 9, 2)],
-                    < .9 => [(8, 0, 1.5), (0, 0, 1.5), (7, 9, 2d), (8, 0, 2.5)],
-                    _ => [(8, 8, 2d), (0, 0, 1.75), (7, 9, 2d), (8, 0, 2.5)]
+                    < .6 => [(contrast, 0, 1.5), (7, 0, 1.75), (contrast, 10, 2.3), (4, 9, 2)],
+                    < .9 => [(contrast, 0, 1.5), (7, 9, 2d), (8, 0, 1.5), (8, 0, 2.5)],
+                    _ => [(contrast, 0, 1.75), (7, 9, 2d), (8, 8, 2d), (8, 0, 2.5)]
                 };
                 foreach (var (normal, highlighted, scale) in passes)
                 {
@@ -506,30 +526,54 @@ internal static class RewardOcr
                     limit.Token.ThrowIfCancellationRequested();
                     var pass = await ReadPlayerSheet(frame, areas, localSlot, normal, highlighted, scale / unit, limit.Token);
                     if (pass == null) break;
+                    for (int i = 0; i < cards; ++i)
+                        if (empty[i]) pass[i] = "";
                     reads.Add(pass);
+                    // When every remote name needs a second engine, overlap
+                    // that work with the remaining Windows passes. Keep both
+                    // readers on this one frame and under the same deadline.
+                    if (verification == null && remote.Length > 0 && remote.All(i => verify[i]) &&
+                        string.Equals(pass[localSlot], player, StringComparison.OrdinalIgnoreCase))
+                        verification = ReadFallback(remote);
                     if (reads.Count < 2) continue;
                     fast = OwnerNames(reads, localSlot, player);
-                    if (fast != null && fast.All(s => s.Length > 0))
-                    {
-                        if (!verify.Contains(true)) return RefineNames(fast);
-                        break;
-                    }
+                    if (fast == null) continue;
+                    foreach (var slot in remote)
+                        verify[slot] |= AmbiguousSuffix(fast[slot]);
+                    if (remote.All(i => fast[i].Length > 0)) break;
                 }
             }
 
-            // Batch fallback into one process. Keep ambiguous slots empty.
-            var missing = Enumerable.Range(0, cards).Where(i => fast == null || fast[i] == "" || verify[i]).ToArray();
-            // Textured backgrounds can be as bright as the gold text. Compare
-            // channel contrast with distance from gold and local edge contrast
-            // in one Tesseract call. Keep luminance for the highlighted name.
-            // Red minus blue preserves fine digits that disappear on a gold
-            // background. Include it in the same process, without weakening
-            // the independent verification required for textured cards.
-            (int Remote, int Local)[] masks = tiny ? [(4, 0), (8, 10), (7, 8)] : [(7, 9), (5, 0), (8, 7), (4, 0)];
-            var strips = masks.SelectMany(mask => missing.Select(i =>
-                (areas[i], i == localSlot ? mask.Local : mask.Remote))).ToArray();
-            var fallback = await ReadStrips(frame, strips, (tiny || small ? 2 : 3) / unit, executable, limit.Token,
-                minimumConfidence: 65);
+            Task<string[]> ReadFallback(int[] slots)
+            {
+                // Batch independent contrast masks in one Tesseract call.
+                var contrast = useColumnContrast ? ColumnContrast : 5;
+                // Once Windows has verified the local alias, only the
+                // teammates need independent reads. Omit the fourth mask.
+                (int Remote, int Local)[] masks = tiny ? [(contrast, 0), (8, 10), (7, 8)]
+                    : !OperatingSystem.IsWindows() ? [(7, 9), (5, 0), (8, 7), (4, 0)]
+                    : slots.Contains(localSlot) ? [(7, 9), (contrast, 0), (8, 7), (4, 8)]
+                    : [(7, 9), (contrast, 0), (8, 7)];
+                var strips = masks.SelectMany(mask => slots.Select(i =>
+                    (areas[i], i == localSlot ? mask.Local : mask.Remote))).ToArray();
+                var scale = tiny || small ? 2 : useColumnContrast && unit < 1.8 ? 2.5 : 3;
+                return ReadStrips(frame, strips, scale / unit, executable, limit.Token,
+                    minimumConfidence: 65);
+            }
+
+            string[]? fallback = null;
+            try
+            {
+                if (OperatingSystem.IsWindows()) await ReadWindows();
+            }
+            finally
+            {
+                if (verification != null) fallback = await verification;
+            }
+            var missing = fallback != null ? remote :
+                visible.Where(i => fast == null || fast[i] == "" || verify[i]).ToArray();
+            if (missing.Length == 0) return RefineNames(fast);
+            fallback ??= await ReadFallback(missing);
             var firstFallback = reads.Count;
             foreach (var pass in fallback.Chunk(missing.Length))
             {
@@ -539,7 +583,11 @@ internal static class RewardOcr
             }
             if (!reads.Any(row => string.Equals(row[localSlot], player, StringComparison.OrdinalIgnoreCase)))
                 return Skip("identity");
-            var names = ConfirmOwners(OwnerNames(reads, localSlot, player), verify, reads.Skip(firstFallback));
+            var agreed = OwnerNames(reads, localSlot, player);
+            if (agreed != null)
+                foreach (var slot in remote)
+                    verify[slot] |= AmbiguousSuffix(agreed[slot]);
+            var names = ConfirmOwners(agreed, verify, reads.Skip(firstFallback));
             if (tiny && names != null)
             {
                 for (var i = 0; i < cards; ++i)
@@ -568,6 +616,19 @@ internal static class RewardOcr
             }
             return names;
         }
+    }
+
+    // Both Windows masks can confuse "-11" with "-ll" in either direction,
+    // or absorb the last letters of a name into a run of digits.
+    internal static bool AmbiguousSuffix(string name)
+    {
+        var split = name.AsSpan().LastIndexOfAny('-', '_', '.');
+        var suffix = name.AsSpan(split + 1);
+        if (split > 0 && suffix.IndexOfAny("iIlLoO01") >= 0 && suffix.IndexOfAnyExcept("iIlLoO0123456789") < 0)
+            return true;
+        var start = name.Length;
+        while (start > 0 && char.IsAsciiDigit(name[start - 1])) start--;
+        return start > 0 && start + 1 < name.Length && name[start] is '0' or '1';
     }
 
     // At very small scales even different engines can confuse digits and
@@ -657,7 +718,9 @@ internal static class RewardOcr
                     conflicts.Add(family.Key);
             var candidates = groups.Where(g => g.Count() >= 2).ToArray();
             if (candidates.Length != 1) { hints[i] = ""; continue; }
-            var name = candidates[0].Key;
+            // Prefer a repeated spelling, then independent corroboration
+            // from the last pass when only capitalization differs.
+            var name = candidates[0].Reverse().GroupBy(s => s).MaxBy(g => g.Count())!.Key;
             if (name.Equals(player, StringComparison.OrdinalIgnoreCase) ||
                 name.Equals("You", StringComparison.OrdinalIgnoreCase)) return null;
             var key = Fold(name);

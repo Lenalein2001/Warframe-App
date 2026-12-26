@@ -223,6 +223,20 @@ int main(int argc, char** argv) {
         const auto before = name;
         auto scan = [&]{ return wfc_owner_digits(name.data(),24,27,stride,2); };
         check(scan()==(1ull | (1ull<<33)) && before==name);
+        // Warm artwork plus a dim bridge between adjacent glyphs must not
+        // merge the digits. A bridge as bright as the text is ambiguous.
+        for (int y=0; y<27; ++y) for (int x=0; x<24; ++x) {
+            auto p = name.data()+y*stride+x*4;
+            if (!p[2]) { p[0]=42; p[1]=69; p[2]=89; }
+        }
+        for (int x=9; x<13; ++x) {
+            auto p = name.data()+18*stride+x*4;
+            p[0]=47; p[1]=90; p[2]=115;
+        }
+        check(scan()==(1ull | (1ull<<33)));
+        for (int x=9; x<13; ++x) gold(x,13);
+        check(!scan());
+        name=before;
         check(!wfc_owner_digits(nullptr,24,27,stride,2) && !wfc_owner_digits(name.data(),24,27,90,2));
         check(!wfc_owner_digits(name.data(),24,27,stride,3) && !wfc_owner_digits(name.data(),24,27,stride,33));
         gold(7,0); gold(8,0); // capital I

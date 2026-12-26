@@ -1376,7 +1376,12 @@ public static class IntegrationTests
             Check(Read("River", "R1ver") is null or ["You", "River" or "", "R1ver" or ""], "Swapped names confused.");
             Check(Read("River", "River") == null, "Duplicate opening picks accepted.");
             Check(Read("", "") == null, "Badges alone generated owner hints.");
+            Check(Read("", "River") is ["You", "", "River"], "A blank middle name hid or shifted the last player.");
+            Check(Read("River", "") is ["You", "River", ""], "A blank last name hid the middle player.");
             Check(Read("River", "Snow", new CancellationToken(true)) == null, "Cancelled read escaped.");
+            using var missing = RewardCards(["First", "Second", "Third"], owners: ["", "River", "Snow"]);
+            Check(RewardOcr.ReadOwners(missing.Bitmap, 3, 1, "Fixture", exe, default).GetAwaiter().GetResult() == null,
+                "A blank highlighted slot was treated as a verified player.");
         });
         test("Small antialiased owners cannot use repeated distorted spelling as proof", () =>
         {

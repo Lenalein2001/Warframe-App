@@ -16,6 +16,19 @@ public static class ServiceTests
             Equal("", RewardOcr.SplitLabels(weak, 1, 100, 65)[0]);
             Equal("Alias", RewardOcr.SplitLabels(weak, 1, 100)[0]);
         });
+        test("Lookalike numeric tags need an independent read, including letter-only misreads", () =>
+        {
+            foreach (var tag in new[] { "Pilot-ll", "Pilot-II", "Player_2O01", "Blaze.I0", "Pilot-11", "S0199" })
+                Equal(true, RewardOcr.AmbiguousSuffix(tag));
+            foreach (var tag in new[] { "Pilot-77", "Apollo", "Pilot-River", "Alder_", "" })
+                Equal(false, RewardOcr.AmbiguousSuffix(tag));
+            Equal("You||Snow", string.Join('|', RewardOcr.OwnerNames(
+                [["River", "Pilot-ll", "Snow"], ["River", "Pilot-ll", "Snow"], ["", "Pilot-11", "Snow"]], 0, "River")!));
+            Equal("You||Snow", string.Join('|', RewardOcr.OwnerNames(
+                [["River", "Pilot-11", "Snow"], ["River", "Pilot-11", "Snow"], ["", "Pilot-ll", "Snow"]], 0, "River")!));
+            Equal("You|Sky474", string.Join('|', RewardOcr.OwnerNames(
+                [["River", "sky474"], ["River", "Sky474"], ["", "Sky474"]], 0, "River")!));
+        });
         test("Tiny owner labels require three consistent reads across both engines", () =>
         {
             Equal(true, RewardOcr.TinyOwnerAgrees("L0ki", 1, [["", "L0ki"], ["", "l0ki"], ["", ""], ["", "L0ki"]], 2));
