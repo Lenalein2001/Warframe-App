@@ -192,7 +192,7 @@ internal static class RewardOcr
             // at the original scale before sending a whole sheet to Tesseract.
             if (compact && pass == 0 && exact.Count(string.IsNullOrEmpty) > 1)
             {
-                var masks = Enumerable.Range(0, labels.Length).Select(i => (labels[i], FirstFilter(i))).ToArray();
+                var masks = Enumerable.Range(0, labels.Length).Select(i => (labels[i], FirstFilter(i), (int?)null)).ToArray();
                 var large = await ReadMasks(frame, masks, 640, 132, cancellation);
                 if (large == null || !MergeExact(exact, large, matcher)) return null;
                 if (exact.All(s => s != null)) return exact;
@@ -222,19 +222,19 @@ internal static class RewardOcr
                     var reads = await ReadGaps(frame, labels, [missing], cancellation);
                     if (reads != null && !MergeGapReads(exact, [missing], reads, matcher)) return null;
                     if (exact[missing] != null) return exact;
-                    if (labels[0].Width <= 320)
+                    // Batch the remaining masks for just this card. Preserve the
+                    // high-resolution downsample pass without re-reading its neighbors.
+                    var variants = passes.Skip(pass + 1)
+                        .Select(p => (labels[missing], p.Variant, p.PrefilterWidth)).ToArray();
+                    var words = await ReadMasks(frame, variants, width, height, cancellation);
+                    if (words != null)
                     {
-                        var variants = passes.Skip(pass + 1).Select(p => (labels[missing], p.Variant)).ToArray();
-                        var words = await ReadMasks(frame, variants, width, height, cancellation);
-                        if (words != null)
-                        {
-                            string?[] recovered = [null];
-                            foreach (var maskRead in words)
-                                if (!MergeExact(recovered, [maskRead], matcher)) return null;
-                            exact[missing] = recovered[0];
-                        }
-                        return exact;
+                        string?[] recovered = [null];
+                        foreach (var maskRead in words)
+                            if (!MergeExact(recovered, [maskRead], matcher)) return null;
+                        exact[missing] = recovered[0];
                     }
+                    return exact;
                 }
             }
         }
@@ -252,7 +252,7 @@ internal static class RewardOcr
     }, cancellation);
 
     // One sheet can hold several cards or several masks for the same card.
-    private static async Task<string[]?> ReadMasks(SKBitmap frame, (SKRectI Label, int Filter)[] variants,
+    private static async Task<string[]?> ReadMasks(SKBitmap frame, (SKRectI Label, int Filter, int? PrefilterWidth)[] variants,
         int width, int height, CancellationToken cancellation)
     {
         const int padding = 16;
@@ -263,7 +263,8 @@ internal static class RewardOcr
         for (var i = 0; i < variants.Length; ++i)
         {
             cancellation.ThrowIfCancellationRequested();
-            using var crop = ScreenCapture.PrepareCrop(frame, TextArea(variants[i].Label), variants[i].Filter, size: new SKSizeI(width, height));
+            using var crop = ScreenCapture.PrepareCrop(frame, TextArea(variants[i].Label), variants[i].Filter,
+                size: new SKSizeI(width, height), prefilterWidth: variants[i].PrefilterWidth);
             canvas.DrawBitmap(crop, padding, i * stride + padding, new SKSamplingOptions());
         }
         return await Windows.Read(sheet, variants.Length, cancellation);
