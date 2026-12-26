@@ -265,6 +265,19 @@ public static class ServiceTests
             Equal("Gara Prime Chassis Blueprint", matcher.Match("Gara PrimeChasss Blueprint").Name);
             Equal("Ivara Prime Systems Blueprint", matcher.Match("Ivara Prime Systems Blueprint").Name);
         });
+        test("Reward OCR restores split words only for unique complete labels", () =>
+        {
+            const string barrel = "Bronco Prime Barrel", blueprint = "Bronco Prime Blueprint";
+            var matcher = new RewardMatcher([barrel, blueprint, "2X Forma Blueprint"]);
+            Equal(blueprint, matcher.ExactName("Bronco Pri me Bl ueprint"));
+            Equal(barrel, matcher.ExactName("Bronco Prime Bar rel"));
+            Equal(false, matcher.IsExact("Bron co Prime Bar re"));
+            Equal(false, matcher.IsExact("Bronco Pri.me Bl ueprint"));
+            Equal(false, matcher.IsExact("2 X For ma Blueprint"));
+            Equal(false, matcher.IsExact("Bronco Prime Bar rel Receiver"));
+            Equal(false, new RewardMatcher([barrel, "Bronco Prime Bar Rel"]).IsExact("Bronco Prime Ba rrel"));
+            Equal(false, RewardOcr.MergeExact([blueprint], ["Bronco Prime Bar rel"], matcher));
+        });
         test("Reward OCR handles joined Prime labels and rejects conflicting contrast passes", () =>
         {
             var matcher = new RewardMatcher(["Bronco Prime Barrel", "Bronco Prime Blueprint", "Caliban Prime Chassis Blueprint", "Caliban Prime Blueprint"]);

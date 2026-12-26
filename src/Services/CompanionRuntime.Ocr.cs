@@ -262,7 +262,6 @@ public sealed partial class CompanionRuntime
                 var left = screen.Bitmap.Width / 2.0 - cards * width / 2 + slot * width;
                 rectangles[slot] = new SKRectI((int)left, (int)(layout == null ? screen.Bitmap.Height * .27 : screen.Bitmap.Height / 2.0 - 150 * unit), (int)(left + width), (int)(layout == null ? screen.Bitmap.Height * .56 : screen.Bitmap.Height / 2.0 - 78 * unit));
             }
-            var engine = "Tesseract";
             bool RetryLabels(bool blankLabels = false)
             {
                 lock (sync)
@@ -278,16 +277,15 @@ public sealed partial class CompanionRuntime
                     return true;
                 }
             }
-            string[][]? labels = null;
-            if (layout != null)
-                (engine, labels) = await RewardOcr.ReadCards(screen.Bitmap, rectangles, matcher, ocrExecutable, cancellation);
+            var scan = layout == null ? null :
+                await RewardOcr.ReadCards(screen.Bitmap, rectangles, matcher, ocrExecutable, cancellation);
+            var engine = scan?.Engine ?? "Tesseract";
             if (generation != Interlocked.Read(ref rewardGeneration)) return new JsonObject();
             // During the reveal, another read of the same blank crop cannot
             // recover a late label. Release the scanner and request a new frame.
-            if (labels != null && labels.Any(row => row.All(string.IsNullOrWhiteSpace)) &&
-                RetryLabels(labels.All(row => row.Length == 0))) return new JsonObject();
-            var matches = labels == null ? null :
-                await RewardOcr.ResolveCards(screen.Bitmap, rectangles, labels, matcher, ocrExecutable, text, cancellation);
+            if (scan is { HasBlank: true } && RetryLabels(scan.Rows.All(row => row.Length == 0))) return new JsonObject();
+            var matches = scan == null ? null :
+                await RewardOcr.ResolveCards(screen.Bitmap, rectangles, scan, matcher, ocrExecutable, text, cancellation);
             for (var slot = 0; slot < cards; slot++)
             {
                 if (generation != Interlocked.Read(ref rewardGeneration)) return new JsonObject();

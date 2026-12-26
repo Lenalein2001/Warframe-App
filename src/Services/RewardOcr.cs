@@ -5,15 +5,20 @@ namespace WarframeCompanion.Services;
 
 internal static class RewardOcr
 {
+    internal sealed record CardScan(string Engine, string[][] Rows, int RetriedSlot = -1)
+    {
+        internal bool HasBlank => Rows.Any(row => row.All(string.IsNullOrWhiteSpace));
+    }
+
     // Keep an empty array for a genuinely uniform strip. A read that yielded
     // no words is different: it can still benefit from a second crop.
-    internal static async Task<(string Engine, string[][] Rows)> ReadCards(SKBitmap frame, SKRectI[] labels,
+    internal static async Task<CardScan> ReadCards(SKBitmap frame, SKRectI[] labels,
         RewardMatcher matcher, string executable, CancellationToken cancellation)
     {
         var kinds = labels.Select(label => NativeEngine.ClassifyLabel(frame, TextArea(label))).ToArray();
         var slots = Enumerable.Range(0, labels.Length).Where(i => kinds[i] != NativeEngine.LabelKind.Uniform).ToArray();
         var rows = Enumerable.Range(0, labels.Length).Select(_ => Array.Empty<string>()).ToArray();
-        if (slots.Length == 0) return ("No visible text", rows);
+        if (slots.Length == 0) return new("No visible text", rows);
         var visible = slots.Select(i => labels[i]).ToArray();
         var neutral = slots.All(i => kinds[i] == NativeEngine.LabelKind.Neutral);
         var fast = OperatingSystem.IsWindows() ?
@@ -21,19 +26,28 @@ internal static class RewardOcr
         if (fast != null)
         {
             slots = PendingSlots(rows, slots, fast);
-            if (slots.Length == 0) return ("Windows OCR", rows);
+            if (slots.Length == 0) return new("Windows OCR", rows);
             visible = slots.Select(i => labels[i]).ToArray();
             neutral = slots.All(i => kinds[i] == NativeEngine.LabelKind.Neutral);
         }
         var textured = slots.Any(i => kinds[i] == NativeEngine.LabelKind.Color);
-        // If Windows exhausted every mask on just one card, batch two
-        // extra contrasts now instead of cold-starting Tesseract twice.
-        var isolated = fast != null && visible.Length == 1 && visible[0].Width is >= 200 and <= 320;
-        var reads = await ReadLabels(frame, visible, executable, cancellation, neutral, textured, isolated);
+        // A single stubborn card would otherwise start Tesseract again
+        // for its retry. Check all six masks together for conflicting parts.
+        if (fast != null && visible.Length == 1 && visible[0].Width >= 200 && !neutral)
+        {
+            var label = visible[0];
+            var area = TextArea(label);
+            var scale = (label.Width <= 320 ? 384d : 448d) / label.Width;
+            var batch = await ReadStrips(frame, [(area, 7), (area, 6), (area, 9), (area, 4), (area, 8), (area, 0)],
+                scale, executable, cancellation);
+            rows[slots[0]] = batch;
+            return new("Windows OCR + Tesseract", rows, slots[0]);
+        }
+        var reads = await ReadLabels(frame, visible, executable, cancellation, neutral, textured);
         if (!neutral && reads.All(row => row.All(string.IsNullOrWhiteSpace)))
             reads = await ReadLabels(frame, visible, executable, cancellation, luminance: true);
         ApplyPortableReads(rows, slots, fast, reads);
-        return (fast == null ? "Tesseract" : "Windows OCR + Tesseract", rows);
+        return new(fast == null ? "Tesseract" : "Windows OCR + Tesseract", rows);
     }
 
     internal static void ApplyPortableReads(string[][] rows, int[] slots, string?[]? exact, string[][] reads)
@@ -69,7 +83,7 @@ internal static class RewardOcr
     private static bool SmallLabel(SKRectI label) => label.Width < 200 && label.Height <= 64;
 
     private static async Task<string[][]> ReadLabels(SKBitmap frame, SKRectI[] labels, string executable, CancellationToken cancellation,
-        bool luminance, bool textured = false, bool isolated = false)
+        bool luminance, bool textured = false)
     {
         // Keep lettering at a consistent size across game resolutions. Exclude
         // the bottom of the artwork, but keep both lines of wrapped names.
@@ -78,7 +92,7 @@ internal static class RewardOcr
         // artwork and compression artifacts on the first Tesseract sheet.
         var scale = (sourceWidth < 160 ? 352 : 384) / (double)sourceWidth;
         int[] variants = luminance ? [0] : textured && labels.All(SmallLabel)
-            ? [ColumnContrast, 7] : isolated ? [7, 6, 9, 4] : [7, 6];
+            ? [ColumnContrast, 7] : [7, 6];
         var strips = variants.SelectMany(v => labels.Select(label => (TextArea(label), v))).ToArray();
         var reads = await ReadStrips(frame, strips, scale, executable, cancellation);
         return GroupBySlot(reads, labels.Length);
@@ -144,7 +158,7 @@ internal static class RewardOcr
             < 160 => (576, 127),
             < 200 => (576, 118),
             < 242 => (640, 110),
-            _ when compact => (416, 86),
+            _ when compact => (352, 74),
             _ when !neutral && !textured => (576, 127),
             _ => (640, 132)
         };
@@ -197,26 +211,31 @@ internal static class RewardOcr
                 if (large == null || !MergeExact(exact, large, matcher)) return null;
                 if (exact.All(s => s != null)) return exact;
             }
+            // A tiny pale selection can disappear alongside several gold
+            // labels. Preserve more of the top line while isolating highlights.
+            if (pass == 0 && textured && labels[0].Width < 160 && exact.Count(string.IsNullOrEmpty) > 1)
+            {
+                var masks = labels.Select(label => (label, 9, (int?)null)).ToArray();
+                var pale = await ReadMasks(frame, masks, 384, 71, cancellation, keepTop: true);
+                if (pale != null && !MergeExact(exact, pale, matcher)) return null;
+                if (exact.All(s => s != null)) return exact;
+            }
             // A selected card can have pale lettering while the others are gold.
-            // Isolate its highlights before processing the entire sheet again.
             if (!triedPale && pass <= (adaptiveFirstPass ? 1 : 0) &&
                 !neutral && labels.Length > 1 && exact.Count(string.IsNullOrEmpty) == 1)
             {
                 triedPale = true;
                 var missing = Array.IndexOf(exact, null);
-                using var single = new SKBitmap(sheet.Width, stride, SKColorType.Gray8, SKAlphaType.Opaque);
-                using var one = new SKCanvas(single);
-                one.Clear(SKColors.White);
-                using var pale = ScreenCapture.PrepareCrop(frame, TextArea(labels[missing]), 9, size: new SKSizeI(width, height));
-                one.DrawBitmap(pale, padding, padding, new SKSamplingOptions());
-                if (await Windows.Read(single, 1, cancellation) is [var word] && matcher.ExactName(word) is { } name)
+                if (labels[missing].Width < 200)
                 {
-                    exact[missing] = name;
-                    return exact;
+                    var pale = await ReadMasks(frame, [(labels[missing], 9, null)], width, height, cancellation);
+                    if (pale is [var word] && matcher.ExactName(word) is { } name)
+                    {
+                        exact[missing] = name;
+                        return exact;
+                    }
                 }
-                // At normal HUD sizes a tight strip often recovers the last
-                // name. Try it before repeating all the already matched cards.
-                if (labels[missing].Width >= 200)
+                else
                 {
                     triedGap = true;
                     var reads = await ReadGaps(frame, labels, [missing], cancellation);
@@ -226,7 +245,9 @@ internal static class RewardOcr
                     // high-resolution downsample pass without re-reading its neighbors.
                     var variants = passes.Skip(pass + 1)
                         .Select(p => (labels[missing], p.Variant, p.PrefilterWidth)).ToArray();
-                    var words = await ReadMasks(frame, variants, width, height, cancellation);
+                    // The compact first pass can blur the component on
+                    // wrapped names. Restore its detail on this slot only.
+                    var words = await ReadMasks(frame, variants, compact ? 416 : width, compact ? 86 : height, cancellation);
                     if (words != null)
                     {
                         string?[] recovered = [null];
@@ -253,7 +274,7 @@ internal static class RewardOcr
 
     // One sheet can hold several cards or several masks for the same card.
     private static async Task<string[]?> ReadMasks(SKBitmap frame, (SKRectI Label, int Filter, int? PrefilterWidth)[] variants,
-        int width, int height, CancellationToken cancellation)
+        int width, int height, CancellationToken cancellation, bool keepTop = false)
     {
         const int padding = 16;
         var stride = height + 2 * padding;
@@ -263,7 +284,10 @@ internal static class RewardOcr
         for (var i = 0; i < variants.Length; ++i)
         {
             cancellation.ThrowIfCancellationRequested();
-            using var crop = ScreenCapture.PrepareCrop(frame, TextArea(variants[i].Label), variants[i].Filter,
+            var area = variants[i].Label;
+            if (keepTop) area.Top += area.Height / 10;
+            else area = TextArea(area);
+            using var crop = ScreenCapture.PrepareCrop(frame, area, variants[i].Filter,
                 size: new SKSizeI(width, height), prefilterWidth: variants[i].PrefilterWidth);
             canvas.DrawBitmap(crop, padding, i * stride + padding, new SKSamplingOptions());
         }
@@ -274,8 +298,13 @@ internal static class RewardOcr
     // benefit from two filters per gap when two names are missing.
     private static async Task<string[]?> ReadGaps(SKBitmap frame, SKRectI[] labels, int[] gaps, CancellationToken cancellation)
     {
-        const int padding = 16, width = 384, height = 80, stride = height + 2 * padding;
-        int[] filters = gaps.Length == 1 ? [7, 6, 4, 8] : [7, 6];
+        const int padding = 16;
+        var tinyPair = gaps.Length == 2 && gaps.All(i => SmallLabel(labels[i]));
+        var (width, height) = tinyPair ? (352, 88) : (384, 80);
+        var stride = height + 2 * padding;
+        // Include the pale selection in the same Windows call as the
+        // tight gold masks. Keep both lines of the pale label intact.
+        int[] filters = gaps.Length == 1 ? [9, 7, 6, 8] : tinyPair ? [ColumnContrast, 7] : [7, 6];
         var count = filters.Length * gaps.Length;
         using var sheet = new SKBitmap(width + 2 * padding, stride * count, SKColorType.Gray8, SKAlphaType.Opaque);
         using var canvas = new SKCanvas(sheet);
@@ -284,8 +313,10 @@ internal static class RewardOcr
         {
             cancellation.ThrowIfCancellationRequested();
             var label = labels[gaps[i % gaps.Length]];
-            using var crop = ScreenCapture.PrepareCrop(frame, TextArea(label, tight: true),
-                filters[i / gaps.Length], size: new SKSizeI(width, height));
+            var filter = filters[i / gaps.Length];
+            if (filter == ColumnContrast) label.Top += label.Height / 5;
+            else label = TextArea(label, tight: filter != 9);
+            using var crop = ScreenCapture.PrepareCrop(frame, label, filter, size: new SKSizeI(width, height));
             canvas.DrawBitmap(crop, padding, i * stride + padding, new SKSamplingOptions());
         }
         return await Windows.Read(sheet, count, cancellation);
@@ -316,11 +347,16 @@ internal static class RewardOcr
     }
 
     internal static async Task<(string? Name, double Score)[]> ResolveCards(SKBitmap frame, SKRectI[] labels,
-        string[][] rows, RewardMatcher matcher, string executable, List<string> text, CancellationToken cancellation)
+        CardScan scan, RewardMatcher matcher, string executable, List<string> text, CancellationToken cancellation)
     {
+        var rows = scan.Rows;
         var matches = rows.Select(matcher.MatchRow).ToArray();
-        var slots = Enumerable.Range(0, labels.Length).Where(i => rows[i].Length != 0 && matches[i].NeedsCrop).ToArray();
+        var slots = Enumerable.Range(0, labels.Length)
+            .Where(i => i != scan.RetriedSlot && rows[i].Length != 0 && matches[i].NeedsCrop).ToArray();
         var result = matches.Select(m => m.Best).ToArray();
+        var single = scan.RetriedSlot;
+        if (single >= 0 && matches[single].NeedsCrop)
+            result[single] = matcher.MatchVariants(rows[single], result[single]);
         if (slots.Length > 0)
         {
             // Retry just the uncertain slots in one sheet. On very small

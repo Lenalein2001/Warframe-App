@@ -8,6 +8,7 @@ internal sealed class RewardMatcher
 {
     private sealed record Entry(string Name, string Label, int WordCount, string? Component);
     private readonly Dictionary<string, string?> exact = new(StringComparer.Ordinal);
+    private readonly Dictionary<(string Head, string Label), string?> joined = [];
     private readonly Dictionary<string, List<Entry>> byHead = new(StringComparer.Ordinal);
     private readonly Dictionary<string, List<Entry>> byPrimeName = new(StringComparer.Ordinal);
     private readonly Dictionary<string, HashSet<string>> partSuffixes = new(StringComparer.Ordinal);
@@ -30,6 +31,8 @@ internal sealed class RewardMatcher
             if (words.Length == 0) continue;
             var label = string.Join(' ', words);
             if (!exact.TryAdd(label, name)) exact[label] = null;
+            var compact = (words[0], string.Concat(words));
+            if (!joined.TryAdd(compact, name)) joined[compact] = null;
             var prime = Array.IndexOf(words, "prime");
             var component = prime >= 0 && prime + 1 < words.Length ? words[prime + 1] : null;
             var entry = new Entry(name, label, words.Length, component);
@@ -52,8 +55,18 @@ internal sealed class RewardMatcher
 
     // The shortcut must match the complete label. A prefix, noisy substring
     // or ambiguous catalog key needs the normal OCR and matching pipeline.
-    internal string? ExactName(string text) => text.Length is > 0 and <= 512
-        ? exact.GetValueOrDefault(string.Join(' ', Tokens(text))) : null;
+    internal string? ExactName(string text)
+    {
+        if (text.Length is 0 or > 512) return null;
+        var words = Tokens(text);
+        if (exact.TryGetValue(string.Join(' ', words), out var name)) return name;
+        // Windows sometimes inserts spaces inside words such as "Pri me"
+        // and "Bl ueprint". Require every letter and a unique catalog key.
+        // Keep the first word intact. Split prefixes like "Ak Bronco"
+        // still need the full weapon and component checks.
+        if (words.Length < 3 || !text.All(c => char.IsAsciiLetter(c) || char.IsWhiteSpace(c))) return null;
+        return joined.GetValueOrDefault((words[0], string.Concat(words)));
+    }
 
     internal bool IsExact(string text) => ExactName(text) != null;
 

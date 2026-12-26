@@ -1416,14 +1416,14 @@ public static class IntegrationTests
             var blank = RewardOcr.ReadCards(empty.Bitmap, rects, matcher, "invalid-executable", CancellationToken.None).GetAwaiter().GetResult();
             Check(blank.Rows.Length == 4 && blank.Rows.All(row => row.Length == 0), "Uniform strips requested OCR");
             var text = new List<string>();
-            var none = RewardOcr.ResolveCards(empty.Bitmap, rects, blank.Rows, matcher, "invalid-executable", text, CancellationToken.None)
+            var none = RewardOcr.ResolveCards(empty.Bitmap, rects, blank, matcher, "invalid-executable", text, CancellationToken.None)
                 .GetAwaiter().GetResult();
             Check(none.All(m => m.Name == null) && text.Count == 0, "Blank slots triggered a retry");
 
             var exe = ScreenCapture.Which("tesseract") ?? throw new Exception("Tesseract is required for --ocr");
             using var frame = RewardCards([left, null, left, right]);
             string[][] rows = [[""], [], [left], [""]];
-            var found = RewardOcr.ResolveCards(frame.Bitmap, rects, rows, matcher, exe, text, CancellationToken.None).GetAwaiter().GetResult();
+            var found = RewardOcr.ResolveCards(frame.Bitmap, rects, new("fixture", rows), matcher, exe, text, CancellationToken.None).GetAwaiter().GetResult();
             Check(found.Select(m => m.Name).SequenceEqual(new string?[] { left, null, left, right }) &&
                 text.Count == 11, "Retry changed a confirmed slot, lost a duplicate or shifted a name into a gap");
         });
@@ -1440,9 +1440,29 @@ public static class IntegrationTests
                 canvas.DrawBitmap(white.Bitmap, 0, 0, new SkiaSharp.SKSamplingOptions());
             }
             var exe = ScreenCapture.Which("tesseract")!;
-            var (_, rows) = RewardOcr.ReadCards(frame.Bitmap, labels, matcher, exe, default).GetAwaiter().GetResult();
-            var found = RewardOcr.ResolveCards(frame.Bitmap, labels, rows, matcher, exe, [], default).GetAwaiter().GetResult();
+            var scan = RewardOcr.ReadCards(frame.Bitmap, labels, matcher, exe, default).GetAwaiter().GetResult();
+            var found = RewardOcr.ResolveCards(frame.Bitmap, labels, scan, matcher, exe, [], default).GetAwaiter().GetResult();
             Check(found.Select(m => m.Name).SequenceEqual([first, selected, first]), "Pale reward missing or shifted.");
+        });
+        test("A batched retry stays in its own card and does not launch a second reader", () =>
+        {
+            const string first = "Braton Prime Barrel", second = "Bronco Prime Barrel";
+            const string main = "Mesa Prime Blueprint";
+            var matcher = new RewardMatcher([first, second, main, "Mesa Prime Chassis Blueprint"]);
+            using var frame = RewardCards([first, second, first]);
+            var labels = Enumerable.Range(0, 3).Select(i => new SkiaSharp.SKRectI(597 + i * 242, 390, 839 + i * 242, 462)).ToArray();
+            string?[] Resolve(RewardOcr.CardScan scan) => RewardOcr.ResolveCards(frame.Bitmap, labels, scan, matcher,
+                "invalid-executable", [], default).GetAwaiter().GetResult().Select(m => m.Name).ToArray();
+            RewardOcr.CardScan Gap(params string[] reads) => new("fixture", [[first], reads, [first]], 1);
+            Check(Gap("", "").HasBlank, "Empty retry prevented a reveal rescan.");
+            var filled = Gap("", second);
+            Check(!filled.HasBlank, "An already recovered label triggered a reveal rescan.");
+            Check(Resolve(filled) is [first, second, first], "The retry shifted a duplicate neighbor.");
+            Check(Resolve(Gap(first, second)) is [first, null, first], "Conflicting retry picked a reward.");
+            Check(Resolve(Gap(first, "", second, second)) is [first, null, first], "First pair suppressed a conflicting retry.");
+            Check(Resolve(Gap(second, "", first, first)) is [first, null, first], "Reversed contrast order changed the result.");
+            Check(Resolve(Gap(main, "", "Prime Chassis", "")) is [first, null, first], "Lost component became a main blueprint.");
+            Check(Resolve(Gap("Prime Chassis", "", main, "")) is [first, null, first], "A late main blueprint suppressed a component.");
         });
         test("Reward frame ownership follows the player across logins with zero spare blueprints", () => InDirectory(directory =>
         {
