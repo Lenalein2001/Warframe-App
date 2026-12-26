@@ -21,13 +21,16 @@ public sealed class RewardHistory(StateStore store)
     }
 
     private readonly object sync = new();
-    public JsonArray Entries { get; private set; } = store.Read<JsonArray>("reward-history") ?? [];
+    // Keep published rows immutable. A price refresh or a new screen only
+    // replaces one row, so earlier screens can share their JSON trees.
+    private List<JsonNode?> rows = store.Read<List<JsonNode?>>("reward-history") ?? [];
+    public JsonArray Entries { get { lock (sync) return J.Array(rows); } }
     public void ImportLegacy(string path)
     {
         lock (sync)
         {
             if (store.Read<JsonArray>("reward-history") != null || !File.Exists(path)) return;
-            var entries = new JsonArray();
+            var entries = new List<JsonNode?>();
             foreach (var line in File.ReadLines(path))
             {
                 if (line.Length > 1024 * 1024) continue;
@@ -43,7 +46,7 @@ public sealed class RewardHistory(StateStore store)
                 catch (System.Text.Json.JsonException) { }
                 catch (InvalidOperationException) { }
             }
-            store.Write("reward-history", entries); Entries = entries;
+            store.Write("reward-history", entries); rows = entries;
         }
     }
     public void Record(JsonNode result, string? account)
@@ -52,25 +55,30 @@ public sealed class RewardHistory(StateStore store)
         if (drops.Length == 0) return;
         lock (sync)
         {
-            var next = (JsonArray)Entries.DeepClone();
+            var next = new List<JsonNode?>(rows);
             var time = J.D(result["t"]) ?? J.Now;
             var screen = J.S(result, "screenId");
-            var existing = next.LastOrDefault(e => J.S(e, "account") == account &&
+            var index = next.FindLastIndex(e => J.S(e, "account") == account &&
                 (screen != null ? J.S(e, "id") == screen : J.D(e?["t"]) == time));
+            var existing = index >= 0 ? next[index] : null;
             if (existing == null && screen == null && next.LastOrDefault() is { } last && J.S(last, "account") == account &&
-                time - J.D(last["t"]) is >= 0 and < 20 && J.A(last, "drops").Select(x => J.S(x, "uid")).SequenceEqual(drops.Select(d => d.uid))) existing = last;
+                time - J.D(last["t"]) is >= 0 and < 20 && J.A(last, "drops").Select(x => J.S(x, "uid")).SequenceEqual(drops.Select(d => d.uid)))
+            {
+                existing = last;
+                index = next.Count - 1;
+            }
             var id = existing == null ? screen ?? Guid.NewGuid().ToString("N") : Id(existing);
             var entry = J.Node(new { id, t = J.D(existing?["t"]) ?? time, drops, best = J.S(result, "best"), account });
-            if (existing == null) next.Add(entry); else next[next.IndexOf(existing)] = entry;
+            if (existing == null) next.Add(entry); else next[index] = entry;
             while (next.Count > 300) next.RemoveAt(0);
-            store.Write("reward-history", next); Entries = next;
+            store.Write("reward-history", next); rows = next;
         }
     }
     private static string Id(JsonNode row) => J.S(row, "id") ?? "legacy-" + BitConverter.DoubleToInt64Bits(J.D(row["t"]) ?? 0).ToString("X16");
 
     public JsonNode? Screen(string account, string id)
     {
-        lock (sync) return Entries.OfType<JsonNode>().FirstOrDefault(e => J.S(e, "account") == account && Id(e) == id)?.DeepClone();
+        lock (sync) return rows.OfType<JsonNode>().FirstOrDefault(e => J.S(e, "account") == account && Id(e) == id)?.DeepClone();
     }
     private static JsonNode SessionTotals(IEnumerable<JsonNode?> entries, double since)
     {
@@ -84,14 +92,14 @@ public sealed class RewardHistory(StateStore store)
     }
     public JsonNode Session(string? account, double since)
     {
-        lock (sync) return SessionTotals(Entries.Where(e => J.S(e, "account") == account), since);
+        lock (sync) return SessionTotals(rows.Where(e => J.S(e, "account") == account), since);
     }
     public JsonNode Read(string? account, double since)
     {
         lock (sync)
         {
-            var rows = Entries.Where(e => J.S(e, "account") == account).ToArray();
-            var result = J.Node(new { entries = rows.Reverse().Take(40), session = SessionTotals(rows, since) });
+            var selected = rows.Where(e => J.S(e, "account") == account).ToArray();
+            var result = J.Node(new { entries = selected.Reverse().Take(40), session = SessionTotals(selected, since) });
             foreach (var row in J.A(result, "entries"))
             {
                 row["id"] = Id(row);

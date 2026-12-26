@@ -1,4 +1,5 @@
 using System.Security.Cryptography;
+using System.Text.Json.Nodes;
 using SkiaSharp;
 using WarframeCompanion.Services;
 
@@ -6,6 +7,48 @@ internal static class RewardSampleStoreTests
 {
     public static void Register(Action<string, Action> test)
     {
+        test("Reward history keeps independent snapshots and account prices across the 300-screen limit", () => Run(root =>
+        {
+            var store = new StateStore(Path.Combine(root, "fixture.db"));
+            const string key = "reward-history";
+            var history = new RewardHistory(store);
+            JsonNode Screen(string screenId, int price) => J.Node(new
+            {
+                screenId, t = 500, items = new[] { new { uid = "part", name = "Prime Part", price } }
+            });
+            history.Record(Screen("same", 11), "first");
+            history.Record(Screen("same", 23), "second");
+            var previous = history.Entries;
+            history.Record(Screen("same", 40), "first");
+            long Price(JsonNode? screen) => J.N(J.A(screen, "drops").Single(), "price");
+            Check(Price(previous[0]) == 11 && Price(history.Screen("second", "same")) == 23,
+                "A price refresh changed an old snapshot or another account");
+            history.Entries.Clear();
+            var reloaded = new RewardHistory(store);
+            Check(history.Entries.Count == 2 && Price(reloaded.Screen("first", "same")) == 40,
+                "Snapshot mutation changed the history or price update was lost");
+            var full = Enumerable.Range(0, 300).Select(i => new { id = "id" + i, account = "first", t = 600 + i, drops = new[] { new { uid = "part", price = i } } }).ToArray();
+            store.Write(key, full);
+            history = new RewardHistory(store);
+            history.Record(Screen("newest", 77), "first");
+            history.Record(Screen("id1", 42), "first");
+            reloaded = new RewardHistory(store);
+            Check(reloaded.Entries.Count == 300 && reloaded.Screen("first", "id0") == null &&
+                Price(reloaded.Screen("first", "id1")) == 42 && Price(reloaded.Screen("first", "newest")) == 77,
+                "History did not evict only the oldest row and refresh the matching screen");
+        }));
+        test("PNG counting sees files added or moved between calls and ignores unfinished samples", () => Run(root =>
+        {
+            var directory = Directory.CreateDirectory(Path.Combine(root, "ocr-reward-names")).FullName;
+            var target = Path.Combine(directory, "test.png");
+            File.WriteAllText(target, "synthetic");
+            File.WriteAllText(target + ".tmp", "unfinished");
+            File.WriteAllText(Path.Combine(directory, "other.PNG"), "synthetic");
+            var expected = Directory.EnumerateFileSystemEntries(directory, "*.png").Count();
+            Check(RewardSampleStore.Count(root, true) == expected, "Sample count differs from the folder");
+            File.Move(target, Path.Combine(root, "moved.png"));
+            Check(RewardSampleStore.Count(root, true) == expected - 1, "The removed sample still counts toward the limit");
+        }));
         test("Reward name crops exclude player rows, deduplicate and honor cancellation and limits", () => Run(root =>
         {
             using var frame = new SKBitmap(1920, 1080, SKColorType.Bgra8888, SKAlphaType.Opaque);

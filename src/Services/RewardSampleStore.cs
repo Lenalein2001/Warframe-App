@@ -1,3 +1,4 @@
+using System.IO.Enumeration;
 using System.Security.Cryptography;
 using SkiaSharp;
 
@@ -10,6 +11,19 @@ internal static class RewardSampleStore
     internal static string Folder(bool namesOnly) => namesOnly ? "ocr-reward-names" : "ocr-samples";
     private static readonly object Gate = new();
 
+    // Read filenames directly from the directory buffer. Recount each slot
+    // to respect external changes without allocating a path per saved crop.
+    private static int CountPngs(string path, int limit)
+    {
+        var entries = new FileSystemEnumerable<byte>(path, static (ref FileSystemEntry _) => 0,
+            new EnumerationOptions { AttributesToSkip = 0, IgnoreInaccessible = false })
+        {
+            ShouldIncludePredicate = static (ref FileSystemEntry entry) =>
+                entry.FileName.EndsWith(".png", OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal)
+        };
+        return entries.Take(limit).Count();
+    }
+
     internal static int Count(string dataDirectory, bool namesOnly = false)
     {
         try
@@ -17,7 +31,7 @@ internal static class RewardSampleStore
             lock (Gate)
             {
                 var directory = new DirectoryInfo(Path.Combine(Path.GetFullPath(dataDirectory), Folder(namesOnly)));
-                return PlainDirectoryTree(directory) ? Directory.EnumerateFileSystemEntries(directory.FullName, "*.png").Take(namesOnly ? NameLimit : Limit).Count() : -1;
+                return PlainDirectoryTree(directory) ? CountPngs(directory.FullName, namesOnly ? NameLimit : Limit) : -1;
             }
         }
         catch (FileNotFoundException) { return 0; }
@@ -89,7 +103,7 @@ internal static class RewardSampleStore
             catch (FileNotFoundException) { Directory.CreateDirectory(directory); }
             catch (DirectoryNotFoundException) { Directory.CreateDirectory(directory); }
             if (!PlainDirectoryTree(new DirectoryInfo(directory)) ||
-                Directory.EnumerateFileSystemEntries(directory, "*.png").Take(limit).Count() >= limit)
+                CountPngs(directory, limit) >= limit)
                 return false;
 
             // Only diagnostic strips need the original dimensions for replay.
