@@ -60,6 +60,28 @@ public static class NativeEngine
     }
     [DllImport("warframe_native", EntryPoint = "wfc_owner_digits", CallingConvention = CallingConvention.Cdecl)]
     private static extern ulong OwnerDigitsNative(nint pixels, int width, int height, int stride, int length);
+    internal static bool OwnerDigitConflict(SKBitmap frame, SKRectI area, string name)
+    {
+        if (area.Height is < 18 or > 64 || name.Length is < 2 or > 32 || !name.Any(char.IsAsciiDigit) ||
+            !name.All(char.IsAscii)) return false;
+        uint stems = 0, loops = 0, zeros = 0;
+        for (int i = 0; i < name.Length; ++i)
+        {
+            if (name[i] is 'I' or 'i' or 'l') stems |= 1U << i;
+            if (name[i] is 'O' or 'o') loops |= 1U << i;
+            if (name[i] == '0') zeros |= 1U << i;
+        }
+        if ((stems | loops | zeros) == 0) return false;
+        using var crop = new SKBitmap();
+        if (frame.ColorType != SKColorType.Bgra8888 || !frame.ExtractSubset(crop, area)) return false;
+        var conflict = OwnerDigitConflictNative(crop.GetPixels(), crop.Width, crop.Height, crop.RowBytes,
+            name.Length, stems, loops, zeros);
+        GC.KeepAlive(crop);
+        return conflict != 0;
+    }
+    [DllImport("warframe_native", EntryPoint = "wfc_owner_digit_conflict", CallingConvention = CallingConvention.Cdecl)]
+    private static extern int OwnerDigitConflictNative(nint pixels, int width, int height, int stride, int length,
+        uint stems, uint loops, uint zeros);
     public static void Prepare(SKBitmap bitmap, int variant)
     {
         if (bitmap.ColorType != SKColorType.Bgra8888) throw new ArgumentException("OCR requires BGRA pixels.");

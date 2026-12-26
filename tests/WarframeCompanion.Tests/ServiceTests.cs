@@ -29,6 +29,33 @@ public static class ServiceTests
             Equal("You|Sky474", string.Join('|', RewardOcr.OwnerNames(
                 [["River", "sky474"], ["River", "Sky474"], ["", "Sky474"]], 0, "River")!));
         });
+        test("Short and mixed numeric aliases get an independent spelling check", () =>
+        {
+            foreach (var tag in new[] { "Skyn", "Skyll", "SkyII", "COmet26", "C0met26", "R1der77", "Hero_01" })
+                Equal(true, RewardOcr.NeedsNameCheck(tag));
+            foreach (var tag in new[] { "", "Atlas417", "River", "Willow", "Silver-27" })
+                Equal(false, RewardOcr.NeedsNameCheck(tag));
+        });
+        test("Only confirmed numeral shapes reconcile otherwise conflicting owner votes", () =>
+        {
+            string[] windows = ["Local", RewardOcr.RestoreDigits("Rider77", 2)];
+            string[] other = ["", "R1der77"];
+            Equal("You|R1der77", string.Join('|', RewardOcr.OwnerNames([windows, other], 0, "Local")!));
+            Equal(true, RewardOcr.OwnerNames([windows, other], 0, "Loca1") == null);
+            Equal(true, RewardOcr.OwnerNames([["Local", "Rider77"], other], 0, "Local") == null);
+        });
+        test("Unresolved letter endings and competing digit readings never invent a teammate", () =>
+        {
+            foreach (var tag in new[] { "BeachlO", "SaltIOI", "Pilotl0" })
+                Equal(true, RewardOcr.OwnerNames([["Local", tag], ["Local", tag]], 0, "Local") == null);
+            foreach (var tag in new[] { "Beach10", "Salt101", "Pilot-10", "Apollo", "Iris" })
+                Equal("You|" + tag, string.Join('|', RewardOcr.OwnerNames(
+                    [["Local", tag], ["Local", tag]], 0, "Local")!));
+            Equal(true, RewardOcr.OwnerNames([["Local", "Willows"], ["", "Willows"], ["", "Willow8"]], 0, "Local") == null);
+            Equal(true, RewardOcr.OwnerNames([["Local", "NIght"], ["Local", "Night"]], 0, "Local") == null);
+            Equal("You|Night", string.Join('|', RewardOcr.OwnerNames(
+                [["Local", "NIght"], ["", "Night"], ["", "Night"]], 0, "Local")!));
+        });
         test("Tiny owner labels require three consistent reads across both engines", () =>
         {
             Equal(true, RewardOcr.TinyOwnerAgrees("L0ki", 1, [["", "L0ki"], ["", "l0ki"], ["", ""], ["", "L0ki"]], 2));

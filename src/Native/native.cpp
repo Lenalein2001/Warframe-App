@@ -52,8 +52,9 @@ static bool valid(const void* p, int w, int h, int stride) noexcept {
 // Low bits mark ones, high bits mark zeroes. A fused glyph, a clipped
 // character or stray foreground usually invalidates the entire alignment.
 struct OwnerGlyphSpan { int left, right; };
+struct OwnerSpelling { std::uint32_t stems, loops, zeros; };
 static std::uint64_t owner_digits(const std::uint8_t* pixels, int w, int h, int stride, int count, int threshold, int min_red,
-    std::array<OwnerGlyphSpan, 32>& spans, bool verify) noexcept {
+    std::array<OwnerGlyphSpan, 32>& spans, bool verify, const OwnerSpelling* check=nullptr) noexcept {
     auto ink = [&](int x, int y) {
         const auto p = pixels + std::size_t(y)*stride + x*4;
         return p[2] > p[1] && p[1]-p[0] >= threshold && p[2] >= min_red;
@@ -83,7 +84,26 @@ static std::uint64_t owner_digits(const std::uint8_t* pixels, int w, int h, int 
             bottom=std::max(bottom,y);
         }
         const int height=bottom-top+1;
-        if (height<10 || height*100<h*46 || height*100>h*58 || width*100<height*39 || width*100>height*63) continue;
+        if (check) {
+            // This pass can only reject an OCR spelling. A fused pair later
+            // in the tag need not hide a tall digit where OCR saw a letter.
+            // On tiny strips a run this wide covers several glyphs, so
+            // even two readers can agree on a different numbered alias.
+            if (h<=23 && width>=h) return 1;
+            const auto bit = std::uint32_t(1)<<slot;
+            if (height*100>=h*44 && height*100<=h*58 && width*100<=height*65) {
+                if ((check->stems & bit) && width*100>=height*38) return 1;
+                if ((check->loops & bit) && width*100>=height*47) return 1;
+            }
+            // A short, wide lowercase o is not a full-height zero. Only
+            // trust this negative evidence on a completely segmented row.
+            if ((check->zeros & bit) && height*100>=h*32 && height*100<=h*40 &&
+                width*100>=height*72 && width<=height) result=1;
+            continue;
+        }
+        // A 19 px font on a 27 px strip can leave just 12 rows of
+        // ink. Still require full-sized stems or a narrow closed ring.
+        if (height<9 || height*100<h*42 || height*100>h*58 || width*100<height*39 || width*100>height*64) continue;
         // A 1 has a central stem, a left flag and a wide foot. An i has
         // a gap, and a capital I either has two bars or no foot.
         int foot=0, flag=0;
@@ -105,12 +125,23 @@ static std::uint64_t owner_digits(const std::uint8_t* pixels, int w, int h, int 
                 (first<width/4 || last*4>=width*3 || filled*2>width)) stem=false;
             if (y>=height/4 && y<height-height/4 &&
                 (first>width/5 || last<width-1-width/5 || filled*4>width*3 || ink(left+width/2,top+y))) ring=false;
-            if ((y==0 || y==height-1) && (first==0 || last==width-1 || filled<2)) ring=false;
+            // A rounded tip can be a single antialiased pixel on small
+            // text. Only accept it on the centerline of a closed ring.
+            if ((y==0 || y==height-1) && (first==0 || last==width-1 ||
+                (filled<2 && (height>14 || std::abs(2*first-width+1)>1)))) ring=false;
         }
-        if (stem && flag*5>=width*2 && foot*5>=width*4) result |= std::uint64_t(1)<<slot;
-        if (ring && width*100>=height*51) result |= std::uint64_t(1)<<(32+slot);
+        if (stem && flag*3>=width && foot*5>=width*4) result |= std::uint64_t(1)<<slot;
+        if (ring && width*100>=height*48) result |= std::uint64_t(1)<<(32+slot);
     }
     return index==count ? result : 0;
+}
+
+int wfc_owner_digit_conflict(const std::uint8_t* pixels, int w, int h, int stride, int count,
+    std::uint32_t stems, std::uint32_t loops, std::uint32_t zeros) noexcept {
+    if (!valid(pixels,w,h,stride) || count<2 || count>32 || h<18 || h>64 || w>1536) return 0;
+    std::array<OwnerGlyphSpan, 32> spans{};
+    const OwnerSpelling spelling{stems,loops,zeros};
+    return owner_digits(pixels,w,h,stride,count,25,100,spans,false,&spelling) != 0;
 }
 
 std::uint64_t wfc_owner_digits(const std::uint8_t* pixels, int w, int h, int stride, int count) noexcept {
@@ -134,7 +165,12 @@ std::uint64_t wfc_owner_digits(const std::uint8_t* pixels, int w, int h, int str
     // when the foreground threshold moves from roughly 1/3 to 2/5 of gold.
     std::array<OwnerGlyphSpan, 32> spans{};
     const auto shapes = owner_digits(pixels,w,h,stride,count,25,min_red,spans,false);
-    return shapes ? shapes & owner_digits(pixels,w,h,stride,count,32,min_red,spans,true) : 0;
+    if (shapes) return shapes & owner_digits(pixels,w,h,stride,count,32,min_red,spans,true);
+    // A reduced HUD can leave holes in thin curves. Only retry if
+    // the primary mask found no digits, never after conflicting spans.
+    if (h>38) return 0;
+    const auto dim = owner_digits(pixels,w,h,stride,count,15,90,spans,false);
+    return dim ? dim & owner_digits(pixels,w,h,stride,count,25,90,spans,true) : 0;
 }
 
 int wfc_label_kind(const std::uint8_t* pixels, int w, int h, int stride) noexcept {

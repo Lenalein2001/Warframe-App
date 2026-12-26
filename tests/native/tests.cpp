@@ -223,6 +223,35 @@ int main(int argc, char** argv) {
         const auto before = name;
         auto scan = [&]{ return wfc_owner_digits(name.data(),24,27,stride,2); };
         check(scan()==(1ull | (1ull<<33)) && before==name);
+        // A faded small HUD still needs two aligned masks. A count mismatch
+        // may only signal a possible zero, never supply a replacement.
+        auto reduced = name;
+        for (int y=0; y<27; ++y) for (int x=0; x<24; ++x) {
+            auto p = reduced.data()+y*stride+x*4;
+            if (p[2]) { p[0]=59; p[1]=87; p[2]=96; }
+        }
+        const auto faded = reduced;
+        check(wfc_owner_digits(reduced.data(),24,27,stride,2)==(1ull | (1ull<<33)) && reduced==faded);
+        check(!wfc_owner_digits(reduced.data(),24,27,stride,3));
+        check(wfc_owner_digit_conflict(name.data(),24,27,stride,3,0,2,0) && before==name);
+        check(wfc_owner_digit_conflict(name.data(),24,27,stride,2,1,0,0));
+        check(!wfc_owner_digit_conflict(name.data(),24,27,stride,2,0,0,2));
+        check(!wfc_owner_digit_conflict(nullptr,24,27,stride,3,1,2,0));
+        check(!wfc_owner_digit_conflict(name.data(),24,27,90,3,1,2,0));
+        check(!wfc_owner_digit_conflict(name.data(),24,27,stride,33,1,2,0));
+        auto joined = name;
+        for (int x=1; x<=22; ++x) {
+            auto p = joined.data()+10*stride+x*4;
+            p[0]=92; p[1]=169; p[2]=196;
+        }
+        check(wfc_owner_digit_conflict(joined.data(),24,22,stride,4,0,2,0));
+        check(!wfc_owner_digits(joined.data(),24,22,stride,4));
+        // A lowercase o beside a full-height digit can't be trusted as 0.
+        auto shorter = name;
+        for (int y=5; y<9; ++y)
+            for (int x=12; x<20; ++x) shorter[y*stride+x*4+2]=0;
+        check(wfc_owner_digit_conflict(shorter.data(),24,27,stride,2,0,0,2));
+        check(!wfc_owner_digit_conflict(shorter.data(),24,27,stride,3,0,0,2));
         // Warm artwork plus a dim bridge between adjacent glyphs must not
         // merge the digits. A bridge as bright as the text is ambiguous.
         for (int y=0; y<27; ++y) for (int x=0; x<24; ++x) {

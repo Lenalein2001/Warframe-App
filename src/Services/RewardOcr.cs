@@ -32,13 +32,13 @@ internal static class RewardOcr
         }
         var textured = slots.Any(i => kinds[i] == NativeEngine.LabelKind.Color);
         // A single stubborn card would otherwise start Tesseract again
-        // for its retry. Check all six masks together for conflicting parts.
+        // for its retry. Check the four complementary masks in one pass.
         if (fast != null && visible.Length == 1 && visible[0].Width >= 200 && !neutral)
         {
             var label = visible[0];
             var area = TextArea(label);
             var scale = (label.Width <= 320 ? 384d : 448d) / label.Width;
-            var batch = await ReadStrips(frame, [(area, 7), (area, 6), (area, 9), (area, 4), (area, 8), (area, 0)],
+            var batch = await ReadStrips(frame, [(area, 7), (area, 9), (area, 4), (area, 0)],
                 scale, executable, cancellation);
             rows[slots[0]] = batch;
             return new("Windows OCR + Tesseract", rows, slots[0]);
@@ -460,6 +460,17 @@ internal static class RewardOcr
         var small = unit is >= .6 and < .9;
         var verify = new bool[cards];
         var empty = new bool[cards];
+        string[]? CheckedNames(string[]? names)
+        {
+            if (names == null) return null;
+            for (var i = 0; i < cards; ++i)
+            {
+                // Both readers can agree on a letter when the neighboring
+                // digits touch. Incomplete segmentation can only veto a name.
+                if (i != localSlot && NativeEngine.OwnerDigitConflict(frame, areas[i], names[i])) names[i] = "";
+            }
+            return cards > 1 && names.Count(n => n.Length > 0) <= 1 ? null : names;
+        }
         try
         {
             // A second row anywhere means selections have moved. Check the
@@ -508,7 +519,28 @@ internal static class RewardOcr
             var visible = Enumerable.Range(0, cards).Where(i => !empty[i]).ToArray();
             var remote = visible.Where(i => i != localSlot).ToArray();
             var useColumnContrast = OperatingSystem.IsWindows() && areas.All(area => area.Height <= 64);
+            // Compare each engine's reading to the same opening glyphs
+            // before counting votes. Never normalize the local identity.
+            var shapes = new Dictionary<(int Slot, int Length), ulong>();
+            ulong Digits(int slot, int length)
+            {
+                if (!shapes.TryGetValue((slot, length), out var digits))
+                    shapes[(slot, length)] = digits = NativeEngine.OwnerDigits(frame, areas[slot], length);
+                return digits;
+            }
+            void CheckDigits(string[] row)
+            {
+                foreach (var slot in remote)
+                {
+                    var name = row[slot];
+                    if (name.Length is < 2 or > 32 || !name.All(char.IsAscii)) continue;
+                    if (name.AsSpan().IndexOfAny("iIlLoO") < 0) continue;
+                    var digits = Digits(slot, name.Length);
+                    if (digits != 0) row[slot] = RestoreDigits(name, digits);
+                }
+            }
             Task<string[]>? verification = null;
+            int[]? verificationSlots = null;
             async Task ReadWindows()
             {
                 // Column contrast preserves fine digits on textured cards.
@@ -528,18 +560,25 @@ internal static class RewardOcr
                     if (pass == null) break;
                     for (int i = 0; i < cards; ++i)
                         if (empty[i]) pass[i] = "";
+                    CheckDigits(pass);
                     reads.Add(pass);
                     // When every remote name needs a second engine, overlap
                     // that work with the remaining Windows passes. Keep both
                     // readers on this one frame and under the same deadline.
-                    if (verification == null && remote.Length > 0 && remote.All(i => verify[i]) &&
-                        string.Equals(pass[localSlot], player, StringComparison.OrdinalIgnoreCase))
-                        verification = ReadFallback(remote);
+                    if (verification == null && remote.Length > 0 && remote.All(i => verify[i]))
+                    {
+                        var confirmed = string.Equals(pass[localSlot], player, StringComparison.OrdinalIgnoreCase);
+                        if (confirmed || reads.Count >= 2)
+                        {
+                            verificationSlots = confirmed ? remote : visible;
+                            verification = ReadFallback(verificationSlots);
+                        }
+                    }
                     if (reads.Count < 2) continue;
                     fast = OwnerNames(reads, localSlot, player);
                     if (fast == null) continue;
                     foreach (var slot in remote)
-                        verify[slot] |= AmbiguousSuffix(fast[slot]);
+                        verify[slot] |= NeedsNameCheck(fast[slot]);
                     if (remote.All(i => fast[i].Length > 0)) break;
                 }
             }
@@ -570,15 +609,16 @@ internal static class RewardOcr
             {
                 if (verification != null) fallback = await verification;
             }
-            var missing = fallback != null ? remote :
+            var missing = verificationSlots ??
                 visible.Where(i => fast == null || fast[i] == "" || verify[i]).ToArray();
-            if (missing.Length == 0) return RefineNames(fast);
+            if (missing.Length == 0) return CheckedNames(fast);
             fallback ??= await ReadFallback(missing);
             var firstFallback = reads.Count;
             foreach (var pass in fallback.Chunk(missing.Length))
             {
                 var row = Enumerable.Repeat("", cards).ToArray();
                 for (var i = 0; i < missing.Length; i++) row[missing[i]] = pass[i];
+                CheckDigits(row);
                 reads.Add(row);
             }
             if (!reads.Any(row => string.Equals(row[localSlot], player, StringComparison.OrdinalIgnoreCase)))
@@ -586,36 +626,45 @@ internal static class RewardOcr
             var agreed = OwnerNames(reads, localSlot, player);
             if (agreed != null)
                 foreach (var slot in remote)
-                    verify[slot] |= AmbiguousSuffix(agreed[slot]);
+                    verify[slot] |= NeedsNameCheck(agreed[slot]);
             var names = ConfirmOwners(agreed, verify, reads.Skip(firstFallback));
             if (tiny && names != null)
             {
                 for (var i = 0; i < cards; ++i)
                     if (i != localSlot && !TinyOwnerAgrees(names[i], i, reads, firstFallback)) names[i] = "";
-                if (cards > 1 && names.Count(n => n.Length > 0) <= 1) return null;
             }
-            return RefineNames(names);
+            return CheckedNames(names);
         }
         catch (Exception e) when (e is IOException or Core.InventoryException or OperationCanceledException or
             System.ComponentModel.Win32Exception or UnauthorizedAccessException)
         {
             if (cancellation.IsCancellationRequested) return null;
-            return RefineNames(ConfirmOwners(fast, verify, [])) ?? Skip(limit.IsCancellationRequested ? "timeout" : "reader");
+            return CheckedNames(ConfirmOwners(fast, verify, [])) ?? Skip(limit.IsCancellationRequested ? "timeout" : "reader");
         }
+    }
 
-        // Only refine an agreed spelling within its lookalike family.
-        // This cannot establish the local identity or resolve a slot conflict.
-        string[]? RefineNames(string[]? names)
-        {
-            if (names == null) return null;
-            for (var i = 0; i < names.Length; ++i)
-            {
-                if (i == localSlot || names[i].AsSpan().IndexOfAny("iIlLoO") < 0 || !names[i].All(char.IsAscii)) continue;
-                var digits = NativeEngine.OwnerDigits(frame, areas[i], names[i].Length);
-                if (digits != 0) names[i] = RestoreDigits(names[i], digits);
-            }
-            return names;
-        }
+    // At the end of a tag, a capital I and a lowercase L beside O/0
+    // can look identical even across engines. A proven numeric suffix
+    // is safe, but don't guess which letter was intended in a mixed one.
+    private static bool UnclearEnding(string name)
+    {
+        var ending = name.AsSpan();
+        var start = ending.Length;
+        while (start > 0 && ending[start - 1] is 'I' or 'i' or 'l' or 'O' or '0') --start;
+        ending = ending[start..];
+        return ending.Length >= 2 && ending.IndexOfAny('I', 'i', 'l') >= 0 && ending.IndexOfAny('O', '0') >= 0;
+    }
+
+    // At small widths Windows can merge two ones into one letter.
+    // Also cross-check embedded zeroes and ones in numbered aliases.
+    internal static bool NeedsNameCheck(string name)
+    {
+        if (name.Length == 0) return false;
+        if (name.Length <= 4 || AmbiguousSuffix(name)) return true;
+        var text = name.AsSpan();
+        if (text[^1] is 'l' or 'i' or 'I' or 'L' && text[^2] is 'l' or 'i' or 'I' or 'L') return true;
+        var prefix = text.TrimEnd("0123456789");
+        return prefix.Length != text.Length && prefix.IndexOfAny("01OI") >= 0;
     }
 
     // Both Windows masks can confuse "-11" with "-ll" in either direction,
@@ -690,7 +739,7 @@ internal static class RewardOcr
     internal static string[]? OwnerNames(List<string[]> passes, int localSlot, string player)
     {
         // A lookalike is evidence against a name, never a way to confirm one.
-        static string Fold(string name) => name.ToLowerInvariant().Replace('1', 'i').Replace('l', 'i').Replace('0', 'o');
+        static string Fold(string name) => name.ToLowerInvariant().Replace('1', 'i').Replace('l', 'i').Replace('0', 'o').Replace('8', 's');
         static bool Valid(char c) => char.IsLetterOrDigit(c) || c is '.' or '_' or '-';
         static bool ConflictingFragment(string raw, string name)
         {
@@ -720,13 +769,16 @@ internal static class RewardOcr
             if (candidates.Length != 1) { hints[i] = ""; continue; }
             // Prefer a repeated spelling, then independent corroboration
             // from the last pass when only capitalization differs.
-            var name = candidates[0].Reverse().GroupBy(s => s).MaxBy(g => g.Count())!.Key;
+            var spelling = candidates[0].Reverse().GroupBy(s => s).MaxBy(g => g.Count())!;
+            var name = spelling.Key;
             if (name.Equals(player, StringComparison.OrdinalIgnoreCase) ||
                 name.Equals("You", StringComparison.OrdinalIgnoreCase)) return null;
             var key = Fold(name);
             // A damaged fragment can veto a bare pair, but shouldn't erase
             // a third confirmation. A valid lookalike always vetoes the slot.
-            if (groups.Any(g => g != candidates[0] && Fold(g.Key) == key) || key == Fold(player) ||
+            if (UnclearEnding(name) ||
+                spelling.Count() == 1 && candidates[0].Any(s => s.Contains('I') != name.Contains('I')) ||
+                groups.Any(g => g != candidates[0] && Fold(g.Key) == key) || key == Fold(player) ||
                 candidates[0].Count() == 2 && passes.Any(row => ConflictingFragment(row[i], name)))
             {
                 hints[i] = "";

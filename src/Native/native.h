@@ -27,6 +27,8 @@ WFC_API int wfc_prepare_bgra(std::uint8_t* pixels, int width, int height, int st
 WFC_API int wfc_label_kind(const std::uint8_t* pixels, int width, int height, int stride) noexcept;
 // Bit i marks a 1, bit i+32 a 0. No matches if the glyph count disagrees.
 WFC_API std::uint64_t wfc_owner_digits(const std::uint8_t* pixels, int width, int height, int stride, int count) noexcept;
+WFC_API int wfc_owner_digit_conflict(const std::uint8_t* pixels, int width, int height, int stride, int count,
+    std::uint32_t stems, std::uint32_t loops, std::uint32_t zeros) noexcept;
 WFC_API int wfc_bgra_to_rgb(const std::uint8_t* pixels, int width, int height, int stride, std::uint8_t* output, std::size_t capacity) noexcept;
 WFC_API double wfc_similarity(const char* a, std::size_t na, const char* b, std::size_t nb) noexcept;
 WFC_API int wfc_reward_layout(const std::uint8_t* pixels, int width, int height, int stride, double configured_scale, double* found_scale) noexcept;
