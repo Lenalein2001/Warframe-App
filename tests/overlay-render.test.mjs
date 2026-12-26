@@ -57,9 +57,9 @@ test("likely owners follow original card slots across styles and never appear by
     assert.match(html, /left:0px[^]*<b>Likely yours<\/b>[^]*left:240px[^]*A&amp;B[^]*left:720px[^]*Snow/);
     assert.doesNotMatch(html, /Hidden/);
     const digits = renderRewards({ ...result, ownerHints: ["A&B-2001", "Unit_002", "", "Snow007"] }, boxes, style);
-    assert.match(digits, /<span>A&amp;B<\/span>-2001<\/b>/);
-    assert.match(digits, /<span>Unit<\/span>_002<\/b>/);
-    assert.match(digits, /<span>Snow<\/span>007<\/b>/);
+    assert.match(digits, /<span>A&amp;B<\/span><span class="owner-digits">-2001<\/span><\/b>/);
+    assert.match(digits, /<span>Unit<\/span><span class="owner-digits">_002<\/span><\/b>/);
+    assert.match(digits, /<span>Snow<\/span><span class="owner-digits">007<\/span><\/b>/);
     assert.doesNotMatch(renderRewards({ ...result, ownerHints: hints.slice(1) }, boxes, style), /Likely (?:owner|yours)/);
     assert.doesNotMatch(renderRewardPreview(style), /Likely (?:owner|yours)/);
     assert.equal(renderRewardPreview(style, true).match(/Likely (?:owner|yours)/g).length, 4);
@@ -67,6 +67,31 @@ test("likely owners follow original card slots across styles and never appear by
     const marked = renderRewards({ ...result, ownerHints: ["You", ink, "", ink + '" onload="bad'] }, boxes, style);
     assert.doesNotMatch(marked, /data:image|onload="bad/);
     assert.equal(marked.match(/Likely (?:owner|yours)/g).length, 1);
+  }
+});
+
+test("owner rows reserve the last digits and stay aligned through partial reads", () => {
+  for (const style of ["compact", "collection", "detailed"]) {
+    for (const unit of [.5, 1, 2]) {
+      const bounds = [234, 168, 168, 234].map((width, i) => [i * 242 * unit, 0, width * unit, 84 * unit]);
+      const draw = patch => renderRewards({ ...result, ...patch }, bounds, style, unit);
+      const ownerRows = html => [...html.matchAll(/<div class="relic-owner">(.*?)<\/div>/g)].map(m => m[1]);
+      const hints = ["You", "BluePilot-0019", "Hidden", "FlightTeam_000123456789"];
+      const owners = ownerRows(draw({ ownerHints: hints }));
+      assert.deepEqual(owners, [
+        "<b>Likely yours</b>",
+        'Likely <b class="owner-tag"><span>BluePilot</span><span class="owner-digits">-0019</span></b>',
+        'Likely <b class="owner-tag"><span>FlightTeam_0001</span><span class="owner-digits">23456789</span></b>'
+      ]);
+      assert.deepEqual(ownerRows(draw({ ownerHints: ["You", "", "Hidden", "River"] })),
+        ["<b>Likely yours</b>", "Name unclear", "Likely owner <b>River</b>"]);
+      assert.doesNotMatch(draw({ ownerHints: "1234", ownerSpace: true }), /Likely/);
+      assert.doesNotMatch(draw({ ownerHints: ["You", "Pilot\u202e12", "", "  "] }), /Pilot|202e/);
+      assert.deepEqual(ownerRows(draw({ items: [{ name: "No slot" }], ownerHints: hints })), ["Name unclear"]);
+    }
+    const preview = renderRewardPreview(style, true, "above");
+    assert.match(preview, /class="owner-digits">-27</);
+    assert.match(preview, /class="owner-digits">_007</);
   }
 });
 
@@ -105,7 +130,7 @@ test("owner status distinguishes pending and unclear picks without assigning oth
     assert.doesNotMatch(draw({ ownerStatus: "<script>" }), /<script>/);
     assert.equal(draw({}).match(/Owner unclear/g).length, 3);
     const resolved = draw({ ownerHints: ["", "You", "", "Snow"] });
-    assert.equal(resolved.match(/Owner unclear/g).length, 1);
+    assert.equal(resolved.match(/Name unclear/g).length, 1);
     assert.match(resolved, /left:240px[^]*<b>Likely yours<\/b>/);
     assert.doesNotMatch(renderRewards(result, boxes, style), /relic-owner/);
   }

@@ -30,11 +30,24 @@ function rewardCounts(item, compact) {
   return need ? owned + " | " + need : owned;
 }
 
-// Preserve the distinguishing numeric suffix when a narrow HUD clips a name.
+// Leave space for the last digits even when the name or number is very long.
+// The prefix can shrink, including the leading digits of a numeric alias.
 function ownerName(alias) {
-  const suffix = /[-_]?\d{1,8}$/.exec(alias);
-  if (!suffix || !suffix.index || /\d/.test(alias[suffix.index - 1])) return esc(alias);
-  return `<span>${esc(alias.slice(0, suffix.index))}</span>${esc(suffix[0])}`;
+  const suffix = /[._-]?\d{1,8}$/.exec(alias);
+  if (!suffix?.index) return `<b>${esc(alias)}</b>`;
+  return `<b class="owner-tag"><span>${esc(alias.slice(0, suffix.index))}</span><span class="owner-digits">${esc(suffix[0])}</span></b>`;
+}
+
+function visibleOwner(alias) {
+  return typeof alias === "string" && alias.length > 0 && alias.length <= 32 &&
+    !/^data:/i.test(alias) && !/[\s\u200b-\u200f\u202a-\u202e\u2066-\u2069]/.test(alias);
+}
+
+function ownerRow(alias, narrow, fallback) {
+  if (alias === "You") return '<div class="relic-owner"><b>Likely yours</b></div>';
+  if (!visibleOwner(alias)) return fallback;
+  const label = alias.length > (narrow ? 9 : 16) ? "Likely" : "Likely owner";
+  return `<div class="relic-owner">${label} ${ownerName(alias)}</div>`;
 }
 
 const ownerMessages = new Map([
@@ -51,16 +64,18 @@ export function renderRewards(result, boxes, style = "detailed", unit = 1) {
   }
   const slots = [];
   const highlight = rewardHighlights(result);
-  const ownerStatus = result.checkingOwners ? "Checking owner..." : ownerMessages.get(result.ownerStatus) ?? "Owner unclear";
+  // Keep the reward rows level through the opening read and partial results.
+  // An owner always needs an explicit card slot, even if a reward is missing.
+  const hints = Array.isArray(result.ownerHints) && result.ownerHints.length === boxes.length ? result.ownerHints : null;
+  const hasNames = hints?.some(visibleOwner);
+  const ownerStatus = result.checkingOwners ? "Checking owner..." : ownerMessages.get(result.ownerStatus)
+    ?? (hasNames ? "Name unclear" : "Owner unclear");
+  const unknownOwner = result.ownerSpace || hasNames ? `<div class="relic-owner">${ownerStatus}</div>` : "";
   for (let k = 0; k < boxes.length; k++) {
     const item = result.items.find((candidate, i) => (candidate.slot ?? i) === k);
     if (!item) continue;
-    const alias = item.slot === k && result.ownerHints?.length === boxes.length ? result.ownerHints[k] : null;
-    const owner = alias === "You" ? '<div class="relic-owner"><b>Likely yours</b></div>'
-      : typeof alias === "string" && alias.length > 0 && alias.length <= 32 && !/^data:/i.test(alias)
-      ? `<div class="relic-owner">Likely owner <b>${ownerName(alias)}</b></div>`
-      : result.ownerSpace ? `<div class="relic-owner">${ownerStatus}</div>` : "";
     const narrow = boxes[k][2] < 200 * unit;
+    const owner = ownerRow(item.slot === k ? hints?.[k] : null, narrow, unknownOwner);
     const frameOwned = item.frameOwned === true && item.have != null;
     const separateCount = frameOwned && style === "compact" && !narrow;
     const blueprints = frameOwned ? `<span class="bp-count" aria-label="Blueprints owned: ${esc(item.have)}">BP ${esc(item.have)}</span>` : "";
@@ -127,7 +142,7 @@ export function renderRewardPreview(style = "detailed", owners = false, position
   const compact = style === "compact";
   const above = position === "above";
   const panelHeight = (compact ? above ? 66 : 48 : 86) + (owners ? 18 : 0);
-  const sample = { ...previewResult, highlight, ownerHints: owners ? ["You", "Ember", "Lotus", "Frost"] : null };
+  const sample = { ...previewResult, highlight, ownerHints: owners ? ["You", "Ember-27", "Lotus", "Frost_007"] : null };
   // Match OverlayLayout.Boxes at unit scale, including the countdown gap.
   const boxes = previewResult.items.map((_, i) => {
     const inner = above && (i === 1 || i === 2);
