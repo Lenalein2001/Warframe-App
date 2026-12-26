@@ -82,14 +82,19 @@ public sealed partial class CompanionRuntime
     }
     // A reward-label retry must not turn a player's later selection into an owner.
     // Keep only the opening name row and the row below it (to reject stacked picks).
-    private sealed record OpeningPicks(SKBitmap Strip, int Cards, double Unit, double Midline);
+    private sealed record OpeningPicks(SKBitmap Strip, int Cards, double Unit, double Midline, double? BlankAt);
     private OpeningPicks? pendingPicks;
+    // A late reward label can fill an empty slot while the opening read is
+    // running. Reuse that one read only for the current screen's completion.
+    private sealed record OpeningRead(string[]? Hints, string? Status);
+    private Task<OpeningRead?>? pendingOwnerHints;
     private void ClearOpeningPicks()
     {
         pendingPicks?.Strip.Dispose();
         pendingPicks = null;
+        pendingOwnerHints = null;
     }
-    private static OpeningPicks? CopyOpeningPicks(SKBitmap frame, int cards, double unit)
+    private static OpeningPicks? CopyOpeningPicks(SKBitmap frame, int cards, double unit, double? blankLabelsAt)
     {
         if (cards is < 1 or > 4 || !(unit is >= .4 and <= 6)) return null;
         var midline = frame.Height / 2.0;
@@ -100,7 +105,12 @@ public sealed partial class CompanionRuntime
         if (width > x || top < 0 || bottom > frame.Height) return null;
         using var band = new SKBitmap();
         var rect = new SKRectI(x - width, top, x + width + frame.Width % 2, bottom);
-        return frame.ExtractSubset(band, rect) && band.Copy() is { } strip ? new(strip, cards, unit, midline - top) : null;
+        if (!frame.ExtractSubset(band, rect) || band.Copy() is not { } strip) return null;
+        // Borders can render before either row of text. Only a genuinely
+        // empty strip can yield to the first visible frame on the quick retry.
+        var blankAt = blankLabelsAt.HasValue && NativeEngine.ClassifyLabel(strip, strip.Info.Rect) == NativeEngine.LabelKind.Uniform
+            ? blankLabelsAt : null;
+        return new(strip, cards, unit, midline - top, blankAt);
     }
     private string? rewardScreenId;
     private double rewardOpenedAt;
@@ -192,6 +202,7 @@ public sealed partial class CompanionRuntime
         var scannerHeld = true;
         CapturedScreen? screen = null;
         Task sampleWrite = Task.CompletedTask;
+        TaskCompletionSource<OpeningRead?>? openingRead = null;
         try
         {
             if (reservedScreen != null && reservedScreen != screenId) return new JsonObject();
@@ -252,7 +263,7 @@ public sealed partial class CompanionRuntime
                 rectangles[slot] = new SKRectI((int)left, (int)(layout == null ? screen.Bitmap.Height * .27 : screen.Bitmap.Height / 2.0 - 150 * unit), (int)(left + width), (int)(layout == null ? screen.Bitmap.Height * .56 : screen.Bitmap.Height / 2.0 - 78 * unit));
             }
             var engine = "Tesseract";
-            bool RetryLabels()
+            bool RetryLabels(bool blankLabels = false)
             {
                 lock (sync)
                 {
@@ -260,7 +271,7 @@ public sealed partial class CompanionRuntime
                     rewardRetryUsed = true;
                     if (openingPicks && playingKey != null && J.B(settings["ocr_enabled"]) && J.B(config["reward_owner_hints"]) &&
                         J.B(config["overlay_enabled"]) && J.B(settings["reward_owner_hints"]) && J.B(settings["overlay_enabled"]))
-                        pendingPicks = CopyOpeningPicks(screen.Bitmap, cards, unit);
+                        pendingPicks = CopyOpeningPicks(screen.Bitmap, cards, unit, blankLabels ? capturedAt : null);
                     var now = Environment.TickCount64;
                     rewardScanDue = rewardFallbackAt > now ? Math.Min(now + 200, rewardFallbackAt) : now + 200;
                     requestPoll?.Invoke();
@@ -273,7 +284,8 @@ public sealed partial class CompanionRuntime
             if (generation != Interlocked.Read(ref rewardGeneration)) return new JsonObject();
             // During the reveal, another read of the same blank crop cannot
             // recover a late label. Release the scanner and request a new frame.
-            if (labels != null && labels.Any(row => row.All(string.IsNullOrWhiteSpace)) && RetryLabels()) return new JsonObject();
+            if (labels != null && labels.Any(row => row.All(string.IsNullOrWhiteSpace)) &&
+                RetryLabels(labels.All(row => row.Length == 0))) return new JsonObject();
             var matches = labels == null ? null :
                 await RewardOcr.ResolveCards(screen.Bitmap, rectangles, labels, matcher, ocrExecutable, text, cancellation);
             for (var slot = 0; slot < cards; slot++)
@@ -340,16 +352,22 @@ public sealed partial class CompanionRuntime
                 var checkingOwners = false;
                 bool SameScan() => Current() && J.D(rewards["t"]) == started && J.A(rewards, "items").Count() == items.Count;
                 OpeningPicks? savedPicks = null;
+                Task<OpeningRead?>? priorRead = null;
+                string? ownerStatus = null;
                 lock (sync)
                 {
-                    if (reservedScreen != null && reservedScreen == rewardScreenId && SameScan() && (items.Count == cards || !earlyFrame))
+                    if (reservedScreen != null && reservedScreen == rewardScreenId && SameScan())
                     {
                         savedPicks = pendingPicks;
                         pendingPicks = null;
+                        if (partial != null) priorRead = pendingOwnerHints;
+                        pendingOwnerHints = null;
                     }
                 }
                 using var openingStrip = savedPicks?.Strip;
-                var haveOpening = openingPicks || savedPicks?.Cards == cards;
+                var firstVisible = savedPicks?.BlankAt is { } blankAt && capturedAt - blankAt is >= 0 and <= .6 &&
+                    savedPicks.Cards == cards && (!OperatingSystem.IsWindows() || screen.ForegroundGame);
+                var haveOpening = openingPicks || savedPicks?.Cards == cards || priorRead != null;
                 // Attach squad aliases only to the transient overlay, never to
                 // history, API results, notifications or later reward screens.
                 JsonNode Display()
@@ -363,6 +381,7 @@ public sealed partial class CompanionRuntime
                         display["ownerSpace"] = true;
                         display["checkingOwners"] = checkingOwners;
                         if (ownerHints != null) display["ownerHints"] = J.Array(ownerHints);
+                        else if (ownerStatus != null) display["ownerStatus"] = ownerStatus;
                         else if (items.Count < cards) display["ownerStatus"] = "incomplete";
                         else if (!haveOpening) display["ownerStatus"] = "missed";
                         else if (string.IsNullOrWhiteSpace(localAlias)) display["ownerStatus"] = "player";
@@ -371,13 +390,21 @@ public sealed partial class CompanionRuntime
                 }
                 if (J.B(config["overlay_enabled"]))
                 {
-                    if (showOwners && haveOpening && items.Count == cards &&
+                    if (showOwners && haveOpening &&
                         OverlayRequested != null && OverlayUpdated != null)
                     {
                         lock (sync)
                             if (SameScan() && reservedScreen == rewardScreenId && playingKey != null &&
                                 J.B(settings["reward_owner_hints"]))
+                            {
                                 localAlias = GameLog.PlayerName(registry.Accounts.FirstOrDefault(a => a.Key == playingKey)?.Name);
+                                if (earlyFrame && items.Count < cards && !string.IsNullOrWhiteSpace(localAlias))
+                                {
+                                    if (priorRead == null)
+                                        openingRead = new(TaskCreationOptions.RunContinuationsAsynchronously);
+                                    pendingOwnerHints = priorRead ?? openingRead?.Task;
+                                }
+                            }
                         checkingOwners = !string.IsNullOrWhiteSpace(localAlias);
                     }
                     if (partial != null) OverlayUpdated?.Invoke("rewards", Display());
@@ -390,9 +417,34 @@ public sealed partial class CompanionRuntime
 
                 if (checkingOwners && localAlias != null)
                 {
-                    ownerHints = await RewardOcr.ReadOwners(openingStrip ?? screen.Bitmap, cards, savedPicks?.Unit ?? unit,
-                        localAlias, ocrExecutable, cancellation, savedPicks?.Midline);
+                    string[]? namesBySlot;
+                    if (priorRead != null)
+                    {
+                        var prior = await priorRead.WaitAsync(cancellation);
+                        namesBySlot = prior?.Hints;
+                        ownerStatus = prior?.Status;
+                    }
+                    else
+                    {
+                        namesBySlot = await RewardOcr.ReadOwners(firstVisible ? screen.Bitmap : openingStrip ?? screen.Bitmap,
+                            cards, firstVisible ? unit : savedPicks?.Unit ?? unit, localAlias, ocrExecutable, cancellation,
+                            firstVisible ? null : savedPicks?.Midline, reason => ownerStatus = reason);
+                        openingRead?.TrySetResult(new(namesBySlot, ownerStatus));
+                    }
                     lock (sync) if (!SameScan()) return new JsonObject();
+                    // Verify the whole opening row, but expose a name only for
+                    // a displayed card. Never compress holes in the slot array.
+                    if (items.Count == cards) ownerHints = namesBySlot;
+                    else if (namesBySlot?.Length == cards)
+                    {
+                        ownerHints = new string[cards];
+                        Array.Fill(ownerHints, "");
+                        foreach (var item in items)
+                        {
+                            var slot = (int)J.N(item, "slot", -1);
+                            if (slot >= 0 && slot < cards) ownerHints[slot] = namesBySlot[slot];
+                        }
+                    }
                     checkingOwners = false;
                     OverlayUpdated?.Invoke("rewards", Display());
                 }
@@ -461,6 +513,7 @@ public sealed partial class CompanionRuntime
         }
         finally
         {
+            openingRead?.TrySetResult(null);
             if (lifetime != null)
             {
                 lock (sync) if (activeRewardRead == lifetime) activeRewardRead = null;

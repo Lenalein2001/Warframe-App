@@ -200,7 +200,7 @@ export default {
         <div class="reward-switches">
           ${toggle("ocr_enabled", "Scan automatically", "Read rewards when the selection screen opens.")}
           ${toggle("overlay_enabled", "Show reward cards", "Clicks pass through to the game.")}
-          ${toggle("reward_owner_hints", "Show likely owners", "Based on opening picks. Fast swaps can mislead.")}
+          ${toggle("reward_owner_hints", "Show likely owners", "Uses opening picks. Overlapping picks hide names.")}
         </div>
         <div class="reward-options">
           ${select("reward_overlay_style", "Card style", "", [["detailed", "Detailed cards"], ["compact", "Compact strip"], ["collection", "Collection comparison"]])}

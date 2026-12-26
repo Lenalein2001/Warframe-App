@@ -22,10 +22,10 @@ function rewardHighlights(result) {
 const lastPart = item => item.lastPart === true && item.have != null && item.needed === 1;
 function rewardCounts(item, compact) {
   if (item.have == null && item.needed == null) return "Awaiting sync";
-  const owned = item.have == null ? "owned ?" : `owned ${esc(item.have)}`;
+  const owned = item.have == null ? "Owned ?" : `Owned ${esc(item.have)}`;
   const need = lastPart(item) ? '<span class="needed last-part">Last part</span>'
-    : item.needed > 0 ? `<span class="needed">needed ${esc(item.needed)}</span>`
-    : item.needed == null ? "needed ?" : "";
+    : item.needed > 0 ? `<span class="needed">Need ${esc(item.needed)}</span>`
+    : item.needed == null ? "Need ?" : "";
   if (compact) return need || owned;
   return need ? owned + " | " + need : owned;
 }
@@ -37,6 +37,13 @@ function ownerName(alias) {
   return `<span>${esc(alias.slice(0, suffix.index))}</span>${esc(suffix[0])}`;
 }
 
+const ownerMessages = new Map([
+  ["missed", "Opening missed"], ["player", "Player unknown"], ["incomplete", "Cards incomplete"],
+  ["stacked", "Picks overlap"], ["badges", "Badge unclear"], ["highlight", "Pick unclear"],
+  ["empty", "Names missing"], ["identity", "Name mismatch"], ["timeout", "Read timed out"],
+  ["reader", "Reader unavailable"]
+]);
+
 export function renderRewards(result, boxes, style = "detailed", unit = 1) {
   if (!result.items?.length) {
     const box = boxes[0];
@@ -44,15 +51,13 @@ export function renderRewards(result, boxes, style = "detailed", unit = 1) {
   }
   const slots = [];
   const highlight = rewardHighlights(result);
-  const ownerStatus = result.checkingOwners ? "Checking owner..." :
-    result.ownerStatus === "missed" ? "Opening missed" :
-    result.ownerStatus === "player" ? "Player unknown" :
-    result.ownerStatus === "incomplete" ? "Cards incomplete" : "Owner unclear";
+  const ownerStatus = result.checkingOwners ? "Checking owner..." : ownerMessages.get(result.ownerStatus) ?? "Owner unclear";
   for (let k = 0; k < boxes.length; k++) {
     const item = result.items.find((candidate, i) => (candidate.slot ?? i) === k);
     if (!item) continue;
     const alias = item.slot === k && result.ownerHints?.length === boxes.length ? result.ownerHints[k] : null;
-    const owner = typeof alias === "string" && alias.length > 0 && alias.length <= 32 && !/^data:/i.test(alias)
+    const owner = alias === "You" ? '<div class="relic-owner"><b>Likely yours</b></div>'
+      : typeof alias === "string" && alias.length > 0 && alias.length <= 32 && !/^data:/i.test(alias)
       ? `<div class="relic-owner">Likely owner <b>${ownerName(alias)}</b></div>`
       : result.ownerSpace ? `<div class="relic-owner">${ownerStatus}</div>` : "";
     const narrow = boxes[k][2] < 200 * unit;

@@ -407,8 +407,13 @@ internal static class RewardOcr
     // At reveal each player normally starts on their own reward. After that
     // the names follow selections, so never use later frames to fill gaps.
     internal static async Task<string[]?> ReadOwners(SKBitmap frame, int cards, double unit, string player,
-        string executable, CancellationToken cancellation, double? midline = null)
+        string executable, CancellationToken cancellation, double? midline = null, Action<string>? unavailable = null)
     {
+        string[]? Skip(string reason)
+        {
+            unavailable?.Invoke(reason);
+            return null;
+        }
         if (cards is < 1 or > 4 || !(unit is >= .4 and <= 6) || string.IsNullOrWhiteSpace(player)) return null;
         using var limit = CancellationTokenSource.CreateLinkedTokenSource(cancellation);
         limit.CancelAfter(900);
@@ -420,26 +425,30 @@ internal static class RewardOcr
         var verify = new bool[cards];
         try
         {
+            // A second row anywhere means selections have moved. Check the
+            // entire row first so an empty column cannot obscure a stack.
+            var mid = midline ?? frame.Height / 2.0;
+            double Center(int i) => frame.Width / 2.0 + (i - (cards - 1) / 2.0) * 242 * unit;
+            for (var i = 0; i < cards; i++)
+                if (OwnerBadge(frame, Center(i), mid, unit) != null) return Skip("stacked");
             for (var i = 0; i < cards; i++)
             {
-                var center = frame.Width / 2.0 + (i - (cards - 1) / 2.0) * 242 * unit;
-                var mid = midline ?? frame.Height / 2.0;
-                if (OwnerBadge(frame, center, mid - 26 * unit, unit) is not { } badge ||
-                    OwnerBadge(frame, center, mid, unit) != null) return null;
+                var center = Center(i);
+                if (OwnerBadge(frame, center, mid - 26 * unit, unit) is not { } badge) return Skip("badges");
                 if (badge.Highlighted)
                 {
-                    if (localSlot >= 0) return null;
+                    if (localSlot >= 0) return Skip("highlight");
                     localSlot = i;
                 }
                 var area = new SKRectI((int)(center - 120 * unit), (int)(mid - 41 * unit),
                     badge.Left, (int)Math.Round(mid - 14 * unit));
                 if (area.Left < 0 || area.Right > frame.Width || area.Top < 0) return null;
                 var kind = NativeEngine.ClassifyLabel(frame, area);
-                if (kind == NativeEngine.LabelKind.Uniform) return null;
+                if (kind == NativeEngine.LabelKind.Uniform) return Skip("empty");
                 verify[i] = !badge.Highlighted && (tiny || small || kind == NativeEngine.LabelKind.Color);
                 areas[i] = area;
             }
-            if (localSlot < 0) return null;
+            if (localSlot < 0) return Skip("highlight");
             // Read only the opening frame. Never recover a name from a later
             // selection or let a fuzzy match between player names assign a slot.
             var reads = new List<string[]>();
@@ -477,7 +486,10 @@ internal static class RewardOcr
             // Textured backgrounds can be as bright as the gold text. Compare
             // channel contrast with distance from gold and local edge contrast
             // in one Tesseract call. Keep luminance for the highlighted name.
-            (int Remote, int Local)[] masks = tiny ? [(4, 0), (8, 10), (7, 8)] : [(7, 9), (5, 0), (8, 7)];
+            // Red minus blue preserves fine digits that disappear on a gold
+            // background. Include it in the same process, without weakening
+            // the independent verification required for textured cards.
+            (int Remote, int Local)[] masks = tiny ? [(4, 0), (8, 10), (7, 8)] : [(7, 9), (5, 0), (8, 7), (4, 0)];
             var strips = masks.SelectMany(mask => missing.Select(i =>
                 (areas[i], i == localSlot ? mask.Local : mask.Remote))).ToArray();
             var fallback = await ReadStrips(frame, strips, (tiny || small ? 2 : 3) / unit, executable, limit.Token,
@@ -489,6 +501,8 @@ internal static class RewardOcr
                 for (var i = 0; i < missing.Length; i++) row[missing[i]] = pass[i];
                 reads.Add(row);
             }
+            if (!reads.Any(row => string.Equals(row[localSlot], player, StringComparison.OrdinalIgnoreCase)))
+                return Skip("identity");
             var names = ConfirmOwners(OwnerNames(reads, localSlot, player), verify, reads.Skip(firstFallback));
             if (tiny && names != null)
             {
@@ -501,7 +515,8 @@ internal static class RewardOcr
         catch (Exception e) when (e is IOException or Core.InventoryException or OperationCanceledException or
             System.ComponentModel.Win32Exception or UnauthorizedAccessException)
         {
-            return cancellation.IsCancellationRequested ? null : RefineNames(ConfirmOwners(fast, verify, []));
+            if (cancellation.IsCancellationRequested) return null;
+            return RefineNames(ConfirmOwners(fast, verify, [])) ?? Skip(limit.IsCancellationRequested ? "timeout" : "reader");
         }
 
         // Only refine an agreed spelling within its lookalike family.

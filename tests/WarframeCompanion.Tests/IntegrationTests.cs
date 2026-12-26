@@ -1330,6 +1330,22 @@ public static class IntegrationTests
             string[]? Read(string alias) => RewardOcr.ReadOwners(frame.Bitmap, 1, 1, alias, exe, default).GetAwaiter().GetResult();
             Check(Read("Fixture") is ["You"] && Read("Other") == null, "Assumed a solo reward belonged to the player.");
         });
+        test("Opening pick failures distinguish a stack from missing badges or an unverified local name", () =>
+        {
+            var exe = ScreenCapture.Which("tesseract")!;
+            using var frame = RewardCards(["First", "Second"], owners: ["Fixture", "River"]);
+            string? reason = null;
+            string[]? Read() => RewardOcr.ReadOwners(frame.Bitmap, 2, 1, "Different", exe, default,
+                unavailable: status => reason = status).GetAwaiter().GetResult();
+            Check(Read() == null && reason == "identity", "A different local player was not rejected.");
+            using var canvas = new SkiaSharp.SKCanvas(frame.Bitmap);
+            using var paint = new SkiaSharp.SKPaint { Color = SkiaSharp.SKColors.Black };
+            canvas.DrawRect(718 + 159, 503, 17, 18, paint);
+            Check(Read() == null && reason == "badges", "Missing badge reported as a name mismatch.");
+            paint.Color = SkiaSharp.SKColors.White;
+            canvas.DrawRect(960 + 159, 530, 17, 18, paint);
+            Check(Read() == null && reason == "stacked", "An empty slot obscured a later stack.");
+        });
         test("Relic owners follow the unique highlighted badge in any slot", () =>
         {
             var exe = ScreenCapture.Which("tesseract")!;
@@ -1602,14 +1618,14 @@ public static class IntegrationTests
             }
             finally { runtime.DisposeAsync().AsTask().GetAwaiter().GetResult(); }
         }));
-        foreach (var scenario in new[] { "solo gold", "two cards", "1440p", "4K", "late label", "unreadable slot without ready event", "white text", "late ready event", "name crops", "owner hints" })
+        foreach (var scenario in new[] { "solo gold", "two cards", "1440p", "4K", "late label", "unreadable slot without ready event", "white text", "late ready event", "name crops", "owner hints", "partial owners" })
         test($"Reward cards preserve their slots and one history entry: {scenario}", () => InDirectory(directory =>
         {
             var log = Path.Combine(directory, "EE.log");
             File.WriteAllText(log, "");
             var settings = Settings.Defaults();
             settings["ee_log_path"] = log;
-            settings["reward_owner_hints"] = scenario == "owner hints";
+            settings["reward_owner_hints"] = scenario is "owner hints" or "partial owners";
             settings["reward_highlight"] = "goals";
             var store = new StateStore(Path.Combine(directory, "state.sqlite"));
             store.Write("settings", settings);
@@ -1626,6 +1642,14 @@ public static class IntegrationTests
                     var number = Interlocked.Increment(ref frames);
                     if (scenario == "solo gold") return Task.FromResult(RewardCards([first]));
                     if (scenario is "owner hints" or "name crops") return Task.FromResult(RewardCards([first, last, first], owners: ["River", "Fixture", "Snow"], localSlot: 1) with { ForegroundGame = true });
+                    if (scenario == "partial owners")
+                    {
+                        // The middle reward arrives after the opening picks.
+                        // Players have since swapped, so only frame 1 is safe.
+                        var frame = RewardCards([first, number > 2 ? last : "", first],
+                            owners: number == 1 ? ["River", "Fixture", "Snow"] : ["Snow", "Fixture", "River"], localSlot: 1);
+                        return Task.FromResult(frame with { ForegroundGame = true });
+                    }
                     if (scenario == "two cards") return Task.FromResult(RewardCards([first, last]));
                     if (scenario == "1440p") return Task.FromResult(RewardCards([first, last, first], width: 2560));
                     if (scenario == "4K") return Task.FromResult(RewardCards([first, last, first, last], width: 3840));
@@ -1649,10 +1673,16 @@ public static class IntegrationTests
                 var updated = new TaskCompletionSource<JsonNode>(TaskCreationOptions.RunContinuationsAsynchronously);
                 int requests = 0, hidden = 0;
                 runtime.OverlayRequested += request => { Interlocked.Increment(ref requests); shown.TrySetResult(request); };
-                runtime.OverlayUpdated += (_, result) => updated.TrySetResult(result);
+                var completedOwners = new TaskCompletionSource<JsonNode>(TaskCreationOptions.RunContinuationsAsynchronously);
+                runtime.OverlayUpdated += (_, result) =>
+                {
+                    updated.TrySetResult(result);
+                    if (scenario == "partial owners" && !J.B(result["checkingOwners"]) && J.A(result, "items").Count() == 3)
+                        completedOwners.TrySetResult(result);
+                };
                 runtime.OverlayHidden += () => Interlocked.Increment(ref hidden);
                 runtime.StartGameWatcher();
-                if (scenario is "two cards" or "owner hints" or "name crops") runtime.LogSignal(new("login", "Fixture", "1234567890abcdef12345678", Historical: true));
+                if (scenario is "two cards" or "owner hints" or "name crops" or "partial owners") runtime.LogSignal(new("login", "Fixture", "1234567890abcdef12345678", Historical: true));
                 var route = scenario == "name crops" ? "rewards/name-samples" : "rewards/samples";
                 JsonNode SampleStatus() => runtime.Get(route, new Dictionary<string, string>());
                 if (OperatingSystem.IsWindows() && scenario is ("two cards" or "owner hints" or "name crops"))
@@ -1670,7 +1700,7 @@ public static class IntegrationTests
                         J.B(Toggle("one", true)["enabled"]), "Couldn't start or stop sampling.");
                 }
                 var elapsed = System.Diagnostics.Stopwatch.StartNew();
-                var partial = scenario is "unreadable slot without ready event" or "late ready event";
+                var partial = scenario is "unreadable slot without ready event" or "late ready event" or "partial owners";
                 File.AppendAllText(log, partial ? "OpenVoidProjectionRewardScreen\n" : "ProjectionRewardChoice.lua: Got rewards\n");
                 var overlay = shown.Task.WaitAsync(TimeSpan.FromSeconds(5)).GetAwaiter().GetResult();
                 var items = J.A(overlay.Result, "items").ToArray();
@@ -1688,7 +1718,7 @@ public static class IntegrationTests
                 Check(frames == (partial || scenario == "late label" ? 2 : 1) && runtime.History.Entries.Count == 1 &&
                     items.Select(i => J.S(i, "name")).SequenceEqual(expected) &&
                     items.Select(i => J.N(i, "slot", -1)).SequenceEqual(slots), "A reward was skipped, shifted, or recorded twice");
-                Check(items.All(i => J.B(i["goal"]) == (scenario is "two cards" or "owner hints" or "name crops" && J.S(i, "uid") == "/A")
+                Check(items.All(i => J.B(i["goal"]) == (scenario is "two cards" or "owner hints" or "name crops" or "partial owners" && J.S(i, "uid") == "/A")
                     && i["needed"] == null && i["have"] == null), "Reward goals or quantities leaked from an unconfirmed profile");
                 if (OperatingSystem.IsWindows() && scenario == "name crops")
                 {
@@ -1730,6 +1760,20 @@ public static class IntegrationTests
                     Check(!runtime.IsScanOverlayCurrent("rewards", annotated), "Names survived a login.");
                     if (OperatingSystem.IsWindows()) Check(!J.B(SampleStatus()["enabled"]), "Sampling crossed accounts.");
                 }
+                else if (scenario == "partial owners")
+                {
+                    Check(J.B(overlay.Result["checkingOwners"]) && overlay.Result["ownerHints"] == null, "A gap delayed the first overlay.");
+                    var annotated = updated.Task.WaitAsync(TimeSpan.FromSeconds(3)).GetAwaiter().GetResult();
+                    Check(J.A(annotated, "ownerHints").Select(h => h.GetValue<string>()).ToArray() is ["River", "", "Snow"] && frames == 2,
+                        "Partial rewards lost their opening slots or exposed a hidden name.");
+                    runtime.LogSignal(new("rewards", "ready"));
+                    var completed = completedOwners.Task.WaitAsync(TimeSpan.FromSeconds(5)).GetAwaiter().GetResult();
+                    Check(J.A(completed, "ownerHints").Select(J.S).ToArray() is ["River", "You", "Snow"] &&
+                        frames == 3 && requests == 1, "Late reward labels lost the original opening owners.");
+                    Check(runtime.History.Entries.Single()!["ownerHints"] == null &&
+                        runtime.Get("rewards", new Dictionary<string, string>())["ownerHints"] == null,
+                        "Partial owner hints escaped the overlay.");
+                }
                 else if (scenario == "late ready event")
                 {
                     var hidesBefore = Volatile.Read(ref hidden);
@@ -1753,7 +1797,7 @@ public static class IntegrationTests
             if (scenario != "owner hints") Check(RewardSampleStore.Count(directory) == 0, "Saved a non-game or unrequested sample.");
         }));
         foreach (var reveal in new[] { "delayed cards", "late capture", "duplicate ready", "ready on first frame",
-            "label retry", "late swapped picks", "missing ready", "background", "disabled during retry" })
+            "label retry", "blank reveal", "blank then late picks", "late swapped picks", "missing ready", "background", "disabled during retry" })
         test($"Opening owner window ignores stale picks: {reveal}", () => InDirectory(directory =>
         {
             var log = Path.Combine(directory, "EE.log");
@@ -1776,7 +1820,8 @@ public static class IntegrationTests
                 {
                     frames++;
                     if (frames == 1 && reveal is "ready on first frame" or "background") runtime.LogSignal(new("rewards", "ready"));
-                    var retry = reveal is "label retry" or "late swapped picks" or "disabled during retry";
+                    var blank = reveal is "blank reveal" or "blank then late picks";
+                    var retry = blank || reveal is "label retry" or "late swapped picks" or "disabled during retry";
                     if (frames == 1 && (retry || reveal is "delayed cards" or "duplicate ready" or "missing ready"))
                     {
                         if (reveal == "duplicate ready") runtime.LogSignal(new("rewards", "ready", Time: J.Now - 3));
@@ -1784,12 +1829,14 @@ public static class IntegrationTests
                         return Task.FromResult(RewardFrame(null, false) with { ForegroundGame = true });
                     }
                     var first = frames == 2 && retry;
+                    if (first && blank) return Task.FromResult(RewardCards([null, null]) with { ForegroundGame = true });
+                    if (frames == 3 && reveal == "blank then late picks") Thread.Sleep(650);
                     if (frames == 3 && reveal == "disabled during retry")
                     {
                         runtime.Post("settings", J.Node(new { reward_owner_hints = false }), default).GetAwaiter().GetResult();
                         runtime.Post("settings", J.Node(new { reward_owner_hints = true }), default).GetAwaiter().GetResult();
                     }
-                    var frame = RewardCards([label, first ? "" : label], owners: retry && !first ? ["Fixture", "Snow"] : ["Fixture", "River"]);
+                    var frame = RewardCards([label, first ? "" : label], owners: retry && !first && !blank ? ["Fixture", "Snow"] : ["Fixture", "River"]);
                     if (first && reveal == "late swapped picks")
                     {
                         using var canvas = new SkiaSharp.SKCanvas(frame.Bitmap);
@@ -1806,7 +1853,7 @@ public static class IntegrationTests
                 File.AppendAllText(log, "OpenVoidProjectionRewardScreen\n");
                 var overlay = shown.Task.WaitAsync(TimeSpan.FromSeconds(5)).GetAwaiter().GetResult();
                 var expectedFrames = reveal switch { "late capture" or "ready on first frame" or "background" => 1,
-                    "label retry" or "late swapped picks" or "disabled during retry" => 3, _ => 2 };
+                    "label retry" or "blank reveal" or "blank then late picks" or "late swapped picks" or "disabled during retry" => 3, _ => 2 };
                 Check(frames == expectedFrames, $"Expected {expectedFrames} frames, got {frames}.");
                 if (reveal is "late capture" or "duplicate ready" or "disabled during retry" || OperatingSystem.IsWindows() && reveal == "background")
                     Check(!J.B(overlay.Result["checkingOwners"]) && J.S(overlay.Result, "ownerStatus") == "missed", "An old selection started a new owner scan.");
@@ -1814,7 +1861,7 @@ public static class IntegrationTests
                 {
                     var result = J.B(overlay.Result["checkingOwners"]) ?
                         names.Task.WaitAsync(TimeSpan.FromSeconds(4)).GetAwaiter().GetResult() : overlay.Result;
-                    Check(reveal == "late swapped picks" ? result["ownerHints"] == null :
+                    Check(reveal is "late swapped picks" or "blank then late picks" ? result["ownerHints"] == null :
                         J.A(result, "ownerHints").Select(J.S).ToArray() is ["You", "River"], "Lost opening names or read a later selection.");
                     Check(runtime.History.Entries.Count == 1 && runtime.History.Entries.Single()!["ownerHints"] == null &&
                         runtime.Get("rewards", new Dictionary<string, string>())["ownerHints"] == null, "Retry leaked names or duplicated history.");

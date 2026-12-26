@@ -11,7 +11,7 @@ test("per-set recipe counts stay neutral after completion and without a sync", (
     const recipe = /2 per set|Per set<\/dt><dd>2/;
     const complete = render({});
     assert.match(complete, recipe);
-    assert.match(complete, /owned 4|Owned<\/dt><dd>4/);
+    assert.match(complete, /Owned 4|Owned<\/dt><dd>4/);
     assert.doesNotMatch(complete, /needed|Set need|Last part|>Needed</i);
     const unknown = render({ have: null, needed: null });
     assert.match(unknown, recipe);
@@ -46,7 +46,7 @@ test("reward previews and live styles separate farming goals from unknown quanti
     assert.equal(html.match(/aria-label="Farming goal"/g)?.length, 1);
     assert.match(html, /left:240px.*[\s\S]*<\/svg>&lt;Part&gt;/);
     assert.match(html, /Awaiting sync/);
-    assert.doesNotMatch(html, /needed|owned \d|Top quote|left:480px/);
+    assert.doesNotMatch(html, /needed|Need |Owned \d|Top quote|left:480px/);
   }
 });
 
@@ -54,19 +54,19 @@ test("likely owners follow original card slots across styles and never appear by
   for (const style of ["compact", "detailed", "collection"]) {
     const hints = ["You", "A&B", "Hidden", "Snow"];
     const html = renderRewards({ ...result, ownerHints: hints }, boxes, style);
-    assert.match(html, /left:0px[^]*Likely owner <b>You<\/b>[^]*left:240px[^]*A&amp;B[^]*left:720px[^]*Snow/);
+    assert.match(html, /left:0px[^]*<b>Likely yours<\/b>[^]*left:240px[^]*A&amp;B[^]*left:720px[^]*Snow/);
     assert.doesNotMatch(html, /Hidden/);
     const digits = renderRewards({ ...result, ownerHints: ["A&B-2001", "Unit_002", "", "Snow007"] }, boxes, style);
     assert.match(digits, /<span>A&amp;B<\/span>-2001<\/b>/);
     assert.match(digits, /<span>Unit<\/span>_002<\/b>/);
     assert.match(digits, /<span>Snow<\/span>007<\/b>/);
-    assert.doesNotMatch(renderRewards({ ...result, ownerHints: hints.slice(1) }, boxes, style), /Likely owner/);
-    assert.doesNotMatch(renderRewardPreview(style), /Likely owner/);
-    assert.equal(renderRewardPreview(style, true).match(/Likely owner/g).length, 4);
+    assert.doesNotMatch(renderRewards({ ...result, ownerHints: hints.slice(1) }, boxes, style), /Likely (?:owner|yours)/);
+    assert.doesNotMatch(renderRewardPreview(style), /Likely (?:owner|yours)/);
+    assert.equal(renderRewardPreview(style, true).match(/Likely (?:owner|yours)/g).length, 4);
     const ink = "data:image/png;base64,AAAA";
     const marked = renderRewards({ ...result, ownerHints: ["You", ink, "", ink + '" onload="bad'] }, boxes, style);
     assert.doesNotMatch(marked, /data:image|onload="bad/);
-    assert.equal(marked.match(/Likely owner/g).length, 1);
+    assert.equal(marked.match(/Likely (?:owner|yours)/g).length, 1);
   }
 });
 
@@ -98,13 +98,15 @@ test("owner status distinguishes pending and unclear picks without assigning oth
   for (const style of ["compact", "collection", "detailed"]) {
     const draw = state => renderRewards({ ...result, ownerSpace: true, ...state }, boxes, style);
     assert.equal(draw({ checkingOwners: true }).match(/Checking owner\.\.\./g).length, 3);
-    for (const [ownerStatus, text] of [["missed", "Opening missed"], ["player", "Player unknown"], ["incomplete", "Cards incomplete"]])
+    for (const [ownerStatus, text] of [["missed", "Opening missed"], ["player", "Player unknown"], ["incomplete", "Cards incomplete"],
+      ["stacked", "Picks overlap"], ["badges", "Badge unclear"], ["highlight", "Pick unclear"], ["empty", "Names missing"],
+      ["identity", "Name mismatch"], ["timeout", "Read timed out"], ["reader", "Reader unavailable"]])
       assert.equal(draw({ ownerStatus }).split(text).length - 1, 3);
     assert.doesNotMatch(draw({ ownerStatus: "<script>" }), /<script>/);
     assert.equal(draw({}).match(/Owner unclear/g).length, 3);
     const resolved = draw({ ownerHints: ["", "You", "", "Snow"] });
     assert.equal(resolved.match(/Owner unclear/g).length, 1);
-    assert.match(resolved, /left:240px[^]*Likely owner <b>You<\/b>/);
+    assert.match(resolved, /left:240px[^]*<b>Likely yours<\/b>/);
     assert.doesNotMatch(renderRewards(result, boxes, style), /relic-owner/);
   }
 });
@@ -138,10 +140,10 @@ test("frame ownership stays separate from blueprint counts and squad owner hints
 
 test("compact counts distinguish a missing set balance from a confirmed zero", () => {
   const draw = (width, needed) => renderRewards({ items: [{ have: 2, needed }] }, [[0, 0, width, 66]], "compact");
-  assert.match(draw(234, null), /needed \?/);
-  assert.match(draw(234, 0), /owned 2/);
-  assert.match(draw(168, null), /owned 2 \| needed \?/);
-  assert.match(draw(168, 1), /owned 2 \| <span class="needed">needed 1/);
+  assert.match(draw(234, null), /Need \?/);
+  assert.match(draw(234, 0), /Owned 2/);
+  assert.match(draw(168, null), /Owned 2 \| Need \?/);
+  assert.match(draw(168, 1), /Owned 2 \| <span class="needed">Need 1/);
 });
 
 test("compact reward renderer preserves correct card slots and available signals", () => {
@@ -153,7 +155,7 @@ test("compact reward renderer preserves correct card slots and available signals
   assert.match(html, /A &amp; B/);
   assert.match(html, /Top quote/);
   assert.match(html, />0<\/b>/);
-  assert.match(html, /needed 1/);
+  assert.match(html, /Need 1/);
   assert.match(html, /vaulted/);
   assert.match(html, /ducats\.png/);
   assert.match(html, />\?<\/b>/);
@@ -172,7 +174,7 @@ test("detailed remains the default and preview uses synthetic sample data", () =
 test("all overlay styles leave an unknown inventory shortage open", () => {
   const noInventory = { items: [{ slot: 0, name: "Part", have: null, needed: null }] };
   for (const style of ["detailed", "compact", "collection"]) {
-    assert.doesNotMatch(renderRewards(noInventory, boxes, style), /owned 0|class="needed"/);
+    assert.doesNotMatch(renderRewards(noInventory, boxes, style), /Owned 0|class="needed"/);
     assert.match(renderRewards(noInventory, boxes, style), /Awaiting sync/);
     const tie = { best: "A", items: [{ name: "A", price: 10 }, { name: "B", price: 10 }, { name: "Z", price: null }] };
     assert.equal(renderRewards(tie, boxes, style).match(/Top quote/g)?.length, 2);
@@ -199,8 +201,8 @@ test("reward highlights handle ties, missing prices, goals and unconfirmed count
     assert.match(unknown, /Awaiting sync/);
     const zero = renderRewards({ items: [items[3]], highlight: "ducats" }, boxes, style);
     assert.doesNotMatch(zero, /Awaiting sync|Top Ducats/);
-    assert.doesNotMatch(zero, /needed 0|Set need/);
-    assert.match(zero, /owned \?|Owned<\/dt><dd>Unknown/);
+    assert.doesNotMatch(zero, /Need 0|Set need/);
+    assert.match(zero, /Owned \?|Owned<\/dt><dd>Unknown/);
   }
 });
 
@@ -273,7 +275,7 @@ test("above-card preview leaves the countdown gap and gives narrow compact cards
   const half = renderRewards({ items: [{ slot: 0, name: "Long Prime Chassis Blueprint", needed: 1 }] },
     [[0, 0, 84, 33]], "compact", .5);
   assert.match(half, /Long Prime Chassis BP/);
-  assert.match(half, /<\/div><span class="info">owned \? \| <span class="needed">needed 1/);
+  assert.match(half, /<\/div><span class="info">Owned \? \| <span class="needed">Need 1/);
 });
 
 test("farming overlay escapes goal names and details, caps rows, and counts overflow", () => {
