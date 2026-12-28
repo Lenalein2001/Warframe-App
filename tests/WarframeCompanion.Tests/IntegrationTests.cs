@@ -1611,6 +1611,59 @@ public static class IntegrationTests
             Check(updates == 1 && notifications == 2 && runtime.History.Entries.Select(row => J.N(J.A(row, "drops").Single(), "price")).SequenceEqual(new long[] { 12, 25 }),
                 "A slow lookup rewrote an older screen or recorded a duplicate");
         }));
+        test("Reward overlay follows a held-open log without file notifications or extra idle polls", () => InDirectory(directory =>
+        {
+            var log = Path.Combine(directory, "EE.log");
+            File.WriteAllText(log, "");
+            var settings = Settings.Defaults();
+            settings["ee_log_path"] = log;
+            settings["memory_scan_enabled"] = false;
+            settings["ocr_enabled"] = true;
+            new StateStore(Path.Combine(directory, "state.sqlite")).Write("settings", settings);
+            const string label = "Braton Prime Barrel";
+            int polls = 0, frames = 0, requests = 0;
+            var runtime = new CompanionRuntime(directory, offline: true)
+            {
+                FindGameProcess = () => { Interlocked.Increment(ref polls); return 123; },
+                FileNotificationsEnabled = false,
+                GamePollInterval = TimeSpan.FromSeconds(30),
+                CaptureRewardFrame = (_, _) =>
+                {
+                    Interlocked.Increment(ref frames);
+                    return Task.FromResult(RewardFrame(label));
+                }
+            };
+            try
+            {
+                var relic = new GameRelic("Lith T1");
+                relic.Rewards["/A"] = new("/A", label, null, null);
+                runtime.Catalog.Relics.Add(relic.Name, relic);
+                var opened = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+                var shown = new TaskCompletionSource<OverlayRequest>(TaskCreationOptions.RunContinuationsAsynchronously);
+                var closed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+                runtime.RewardScreenOpened += () => opened.TrySetResult();
+                runtime.RewardScreenClosed += () => closed.TrySetResult();
+                runtime.OverlayRequested += request => { Interlocked.Increment(ref requests); shown.TrySetResult(request); };
+                runtime.StartGameWatcher();
+                using var writer = new FileStream(log, FileMode.Append, FileAccess.Write, FileShare.ReadWrite | FileShare.Delete);
+                Thread.Sleep(320);
+                Check(Volatile.Read(ref polls) == 1, "Idle probes repeated the process lookup");
+                var elapsed = System.Diagnostics.Stopwatch.StartNew();
+                writer.Write("ProjectionRewardChoice.lua: Got rewards\n"u8);
+                writer.Flush();
+                opened.Task.WaitAsync(TimeSpan.FromSeconds(1)).GetAwaiter().GetResult();
+                var detected = elapsed.ElapsedMilliseconds;
+                var overlay = shown.Task.WaitAsync(TimeSpan.FromSeconds(5)).GetAwaiter().GetResult();
+                Console.WriteLine($"Held-open log detected after {detected} ms, overlay requested after {elapsed.ElapsedMilliseconds} ms");
+                writer.Write("ProjectionRewardChoice.lua: Got rewards\nRelic reward screen shut down\n"u8);
+                writer.Flush();
+                closed.Task.WaitAsync(TimeSpan.FromSeconds(2)).GetAwaiter().GetResult();
+                Check(frames == 1 && requests == 1 && runtime.History.Entries.Count == 1 &&
+                    J.S(J.A(overlay.Result, "items").Single(), "name") == label &&
+                    !runtime.IsScanOverlayCurrent("rewards", overlay.Result), "Duplicate or stale reward screen");
+            }
+            finally { runtime.DisposeAsync().AsTask().GetAwaiter().GetResult(); }
+        }));
         foreach (var ready in new[] { "later", "absent", "early" })
         test($"An early reward frame with missing labels retries once (ready signal: {ready})", () => InDirectory(directory =>
         {

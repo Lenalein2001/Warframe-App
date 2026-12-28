@@ -225,10 +225,19 @@ public sealed partial class CompanionRuntime
                 if (partial != null && layout?.Cards != J.N(partial, "cards")) return partial;
                 if (layout != null || savedImage != null || !automatic || Environment.TickCount64 >= layoutDeadline) break;
                 if (!OperatingSystem.IsWindows() || screen.ForegroundGame) lastEmpty = J.Now;
-                // Wake immediately on the ready marker, even if it arrived
-                // during capture. Back off when the game hasn't drawn cards.
-                var delay = Task.Delay(++emptyFrames <= 2 ? 90 : earlyFrame ? 500 : 250, cancellation);
-                if (ready != null) await Task.WhenAny(ready, delay);
+                // Cover the reveal before backing off. A ready marker wakes
+                // the capture loop and starts a fresh burst after a long intro.
+                var interval = ++emptyFrames switch
+                {
+                    <= 4 => 90,
+                    <= 6 => 250,
+                    _ => earlyFrame ? 500 : 250
+                };
+                var delay = Task.Delay(interval, cancellation);
+                if (ready != null)
+                {
+                    if (await Task.WhenAny(ready, delay) == ready) emptyFrames = 0;
+                }
                 else await delay;
                 cancellation.ThrowIfCancellationRequested();
             } while (true);

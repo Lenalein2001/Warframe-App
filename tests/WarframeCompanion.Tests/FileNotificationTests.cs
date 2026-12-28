@@ -101,6 +101,35 @@ internal static class FileNotificationTests
             Check(fixture.Snapshots.History(Account).Count == 2, "Reconciliation saved redundant observations");
         });
 
+        test("A length probe neither consumes log lines nor wakes the game loop on an idle file", () =>
+        {
+            using var fixture = new Fixture();
+            using var wake = new FileChangeWake();
+            var log = new GameLog();
+            log.Poll(fixture.LogPath);
+            int signals = 0;
+            log.Signal += signal => { if (signal.Kind == "rewards") ++signals; };
+            using var stop = new CancellationTokenSource();
+            var wait = wake.Wait(LongPoll, stop.Token, rewardLog: log);
+            Check(!wait.Wait(350), "Unchanged log triggered another full poll");
+            using var writer = new FileStream(fixture.LogPath, FileMode.Append, FileAccess.Write, FileShare.ReadWrite | FileShare.Delete);
+            writer.Write("OpenVoidProjection"u8);
+            writer.Flush();
+            Check(wait.Wait(TimeSpan.FromSeconds(2)), "Open writer hid a change until the full poll");
+            Check(log.LengthChanged() && signals == 0, "The probe consumed a partial line");
+            log.Poll(fixture.LogPath);
+            Check(!log.LengthChanged() && signals == 0, "Partial line was replayed");
+            writer.Write("RewardScreen\n"u8);
+            writer.Flush();
+            Check(log.LengthChanged(), "Missing second half of a split line");
+            log.Poll(fixture.LogPath);
+            log.Poll(fixture.LogPath);
+            Check(!log.LengthChanged() && signals == 1, "Split marker was lost or replayed");
+            var idle = wake.Wait(LongPoll, stop.Token, rewardLog: log);
+            stop.Cancel();
+            try { idle.GetAwaiter().GetResult(); throw new Exception("Probe ignored cancellation"); }
+            catch (OperationCanceledException) when (stop.IsCancellationRequested) { }
+        });
         test("File notifications wake immediately after idle and throttle a burst", () =>
         {
             using var wake = new FileChangeWake();

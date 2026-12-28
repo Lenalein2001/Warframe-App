@@ -247,7 +247,7 @@ public sealed partial class CompanionRuntime
         string? lastPath = null;
         while (!stop.IsCancellationRequested)
         {
-            bool revealingRewards = false;
+            bool revealingRewards = false, watchRewardLog = false;
             try
             {
                 var config = GetSettings(); var detected = FindGameProcess();
@@ -272,6 +272,7 @@ public sealed partial class CompanionRuntime
                 if (FileNotificationsEnabled) changes.Watch(logPath, inventoryPath);
                 var inventoryChanged = changes.TakeInventoryChange();
                 Log.PollPath(logPath, deferReplacement: awaitingRestart);
+                watchRewardLog = detected != null && Log.Active && J.B(config["ocr_enabled"]);
                 if (!Log.ReadingRestartHistory) StartPendingMemoryRead();
                 var now = Environment.TickCount64;
                 StartPendingRewardScan(now, J.B(config["ocr_enabled"]), changes);
@@ -314,7 +315,8 @@ public sealed partial class CompanionRuntime
             catch (OperationCanceledException) when (stop.IsCancellationRequested) { break; }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException or InventoryException or JsonException or HttpRequestException)
             { Event("Game integration: " + (e is InventoryException ? e.Message : e.GetType().Name), "error"); }
-            try { await changes.Wait(NextGamePollDelay(), stop.Token, revealingRewards); } catch (OperationCanceledException) { break; }
+            try { await changes.Wait(NextGamePollDelay(), stop.Token, revealingRewards, watchRewardLog ? Log : null); }
+            catch (OperationCanceledException) { break; }
         }
         Log.Signal -= LogSignal; Log.Reset -= ResetLogSession;
     }

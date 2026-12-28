@@ -96,6 +96,19 @@ public sealed class GameLog
     public void Poll(string? configured, bool deferReplacement = false) =>
         PollPath(string.IsNullOrWhiteSpace(configured) ? Discover() : configured, deferReplacement);
 
+    // A length change is only a wake-up hint. PollPath still owns the
+    // cursor, checks file identity and discards stale session history.
+    internal bool LengthChanged()
+    {
+        if (!Active || Path == null) return false;
+        try
+        {
+            var file = new FileInfo(Path);
+            return file.Exists && file.Length != offset;
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return false; }
+    }
+
     internal void PollPath(string? path, bool deferReplacement)
     {
         Active = false;
