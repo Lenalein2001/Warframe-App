@@ -1295,14 +1295,14 @@ public static class IntegrationTests
     }
     public static void RegisterOcr(Action<string, Action> test)
     {
-        test("Relic owner hints reject stacked picks and the wrong local player", () =>
+        test("Relic owner hints reject stacked picks and the local name in a teammate slot", () =>
         {
             using var frame = RewardCards(["First", "Second"], owners: ["Fixture", "River"]);
             var exe = ScreenCapture.Which("tesseract")!;
             string[]? Read(string alias) => RewardOcr.ReadOwners(frame.Bitmap, 2, 1, alias, exe, default).GetAwaiter().GetResult();
             var hints = Read("Fixture");
             Check(hints is ["You", "River"], "Missing opening names.");
-            Check(Read("Other") == null, "Another player's selection was treated as local.");
+            Check(Read("River") == null, "The local name was assigned to a teammate.");
             using var canvas = new SkiaSharp.SKCanvas(frame.Bitmap);
             using var paint = new SkiaSharp.SKPaint { Color = new SkiaSharp.SKColor(196, 169, 92) };
             canvas.DrawRect(960 + 159, 530, 17, 18, paint);
@@ -1323,41 +1323,43 @@ public static class IntegrationTests
             var hints = RewardOcr.ReadOwners(frame.Bitmap, 2, 1, "Player-1", ScreenCapture.Which("tesseract")!, default).GetAwaiter().GetResult();
             Check(hints is ["You", "River"], "The textured crop or hyphenated alias suppressed the opening names.");
         });
-        test("Solo owner hints also require the highlighted local name", () =>
+        test("Solo rewards skip name recognition entirely", () =>
         {
-            var exe = ScreenCapture.Which("tesseract")!;
-            using var frame = RewardCards(["First"], owners: ["Fixture"]);
-            string[]? Read(string alias) => RewardOcr.ReadOwners(frame.Bitmap, 1, 1, alias, exe, default).GetAwaiter().GetResult();
-            Check(Read("Fixture") is ["You"] && Read("Other") == null, "Assumed a solo reward belonged to the player.");
+            using var frame = RewardCards(["First"]);
+            string? reason = null;
+            var names = RewardOcr.ReadOwners(frame.Bitmap, 1, 1, "Fixture", "unused", default,
+                unavailable: status => reason = status).GetAwaiter().GetResult();
+            Check(names == null && reason == null, "A solo card started an owner read.");
         });
-        test("Opening pick failures distinguish a stack from missing badges or an unverified local name", () =>
+        test("Only teammate badges are needed but stacked picks anywhere veto the opening", () =>
         {
             var exe = ScreenCapture.Which("tesseract")!;
             using var frame = RewardCards(["First", "Second"], owners: ["Fixture", "River"]);
             string? reason = null;
-            string[]? Read() => RewardOcr.ReadOwners(frame.Bitmap, 2, 1, "Different", exe, default,
+            string[]? Read() => RewardOcr.ReadOwners(frame.Bitmap, 2, 1, "Fixture", exe, default,
                 unavailable: status => reason = status).GetAwaiter().GetResult();
-            Check(Read() == null && reason == "identity", "A different local player was not rejected.");
             using var canvas = new SkiaSharp.SKCanvas(frame.Bitmap);
             using var paint = new SkiaSharp.SKPaint { Color = SkiaSharp.SKColors.Black };
-            canvas.DrawRect(718 + 159, 503, 17, 18, paint);
-            Check(Read() == null && reason == "badges", "Missing badge reported as a name mismatch.");
+            canvas.DrawRect(718, 498, 242, 28, paint);
+            Check(Read() is ["You", "River"], "A missing local name or badge suppressed a teammate.");
+            canvas.DrawRect(960 + 159, 503, 17, 18, paint);
+            Check(Read() == null && reason == "badges", "Missing teammate badge was ignored.");
             paint.Color = SkiaSharp.SKColors.White;
-            canvas.DrawRect(960 + 159, 530, 17, 18, paint);
-            Check(Read() == null && reason == "stacked", "An empty slot obscured a later stack.");
+            canvas.DrawRect(718 + 159, 530, 17, 18, paint);
+            Check(Read() == null && reason == "stacked", "A stack under the local relic went unnoticed.");
         });
-        test("Relic owners follow the unique highlighted badge in any slot", () =>
+        test("A highlight on another pick cannot move the local relic or identify teammates", () =>
         {
             var exe = ScreenCapture.Which("tesseract")!;
             foreach (var slot in new[] { 0, 1, 2 })
             {
-                string[] players = ["River", "Snow", "Lake"];
-                players[slot] = "Fixture";
+                string[] players = ["Fixture", "Snow", "Lake"];
                 using var frame = RewardCards(["A", "B", "C"], owners: players, localSlot: slot, splitBadge: true);
-                string[]? Read() => RewardOcr.ReadOwners(frame.Bitmap, 3, 1, "Fixture", exe, default).GetAwaiter().GetResult();
-                var result = Read();
-                players[slot] = "You";
-                Check(result != null && result.SequenceEqual(players), "Wrong local slot on a split badge.");
+                string? reason = null;
+                string[]? Read() => RewardOcr.ReadOwners(frame.Bitmap, 3, 1, "Fixture", exe, default,
+                    unavailable: status => reason = status).GetAwaiter().GetResult();
+                Check(slot == 0 ? Read() is ["You", "Snow", "Lake"] : Read() == null && reason == "moved",
+                    "A moved selection was mistaken for a relic source.");
                 using var canvas = new SkiaSharp.SKCanvas(frame.Bitmap);
                 using var paint = new SkiaSharp.SKPaint { Color = SkiaSharp.SKColors.White };
                 canvas.DrawRect(597 + 242 * ((slot + 1) % 3) + 159, 503, 17, 18, paint);
@@ -1380,8 +1382,8 @@ public static class IntegrationTests
             Check(Read("River", "") is ["You", "River", ""], "A blank last name hid the middle player.");
             Check(Read("River", "Snow", new CancellationToken(true)) == null, "Cancelled read escaped.");
             using var missing = RewardCards(["First", "Second", "Third"], owners: ["", "River", "Snow"]);
-            Check(RewardOcr.ReadOwners(missing.Bitmap, 3, 1, "Fixture", exe, default).GetAwaiter().GetResult() == null,
-                "A blank highlighted slot was treated as a verified player.");
+            Check(RewardOcr.ReadOwners(missing.Bitmap, 3, 1, "Fixture", exe, default).GetAwaiter().GetResult() is ["You", "River", "Snow"],
+                "A blank local alias hid both teammates.");
         });
         test("Small antialiased owners cannot use repeated distorted spelling as proof", () =>
         {
@@ -1397,9 +1399,9 @@ public static class IntegrationTests
             foreach (var width in new[] { 1280, 1600, 1920, 2560, 3840 })
             {
                 using var frame = RewardCards(["A", "B", "C", "D"], width: width,
-                    owners: ["River", "Fixture", "Snow", "Lake"], localSlot: 1, splitBadge: true);
+                    owners: ["Fixture", "River", "Snow", "Lake"], splitBadge: true);
                 var hints = RewardOcr.ReadOwners(frame.Bitmap, 4, width / 1920d, "Fixture", exe, default).GetAwaiter().GetResult();
-                Check(hints is ["River", "You", "Snow", "Lake"], $"Missing or shifted owners at {width}px.");
+                Check(hints is ["You", "River", "Snow", "Lake"], $"Missing or shifted owners at {width}px.");
             }
         });
         test("Owner badges tolerate a widened center split but reject disconnected marks", () =>
@@ -1703,7 +1705,7 @@ public static class IntegrationTests
             File.WriteAllText(log, "");
             var settings = Settings.Defaults();
             settings["ee_log_path"] = log;
-            settings["reward_owner_hints"] = scenario is "owner hints" or "partial owners";
+            settings["reward_owner_hints"] = scenario is "owner hints" or "partial owners" or "solo gold";
             settings["reward_highlight"] = "goals";
             var store = new StateStore(Path.Combine(directory, "state.sqlite"));
             store.Write("settings", settings);
@@ -1719,13 +1721,13 @@ public static class IntegrationTests
                 {
                     var number = Interlocked.Increment(ref frames);
                     if (scenario == "solo gold") return Task.FromResult(RewardCards([first]));
-                    if (scenario is "owner hints" or "name crops") return Task.FromResult(RewardCards([first, last, first], owners: ["River", "Fixture", "Snow"], localSlot: 1) with { ForegroundGame = true });
+                    if (scenario is "owner hints" or "name crops") return Task.FromResult(RewardCards([first, last, first], owners: ["Fixture", "River", "Snow"]) with { ForegroundGame = true });
                     if (scenario == "partial owners")
                     {
                         // The middle reward arrives after the opening picks.
                         // Players have since swapped, so only frame 1 is safe.
                         var frame = RewardCards([first, number > 2 ? last : "", first],
-                            owners: number == 1 ? ["River", "Fixture", "Snow"] : ["Snow", "Fixture", "River"], localSlot: 1);
+                            owners: number == 1 ? ["Fixture", "River", "Snow"] : ["Fixture", "Snow", "River"]);
                         return Task.FromResult(frame with { ForegroundGame = true });
                     }
                     if (scenario == "two cards") return Task.FromResult(RewardCards([first, last]));
@@ -1812,13 +1814,16 @@ public static class IntegrationTests
                     runtime.LogSignal(new("login", "Second", "abcdef1234567890abcdef12"));
                     Check(!J.B(SampleStatus()["enabled"]), "Name crops crossed accounts.");
                 }
+                if (scenario == "solo gold")
+                    Check(J.B(overlay.Result["ownerSpace"]) && !J.B(overlay.Result["checkingOwners"]) &&
+                        overlay.Result["ownerStatus"] == null, "A solo reward waited for a name or a login.");
                 if (scenario == "owner hints")
                 {
                     Check(overlay.Result["ownerHints"] == null && J.B(overlay.Result["ownerSpace"]) &&
                         J.B(overlay.Result["checkingOwners"]), "Names delayed the reward overlay.");
                     var annotated = updated.Task.WaitAsync(TimeSpan.FromSeconds(3)).GetAwaiter().GetResult();
                     var hints = J.A(annotated, "ownerHints").Select(J.S).ToArray();
-                    Check(hints is ["River", "You", "Snow"] && !J.B(annotated["checkingOwners"]) &&
+                    Check(hints is ["You", "River", "Snow"] && !J.B(annotated["checkingOwners"]) &&
                         frames == 1 && requests == 1, "Names shifted or required another capture.");
                     Check(runtime.Get("rewards", new Dictionary<string, string>())["ownerHints"] == null &&
                         runtime.History.Entries.Single()!["ownerHints"] == null, "Squad name escaped the overlay.");
@@ -1842,11 +1847,11 @@ public static class IntegrationTests
                 {
                     Check(J.B(overlay.Result["checkingOwners"]) && overlay.Result["ownerHints"] == null, "A gap delayed the first overlay.");
                     var annotated = updated.Task.WaitAsync(TimeSpan.FromSeconds(3)).GetAwaiter().GetResult();
-                    Check(J.A(annotated, "ownerHints").Select(h => h.GetValue<string>()).ToArray() is ["River", "", "Snow"] && frames == 2,
+                    Check(J.A(annotated, "ownerHints").Select(h => h.GetValue<string>()).ToArray() is ["You", "", "Snow"] && frames == 2,
                         "Partial rewards lost their opening slots or exposed a hidden name.");
                     runtime.LogSignal(new("rewards", "ready"));
                     var completed = completedOwners.Task.WaitAsync(TimeSpan.FromSeconds(5)).GetAwaiter().GetResult();
-                    Check(J.A(completed, "ownerHints").Select(J.S).ToArray() is ["River", "You", "Snow"] &&
+                    Check(J.A(completed, "ownerHints").Select(J.S).ToArray() is ["You", "River", "Snow"] &&
                         frames == 3 && requests == 1, "Late reward labels lost the original opening owners.");
                     Check(runtime.History.Entries.Single()!["ownerHints"] == null &&
                         runtime.Get("rewards", new Dictionary<string, string>())["ownerHints"] == null,

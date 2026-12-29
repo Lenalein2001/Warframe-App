@@ -9,7 +9,7 @@ public static class ServiceTests
     private static JsonNode Json(string value) => JsonNode.Parse(value)!;
     public static void Register(Action<string, Action> test)
     {
-        test("Relic owner hints are opt-in and ignore weak local alias reads", () =>
+        test("Relic owner hints are opt-in and ignore weak teammate name reads", () =>
         {
             Equal(false, J.B(Settings.Defaults()["reward_owner_hints"]));
             const string weak = "5\t1\t1\t1\t1\t1\t0\t5\t40\t9\t35\tAlias\n";
@@ -23,11 +23,11 @@ public static class ServiceTests
             foreach (var tag in new[] { "Pilot-77", "Apollo", "Pilot-River", "Alder_", "" })
                 Equal(false, RewardOcr.AmbiguousSuffix(tag));
             Equal("You||Snow", string.Join('|', RewardOcr.OwnerNames(
-                [["River", "Pilot-ll", "Snow"], ["River", "Pilot-ll", "Snow"], ["", "Pilot-11", "Snow"]], 0, "River")!));
+                [["River", "Pilot-ll", "Snow"], ["River", "Pilot-ll", "Snow"], ["", "Pilot-11", "Snow"]], "River")!));
             Equal("You||Snow", string.Join('|', RewardOcr.OwnerNames(
-                [["River", "Pilot-11", "Snow"], ["River", "Pilot-11", "Snow"], ["", "Pilot-ll", "Snow"]], 0, "River")!));
+                [["River", "Pilot-11", "Snow"], ["River", "Pilot-11", "Snow"], ["", "Pilot-ll", "Snow"]], "River")!));
             Equal("You|Sky474", string.Join('|', RewardOcr.OwnerNames(
-                [["River", "sky474"], ["River", "Sky474"], ["", "Sky474"]], 0, "River")!));
+                [["River", "sky474"], ["River", "Sky474"], ["", "Sky474"]], "River")!));
         });
         test("Short and mixed numeric aliases get an independent spelling check", () =>
         {
@@ -40,21 +40,35 @@ public static class ServiceTests
         {
             string[] windows = ["Local", RewardOcr.RestoreDigits("Rider77", 2)];
             string[] other = ["", "R1der77"];
-            Equal("You|R1der77", string.Join('|', RewardOcr.OwnerNames([windows, other], 0, "Local")!));
-            Equal(true, RewardOcr.OwnerNames([windows, other], 0, "Loca1") == null);
-            Equal(true, RewardOcr.OwnerNames([["Local", "Rider77"], other], 0, "Local") == null);
+            Equal("You|R1der77", string.Join('|', RewardOcr.OwnerNames([windows, other], "Local")!));
+            Equal(true, RewardOcr.OwnerNames([windows, other], "Rider77") == null);
+            Equal(true, RewardOcr.OwnerNames([["Local", "Rider77"], other], "Local") == null);
         });
         test("Unresolved letter endings and competing digit readings never invent a teammate", () =>
         {
             foreach (var tag in new[] { "BeachlO", "SaltIOI", "Pilotl0" })
-                Equal(true, RewardOcr.OwnerNames([["Local", tag], ["Local", tag]], 0, "Local") == null);
+                Equal(true, RewardOcr.OwnerNames([["Local", tag], ["Local", tag]], "Local") == null);
             foreach (var tag in new[] { "Beach10", "Salt101", "Pilot-10", "Apollo", "Iris" })
                 Equal("You|" + tag, string.Join('|', RewardOcr.OwnerNames(
-                    [["Local", tag], ["Local", tag]], 0, "Local")!));
-            Equal(true, RewardOcr.OwnerNames([["Local", "Willows"], ["", "Willows"], ["", "Willow8"]], 0, "Local") == null);
-            Equal(true, RewardOcr.OwnerNames([["Local", "NIght"], ["Local", "Night"]], 0, "Local") == null);
+                    [["Local", tag], ["Local", tag]], "Local")!));
+            Equal("You||Snow", string.Join('|', RewardOcr.OwnerNames(
+                [["", "Moon", "Snow"], ["", "Mcon", "Snow"], ["", "Mcon", "Snow"], ["", "Mcon", "Snow"]], "Player")!));
+            Equal(true, RewardOcr.OwnerNames([["Local", "Willows"], ["", "Willows"], ["", "Willow8"]], "Local") == null);
+            Equal(true, RewardOcr.OwnerNames([["Local", "NIght"], ["Local", "Night"]], "Local") == null);
             Equal("You|Night", string.Join('|', RewardOcr.OwnerNames(
-                [["Local", "NIght"], ["", "Night"], ["", "Night"]], 0, "Local")!));
+                [["Local", "NIght"], ["", "Night"], ["", "Night"]], "Local")!));
+        });
+        test("Numbered aliases need stronger evidence for ambiguous endings and small capitals", () =>
+        {
+            string[] row = ["", "R0oks", "Sky"];
+            Equal("You||Sky", string.Join('|', RewardOcr.OwnerNames([row, row], "Local")!));
+            Equal("You|R0oks|Sky", string.Join('|', RewardOcr.OwnerNames([row, row, row], "Local")!));
+            Equal(true, RewardOcr.NeedsNameCheck("R0oks"));
+            bool[] verify = [false, true, true];
+            string[] fallback = ["", "MOon88", "Sky"];
+            Equal("You||Sky", string.Join('|', RewardOcr.ConfirmOwners(["You", "MOon88", "Sky"], verify, [fallback], small: true)!));
+            Equal("You|MOon88|Sky", string.Join('|', RewardOcr.ConfirmOwners(
+                ["You", "MOon88", "Sky"], verify, [fallback, fallback], small: true)!));
         });
         test("Tiny owner labels require three consistent reads across both engines", () =>
         {
@@ -75,33 +89,33 @@ public static class ServiceTests
             Equal(true, RewardOcr.ConfirmOwners(["You", "Moon"], [false, true], []) == null);
             Equal(true, RewardOcr.ConfirmOwners(null, verify, []) == null);
         });
-        test("Owner text needs a verified player and matching reads in the same slot", () =>
+        test("Owner votes skip the local slot and reject misplaced or overlapping names", () =>
         {
             var passes = new List<string[]> {
-                new[] { "River", "Player-1", "Snow", "Lake" }, new[] { "River", "Player-1", "Snovv", "" }
+                new[] { "", "River", "Snow", "Lake" }, new[] { "", "River", "Snovv", "" }
             };
-            Equal("River|You||", string.Join('|', RewardOcr.OwnerNames(passes, 1, "player-1")!));
-            Equal(true, RewardOcr.OwnerNames(passes, 0, "Player-1") == null);
-            passes.Add(["River", "", "Snow", "<i>"]);
-            passes.Add(["River", "", "Snovv", "<i>"]);
-            Equal("River|You||", string.Join('|', RewardOcr.OwnerNames(passes, 1, "Player-1")!));
-            Equal(true, RewardOcr.OwnerNames([["You", "Local"], ["you", "Local"]], 1, "Local") == null);
-            Equal(true, RewardOcr.OwnerNames([["Local", "Local"], ["Local", "Local"]], 1, "Local") == null);
-            string[] collision = ["River", "Player", "river", "Snow"];
-            Equal("|You||Snow", string.Join('|', RewardOcr.OwnerNames([collision, collision], 1, "Player")!));
-            string[] similar = ["River", "Player", "R1ver", "Snow"];
-            Equal("|You||Snow", string.Join('|', RewardOcr.OwnerNames([similar, similar], 1, "Player")!));
-            Equal("|You||Snow", string.Join('|', RewardOcr.OwnerNames([collision, similar], 1, "Player")!));
-            Equal("|You||Snow", string.Join('|', RewardOcr.OwnerNames(
-                [collision, ["R1ver", "Player", "River", "Snow"]], 1, "Player")!));
-            Equal("River|You||Snow", string.Join('|', RewardOcr.OwnerNames(
-                [similar, ["River", "Player", "", "Snow"]], 1, "Player")!));
-            Equal("|You||Snow", string.Join('|', RewardOcr.OwnerNames(
-                [collision, collision, ["R1ver", "Player", "Rlver", "Snow"]], 1, "Player")!));
+            Equal("You|River||", string.Join('|', RewardOcr.OwnerNames(passes, "Player-1")!));
+            Equal(true, RewardOcr.OwnerNames(passes, "River") == null);
+            passes.Add(["", "River", "Snow", "<i>"]);
+            passes.Add(["", "River", "Snovv", "<i>"]);
+            Equal("You|River||", string.Join('|', RewardOcr.OwnerNames(passes, "Player-1")!));
+            Equal(true, RewardOcr.OwnerNames([["", "You"], ["", "you"]], "Local") == null);
+            Equal(true, RewardOcr.OwnerNames([["", "Local"], ["", "Local"]], "Local") == null);
+            string[] collision = ["", "River", "river", "Snow"];
+            Equal("You|||Snow", string.Join('|', RewardOcr.OwnerNames([collision, collision], "Player")!));
+            string[] similar = ["", "River", "R1ver", "Snow"];
+            Equal("You|||Snow", string.Join('|', RewardOcr.OwnerNames([similar, similar], "Player")!));
+            Equal("You|||Snow", string.Join('|', RewardOcr.OwnerNames([collision, similar], "Player")!));
+            Equal("You|||Snow", string.Join('|', RewardOcr.OwnerNames(
+                [collision, ["", "R1ver", "River", "Snow"]], "Player")!));
+            Equal("You|River||Snow", string.Join('|', RewardOcr.OwnerNames(
+                [similar, ["", "River", "", "Snow"]], "Player")!));
+            Equal("You|||Snow", string.Join('|', RewardOcr.OwnerNames(
+                [collision, collision, ["", "R1ver", "Rlver", "Snow"]], "Player")!));
             Equal("You||Snow", string.Join('|', RewardOcr.OwnerNames(
-                [["Player", "River", "Snow"], ["Player", "River", "Snow"], ["", "R!1ver", "Sn ow"]], 0, "Player")!));
+                [["Player", "River", "Snow"], ["Player", "River", "Snow"], ["", "R!1ver", "Sn ow"]], "Player")!));
             Equal("You||Snow", string.Join('|', RewardOcr.OwnerNames(
-                [["Player", "River", "Snow"], ["Player", "River", "Snow"], ["", "River", "Snow"], ["", "R1ver", "Sno,v"]], 0, "Player")!));
+                [["Player", "River", "Snow"], ["Player", "River", "Snow"], ["", "River", "Snow"], ["", "R1ver", "Sno,v"]], "Player")!));
         });
         test("Only matching numeral shapes refine a confirmed owner spelling", () =>
         {
@@ -113,7 +127,7 @@ public static class ServiceTests
             Equal("River", RewardOcr.RestoreDigits("River", 0));
             Equal("Rider-22", RewardOcr.RestoreDigits("Rider-22", 0b11000000));
             Equal(new string('a', 31) + '0', RewardOcr.RestoreDigits(new string('a', 31) + 'o', 1UL << 63));
-            Equal(true, RewardOcr.OwnerNames([["River", "Snow"], ["River", "Snow"]], 0, "R1ver") == null);
+            Equal(true, RewardOcr.OwnerNames([["", "River"], ["", "River"]], "R1ver") == null);
         });
         test("The last letter before a split badge stays in the owner crop", () =>
         {

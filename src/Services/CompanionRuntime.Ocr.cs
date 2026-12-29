@@ -277,7 +277,7 @@ public sealed partial class CompanionRuntime
                 {
                     if (!Current() || reservedScreen == null || reservedScreen != rewardScreenId || rewardRetryUsed) return false;
                     rewardRetryUsed = true;
-                    if (openingPicks && playingKey != null && J.B(settings["ocr_enabled"]) && J.B(config["reward_owner_hints"]) &&
+                    if (cards > 1 && openingPicks && playingKey != null && J.B(settings["ocr_enabled"]) && J.B(config["reward_owner_hints"]) &&
                         J.B(config["overlay_enabled"]) && J.B(settings["reward_owner_hints"]) && J.B(settings["overlay_enabled"]))
                         pendingPicks = CopyOpeningPicks(screen.Bitmap, cards, unit, blankLabels ? capturedAt : null);
                     var now = Environment.TickCount64;
@@ -385,7 +385,10 @@ public sealed partial class CompanionRuntime
                     lock (sync) includeOwners = showOwners && J.B(settings["reward_owner_hints"]);
                     if (includeOwners)
                     {
+                        // The first physical card belongs to the local player,
+                        // even if the opening picks were already gone.
                         display["ownerSpace"] = true;
+                        if (cards == 1) return display;
                         display["checkingOwners"] = checkingOwners;
                         if (ownerHints != null) display["ownerHints"] = J.Array(ownerHints);
                         else if (ownerStatus != null) display["ownerStatus"] = ownerStatus;
@@ -397,7 +400,7 @@ public sealed partial class CompanionRuntime
                 }
                 if (J.B(config["overlay_enabled"]))
                 {
-                    if (showOwners && haveOpening &&
+                    if (showOwners && cards > 1 && haveOpening &&
                         OverlayRequested != null && OverlayUpdated != null)
                     {
                         lock (sync)

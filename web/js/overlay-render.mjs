@@ -44,16 +44,15 @@ function visibleOwner(alias) {
 }
 
 function ownerRow(alias, narrow, fallback) {
-  if (alias === "You") return '<div class="relic-owner"><b>Likely yours</b></div>';
-  if (!visibleOwner(alias)) return fallback;
+  if (!visibleOwner(alias) || alias.toLowerCase() === "you") return fallback;
   const label = alias.length > (narrow ? 9 : 16) ? "Likely" : "Likely owner";
   return `<div class="relic-owner">${label} ${ownerName(alias)}</div>`;
 }
 
 const ownerMessages = new Map([
   ["missed", "Opening missed"], ["player", "Player unknown"], ["incomplete", "Cards incomplete"],
-  ["stacked", "Picks overlap"], ["badges", "Badge unclear"], ["highlight", "Pick unclear"],
-  ["empty", "Names missing"], ["identity", "Name mismatch"], ["timeout", "Read timed out"],
+  ["stacked", "Picks overlap"], ["badges", "Badge unclear"], ["moved", "Picks changed"],
+  ["empty", "Names missing"], ["timeout", "Read timed out"],
   ["reader", "Reader unavailable"]
 ]);
 
@@ -75,7 +74,9 @@ export function renderRewards(result, boxes, style = "detailed", unit = 1) {
     const item = result.items.find((candidate, i) => (candidate.slot ?? i) === k);
     if (!item) continue;
     const narrow = boxes[k][2] < 200 * unit;
-    const owner = ownerRow(item.slot === k ? hints?.[k] : null, narrow, unknownOwner);
+    const owner = item.slot === 0 && (result.ownerSpace === true || hints?.[0] === "You")
+      ? '<div class="relic-owner"><b>Your relic</b></div>'
+      : ownerRow(k > 0 && item.slot === k ? hints?.[k] : null, narrow, unknownOwner);
     const frameOwned = item.frameOwned === true && item.have != null;
     const separateCount = frameOwned && style === "compact" && !narrow;
     const blueprints = frameOwned ? `<span class="bp-count" aria-label="Blueprints owned: ${esc(item.have)}">BP ${esc(item.have)}</span>` : "";
