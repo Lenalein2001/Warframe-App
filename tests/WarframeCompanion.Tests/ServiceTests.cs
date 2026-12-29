@@ -70,6 +70,17 @@ public static class ServiceTests
             Equal("You|MOon88|Sky", string.Join('|', RewardOcr.ConfirmOwners(
                 ["You", "MOon88", "Sky"], verify, [fallback, fallback], small: true)!));
         });
+        test("Competing separators, small spellings and internal zero stems veto only the affected teammate", () =>
+        {
+            foreach (var (candidate, competing) in new[] {
+                ("Stone218", "Stone-218"), ("Stone_218", "Stone218"), ("Stone.218", "Stone218"),
+                ("Stone-42", "Stove-42"), ("F0It29", "F0It29"), ("F0lt29", "F0lt29") })
+            {
+                string[] row = ["", candidate, "Sky"];
+                Equal("You||Sky", string.Join('|', RewardOcr.OwnerNames(
+                    [row, row, row, ["", competing, "Sky"]], "Local", small: true)!));
+            }
+        });
         test("Tiny owner labels require three consistent reads across both engines", () =>
         {
             Equal(true, RewardOcr.TinyOwnerAgrees("L0ki", 1, [["", "L0ki"], ["", "l0ki"], ["", ""], ["", "L0ki"]], 2));

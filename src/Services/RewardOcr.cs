@@ -544,11 +544,17 @@ internal static class RewardOcr
                     if (sheet == null) break;
                     foreach (var pass in sheet.Chunk(remote.Count)) AddPass(remote, pass);
                     if (reads.Count < 2) continue;
-                    fast = OwnerNames(reads, player);
+                    fast = OwnerNames(reads, player, small);
                     if (fast == null) continue;
                     foreach (var slot in remote)
                         verify[slot] |= NeedsNameCheck(fast[slot]);
-                    if (remote.All(i => fast[i].Length > 0)) break;
+                    if (!remote.All(i => fast[i].Length > 0)) continue;
+                    // Two filters in the same Windows call can drop the same
+                    // separator. Check bare numeric tags on the next sheet.
+                    if (batch.Length == 2 && reads.Count == 2 &&
+                        remote.Any(i => !verify[i] && char.IsAsciiDigit(fast[i][^1]) && fast[i].All(char.IsAsciiLetterOrDigit)))
+                        continue;
+                    break;
                 }
             }
 
@@ -583,7 +589,7 @@ internal static class RewardOcr
             var firstFallback = reads.Count;
             foreach (var pass in fallback.Chunk(missing.Length))
                 AddPass(missing, pass);
-            var agreed = OwnerNames(reads, player);
+            var agreed = OwnerNames(reads, player, small);
             if (agreed != null)
                 foreach (var slot in remote)
                     verify[slot] |= NeedsNameCheck(agreed[slot]);
@@ -606,8 +612,10 @@ internal static class RewardOcr
     // At the end of a tag, a capital I and a lowercase L beside O/0
     // can look identical even across engines. A proven numeric suffix
     // is safe, but don't guess which letter was intended in a mixed one.
-    private static bool UnclearEnding(string name)
+    private static bool AmbiguousLetters(string name)
     {
+        // A zero beside a straight stem is ambiguous even inside a name.
+        if (name.Contains("0I", StringComparison.Ordinal) || name.Contains("0l", StringComparison.Ordinal)) return true;
         var ending = name.AsSpan();
         var start = ending.Length;
         while (start > 0 && ending[start - 1] is 'I' or 'i' or 'l' or 'O' or '0') --start;
@@ -615,12 +623,17 @@ internal static class RewardOcr
         return ending.Length >= 2 && ending.IndexOfAny('I', 'i', 'l') >= 0 && ending.IndexOfAny('O', '0') >= 0;
     }
 
+    // A digit within a word can hide another digit at the end (8/s).
+    // Require a third vote and independent verification for these tags.
+    private static bool EmbeddedDigit(string name) =>
+        char.IsAsciiLetter(name[^1]) && name.Any(char.IsAsciiDigit);
+
     // At small widths Windows can merge two ones into one letter.
     // Also cross-check embedded zeroes and ones in numbered aliases.
     internal static bool NeedsNameCheck(string name)
     {
         if (name.Length == 0) return false;
-        if (name.Length <= 4 || AmbiguousSuffix(name) || char.IsAsciiLetter(name[^1]) && name.Any(char.IsAsciiDigit)) return true;
+        if (name.Length <= 4 || AmbiguousSuffix(name) || EmbeddedDigit(name)) return true;
         var text = name.AsSpan();
         if (text[^1] is 'l' or 'i' or 'I' or 'L' && text[^2] is 'l' or 'i' or 'I' or 'L') return true;
         var prefix = text.TrimEnd("0123456789");
@@ -705,12 +718,17 @@ internal static class RewardOcr
         return await Windows.Read(sheet, count, cancellation);
     }
 
-    internal static string[]? OwnerNames(List<string[]> passes, string player)
+    internal static string[]? OwnerNames(List<string[]> passes, string player, bool small = false)
     {
         // A lookalike is evidence against a name, never a way to confirm one.
         // On small frames the right edge of o can vanish, leaving a c.
-        static string Fold(string name) => name.ToLowerInvariant().Replace('1', 'i').Replace('l', 'i').Replace('0', 'o').Replace('c', 'o').Replace('8', 's');
+        static string Fold(string name) => name.ToLowerInvariant()
+            .Replace('1', 'i').Replace('l', 'i').Replace('0', 'o').Replace('c', 'o').Replace('8', 's');
         static bool Valid(char c) => char.IsLetterOrDigit(c) || c is '.' or '_' or '-';
+        static string RemoveSeparators(string value) => value.Replace("-", "").Replace("_", "").Replace(".", "");
+        static bool MissingSeparator(string a, string b) =>
+            a.Length != b.Length && string.Equals(RemoveSeparators(a), RemoveSeparators(b), StringComparison.OrdinalIgnoreCase);
+
         static bool ConflictingFragment(string raw, string name)
         {
             // A stray OCR symbol can split an otherwise complete competing
@@ -740,20 +758,20 @@ internal static class RewardOcr
             if (candidates.Length != 1) { hints[i] = ""; continue; }
             // Prefer a repeated spelling, then independent corroboration
             // from the last pass when only capitalization differs.
-            var spelling = candidates[0].Reverse().GroupBy(s => s).MaxBy(g => g.Count())!;
+            var candidate = candidates[0];
+            var spelling = candidate.Reverse().GroupBy(s => s).MaxBy(g => g.Count())!;
             var name = spelling.Key;
             if (name.Equals(player, StringComparison.OrdinalIgnoreCase) ||
                 name.Equals("You", StringComparison.OrdinalIgnoreCase)) return null;
             var key = Fold(name);
-            // A damaged fragment can veto a bare pair, but shouldn't erase
-            // a third confirmation. A valid lookalike always vetoes the slot.
-            // An embedded digit followed by letters can hide another
-            // digit at the end (especially 8/s). Require a third vote.
-            if (UnclearEnding(name) ||
-                candidates[0].Count() == 2 && char.IsAsciiLetter(name[^1]) && name.Any(char.IsAsciiDigit) ||
-                spelling.Count() == 1 && candidates[0].Any(s => s.Contains('I') != name.Contains('I')) ||
-                groups.Any(g => g != candidates[0] && Fold(g.Key) == key) || key == localKey ||
-                candidates[0].Count() == 2 && passes.Any(row => ConflictingFragment(row[i], name)))
+            // On a small card, another full-length spelling can be more
+            // informative than repeated votes from the same blurry strokes.
+            var conflict = groups.Any(g => g != candidate && (Fold(g.Key) == key ||
+                small && g.Key.Length == name.Length || MissingSeparator(g.Key, name)));
+            var uncertainCase = spelling.Count() == 1 && candidate.Any(s => s.Contains('I') != name.Contains('I'));
+            var weakPair = candidate.Count() == 2 && (EmbeddedDigit(name) ||
+                passes.Any(row => ConflictingFragment(row[i], name)));
+            if (key == localKey || AmbiguousLetters(name) || conflict || uncertainCase || weakPair)
             {
                 hints[i] = "";
                 continue;
