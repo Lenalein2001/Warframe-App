@@ -1471,6 +1471,42 @@ public static class IntegrationTests
             Check(Resolve(Gap(main, "", "Prime Chassis", "")) is [first, null, first], "Lost component became a main blueprint.");
             Check(Resolve(Gap("Prime Chassis", "", main, "")) is [first, null, first], "A late main blueprint suppressed a component.");
         });
+        test("Disabling automatic OCR cancels a held capture and drops queued reward retries", () => InDirectory(directory =>
+        {
+            var runtime = new CompanionRuntime(directory, offline: true);
+            using var scanner = new SemaphoreSlim(1);
+            using var stop = new CancellationTokenSource();
+            var capturing = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var requests = 0;
+            runtime.OverlayRequested += _ => requests++;
+            runtime.CaptureRewardFrame = async (_, token) =>
+            {
+                capturing.TrySetResult();
+                await Task.Delay(Timeout.Infinite, token);
+                throw new Exception("Expected capture cancellation.");
+            };
+            runtime.LogSignal(new("rewards", "open"));
+            var scan = runtime.ScanRewards(true, stop.Token);
+            try
+            {
+                capturing.Task.WaitAsync(TimeSpan.FromSeconds(2)).GetAwaiter().GetResult();
+                runtime.Post("settings", J.Node(new { ocr_enabled = false }), default).GetAwaiter().GetResult();
+                runtime.Post("settings", J.Node(new { ocr_enabled = true }), default).GetAwaiter().GetResult();
+                runtime.LogSignal(new("rewards", "ready"));
+                Check(SpinWait.SpinUntil(() => scan.IsCompletedSuccessfully, 1000), "Disabling OCR left the capture running.");
+                Check(!runtime.TryReserveRewardScan(long.MaxValue, scanner) && requests == 0 &&
+                    runtime.History.Entries.Count == 0, "A disabled read was revived on the same reward screen.");
+                runtime.LogSignal(new("rewards-closed"));
+                runtime.LogSignal(new("rewards", "open"));
+                Check(runtime.TryReserveRewardScan(long.MaxValue, scanner), "A new screen was blocked after re-enabling OCR.");
+            }
+            finally
+            {
+                stop.Cancel();
+                try { scan.GetAwaiter().GetResult(); } catch (OperationCanceledException) { }
+                runtime.DisposeAsync().AsTask().GetAwaiter().GetResult();
+            }
+        }));
         test("Reward frame ownership follows the player across logins with zero spare blueprints", () => InDirectory(directory =>
         {
             const string first = "1234567890abcdef12345678", second = "abcdef1234567890abcdef12";
@@ -1839,6 +1875,7 @@ public static class IntegrationTests
                     runtime.Post("settings", J.Node(new { reward_owner_hints = false }), default).GetAwaiter().GetResult();
                     Check(invalidations > 0 && !runtime.IsScanOverlayCurrent("rewards", annotated), "Names survived opt-out.");
                     runtime.Post("settings", J.Node(new { reward_owner_hints = true }), default).GetAwaiter().GetResult();
+                    Check(!runtime.IsScanOverlayCurrent("rewards", annotated), "Re-enabling hints revived an old squad name.");
                     runtime.LogSignal(new("login", "Second", "abcdef1234567890abcdef12"));
                     Check(!runtime.IsScanOverlayCurrent("rewards", annotated), "Names survived a login.");
                     if (OperatingSystem.IsWindows()) Check(!J.B(SampleStatus()["enabled"]), "Sampling crossed accounts.");
@@ -1938,7 +1975,10 @@ public static class IntegrationTests
                 var expectedFrames = reveal switch { "late capture" or "ready on first frame" or "background" => 1,
                     "label retry" or "blank reveal" or "blank then late picks" or "late swapped picks" or "disabled during retry" => 3, _ => 2 };
                 Check(frames == expectedFrames, $"Expected {expectedFrames} frames, got {frames}.");
-                if (reveal is "late capture" or "duplicate ready" or "disabled during retry" || OperatingSystem.IsWindows() && reveal == "background")
+                if (reveal == "disabled during retry")
+                    Check(!J.B(overlay.Result["ownerSpace"]) && !J.B(overlay.Result["checkingOwners"]) &&
+                        overlay.Result["ownerHints"] == null, "Re-enabling owner hints revived a discarded opening frame.");
+                else if (reveal is "late capture" or "duplicate ready" || OperatingSystem.IsWindows() && reveal == "background")
                     Check(!J.B(overlay.Result["checkingOwners"]) && J.S(overlay.Result, "ownerStatus") == "missed", "An old selection started a new owner scan.");
                 else
                 {

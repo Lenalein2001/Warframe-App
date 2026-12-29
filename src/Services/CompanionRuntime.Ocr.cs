@@ -40,7 +40,8 @@ public sealed partial class CompanionRuntime
         lock (sync) return J.N(result, "scanSession") == gameSession && J.S(result, "accountKey") == (playingKey ?? registry.Active)
             && J.N(result, "scanGeneration") == (kind == "rewards" ? rewardGeneration : rivenGeneration)
             && (kind != "rewards" || J.B(settings["overlay_enabled"]) &&
-                (!J.B(result["ownerSpace"]) || J.B(settings["reward_owner_hints"])));
+                (!J.B(result["ownerSpace"]) || J.B(settings["reward_owner_hints"]) &&
+                    J.N(result, "ownerGeneration") == ownerGeneration));
     }
     private (string? Owner, long Generation, long? Session) BeginRivenRead(bool game)
     {
@@ -70,6 +71,7 @@ public sealed partial class CompanionRuntime
         }
     }
     private long rewardGeneration;
+    private long ownerGeneration;
     private CancellationTokenSource? activeRewardRead;
 
     // Called under sync. Stop waiting on the old capture or OCR process so
@@ -148,17 +150,18 @@ public sealed partial class CompanionRuntime
         return true;
     }
 
-    private void StartPendingRewardScan(long now, bool enabled, FileChangeWake changes)
+    private sealed record RewardReservation(string ScreenId, long Generation, Action RequestPoll);
+    private void StartPendingRewardScan(long now, FileChangeWake changes)
     {
-        string? screenId;
+        RewardReservation reservation;
         lock (sync)
         {
-            if (!RewardScanPending(now)) return;
-            if (!enabled || Ocr.Executable == null) { rewardScanDue = null; return; }
+            if (rewardScreenId == null || !RewardScanPending(now)) return;
+            if (!J.B(settings["ocr_enabled"]) || Ocr.Executable == null) { rewardScanDue = null; return; }
             if (!TryReserveRewardScan(now, ocrGate)) return;
-            screenId = rewardScreenId;
+            reservation = new(rewardScreenId, rewardGeneration, changes.RequestPoll);
         }
-        var scan = ReadRewards(true, stop.Token, null, null, screenId, changes.RequestPoll);
+        var scan = ReadRewards(true, stop.Token, null, null, reservation);
         // A previous scan may still be waiting for quotes after releasing the scanner.
         automaticOcr = automaticOcr is { IsCompletedSuccessfully: false } previous ? Task.WhenAll(previous, scan) : scan;
     }
@@ -176,19 +179,23 @@ public sealed partial class CompanionRuntime
         return await ReadRewards(automatic, cancellation, savedImage, imageScale);
     }
     private async Task<JsonNode> ReadRewards(bool automatic, CancellationToken caller, string? savedImage, double? imageScale,
-        string? reservedScreen = null, Action? requestPoll = null)
+        RewardReservation? reservation = null)
     {
+        var reservedScreen = reservation?.ScreenId;
+        bool currentReservation;
         string? accountKey;
         string? screenId;
         JsonNode? partial;
         SampleSession? sampling;
-        long generation, session, layoutDeadline;
+        long generation, ownerRevision, session, layoutDeadline;
         using var lifetime = automatic && savedImage == null ? CancellationTokenSource.CreateLinkedTokenSource(caller) : null;
         var cancellation = lifetime?.Token ?? caller;
         lock (sync)
         {
             accountKey = playingKey ?? registry.Active; screenId = rewardScreenId; generation = rewardGeneration; session = gameSession;
-            if (lifetime != null && (reservedScreen == null || reservedScreen == screenId)) activeRewardRead = lifetime;
+            ownerRevision = ownerGeneration;
+            currentReservation = reservation == null || reservedScreen == screenId && generation == reservation.Generation;
+            if (lifetime != null && currentReservation) activeRewardRead = lifetime;
             partial = reservedScreen != null && J.S(rewards, "screenId") == reservedScreen &&
                 J.N(rewards, "scanGeneration") == generation && J.A(rewards, "items").Count() < J.N(rewards, "cards")
                 ? rewards.DeepClone() : null;
@@ -205,7 +212,7 @@ public sealed partial class CompanionRuntime
         TaskCompletionSource<OpeningRead?>? openingRead = null;
         try
         {
-            if (reservedScreen != null && reservedScreen != screenId) return new JsonObject();
+            if (!currentReservation) return new JsonObject();
             var ocrExecutable = Ocr.Executable ?? throw new InventoryException("Install the optional OCR files in Settings to use screen scanning and overlays.");
             if (partial == null) OverlayHidden?.Invoke();
             var config = GetSettings(); RewardLayout? layout;
@@ -277,12 +284,12 @@ public sealed partial class CompanionRuntime
                 {
                     if (!Current() || reservedScreen == null || reservedScreen != rewardScreenId || rewardRetryUsed) return false;
                     rewardRetryUsed = true;
-                    if (cards > 1 && openingPicks && playingKey != null && J.B(settings["ocr_enabled"]) && J.B(config["reward_owner_hints"]) &&
+                    if (cards > 1 && openingPicks && ownerRevision == ownerGeneration && playingKey != null && J.B(settings["ocr_enabled"]) && J.B(config["reward_owner_hints"]) &&
                         J.B(config["overlay_enabled"]) && J.B(settings["reward_owner_hints"]) && J.B(settings["overlay_enabled"]))
                         pendingPicks = CopyOpeningPicks(screen.Bitmap, cards, unit, blankLabels ? capturedAt : null);
                     var now = Environment.TickCount64;
                     rewardScanDue = rewardFallbackAt > now ? Math.Min(now + 200, rewardFallbackAt) : now + 200;
-                    requestPoll?.Invoke();
+                    reservation?.RequestPoll();
                     return true;
                 }
             }
@@ -333,7 +340,7 @@ public sealed partial class CompanionRuntime
                 if (earlyFrame && (uncertain || items.Count < cards))
                 {
                     rewardScanDue = rewardFallbackAt;
-                    requestPoll?.Invoke();
+                    reservation?.RequestPoll();
                     if (uncertain) return new JsonObject();
                 }
                 if (partial != null)
@@ -382,12 +389,13 @@ public sealed partial class CompanionRuntime
                     var display = result.DeepClone();
                     display["highlight"] = J.S(config, "reward_highlight");
                     bool includeOwners;
-                    lock (sync) includeOwners = showOwners && J.B(settings["reward_owner_hints"]);
+                    lock (sync) includeOwners = showOwners && ownerRevision == ownerGeneration && J.B(settings["reward_owner_hints"]);
                     if (includeOwners)
                     {
                         // The first physical card belongs to the local player,
                         // even if the opening picks were already gone.
                         display["ownerSpace"] = true;
+                        display["ownerGeneration"] = ownerRevision;
                         if (cards == 1) return display;
                         display["checkingOwners"] = checkingOwners;
                         if (ownerHints != null) display["ownerHints"] = J.Array(ownerHints);
@@ -404,7 +412,7 @@ public sealed partial class CompanionRuntime
                         OverlayRequested != null && OverlayUpdated != null)
                     {
                         lock (sync)
-                            if (SameScan() && reservedScreen == rewardScreenId && playingKey != null &&
+                            if (SameScan() && ownerRevision == ownerGeneration && reservedScreen == rewardScreenId && playingKey != null &&
                                 J.B(settings["reward_owner_hints"]))
                             {
                                 localAlias = GameLog.PlayerName(registry.Accounts.FirstOrDefault(a => a.Key == playingKey)?.Name);
@@ -425,7 +433,7 @@ public sealed partial class CompanionRuntime
                 if (partial == null && J.B(config["notify"]) && generation == Interlocked.Read(ref rewardGeneration))
                     Notify("reward:" + started, "Relic rewards", string.Join(" · ", items.Select(i => J.S(i, "name") + (J.Get(i, "price") != null ? " " + J.N(i, "price") + "p" : ""))));
 
-                if (checkingOwners && localAlias != null)
+                if (checkingOwners && localAlias != null && ownerRevision == Interlocked.Read(ref ownerGeneration))
                 {
                     string[]? namesBySlot;
                     if (priorRead != null)

@@ -173,7 +173,7 @@ public sealed partial class CompanionRuntime
                     rewardScreenId = Guid.NewGuid().ToString("N");
                     RefreshFarmingHud();
                     // The cards can already be visible even when the ready marker never arrives.
-                    rewardScanDue = 0;
+                    rewardScanDue = J.B(settings["ocr_enabled"]) ? 0 : null;
                     rewardRevealUntil = Environment.TickCount64 + 2500;
                     rewardReady?.TrySetResult();
                     rewardReady = new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -275,7 +275,7 @@ public sealed partial class CompanionRuntime
                 watchRewardLog = detected != null && Log.Active && J.B(config["ocr_enabled"]);
                 if (!Log.ReadingRestartHistory) StartPendingMemoryRead();
                 var now = Environment.TickCount64;
-                StartPendingRewardScan(now, J.B(config["ocr_enabled"]), changes);
+                StartPendingRewardScan(now, changes);
                 lock (sync) revealingRewards = rewardScreenId != null && now < rewardRevealUntil &&
                     J.B(config["ocr_enabled"]) && automaticOcr is { IsCompleted: false };
                 var inspect = inventoryChanged || inventoryPath != lastPath || now >= nextInventoryPoll;

@@ -302,6 +302,9 @@ public sealed partial class CompanionRuntime : IAsyncDisposable
                 lock (sync)
                 {
                     var updated = Settings.Patch(settings, body);
+                    bool TurnedOff(string key) => J.B(settings[key]) && !J.B(updated[key]);
+                    var stopReading = TurnedOff("ocr_enabled");
+                    var forgetOwners = stopReading || TurnedOff("reward_owner_hints") || TurnedOff("overlay_enabled");
                     if (J.S(updated, "platform") != J.S(settings, "platform"))
                     {
                         var platform = J.S(updated, "platform")!;
@@ -310,11 +313,20 @@ public sealed partial class CompanionRuntime : IAsyncDisposable
                         store.Write("settings", updated); oldMarket = Market; Market = nextMarket; World = new(cache, platform); Rivens.SetPlatform(platform);
                     }
                     if (oldMarket == null) store.Write("settings", updated); settings = updated;
-                    if (!J.B(settings["ocr_enabled"]) || !J.B(settings["reward_owner_hints"]) || !J.B(settings["overlay_enabled"]))
+                    if (stopReading)
+                    {
+                        rewardSampleSession = null;
+                        rewardScanDue = null;
+                        if (activeRewardRead != null || rewardScreenId != null) InvalidateRewardScan();
+                    }
+                    if (forgetOwners)
+                    {
+                        // Opting back in must not revive a queued frame or an
+                        // in-flight read from before the setting was disabled.
+                        ownerGeneration++;
                         ClearOpeningPicks();
-                    if (J.Get(body, "reward_owner_hints") != null || J.Get(body, "overlay_enabled") != null)
                         ScanContextChanged?.Invoke();
-                    if (!J.B(settings["ocr_enabled"])) rewardSampleSession = null;
+                    }
                     if (J.Get(body, "farming_overlay_enabled") != null || J.Get(body, "farming_overlay_anchor") != null ||
                         J.Get(body, "farming_overlay_display") != null || J.Get(body, "fissure_filter") != null || oldMarket != null) RefreshFarmingHud();
                     if (!J.B(settings["memory_scan_enabled"]))
