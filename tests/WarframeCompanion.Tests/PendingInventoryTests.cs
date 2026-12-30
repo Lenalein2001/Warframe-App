@@ -511,6 +511,17 @@ internal static class PendingInventoryTests
             f.Import(f.At - 30, reward: 3, verified: true);
             Check(f.History.Length == 3 && f.History.All(r => J.S(r, "picked") == null), "An unverified sync was used as the new or previous count");
         });
+        test("A sync spanning more than the retained offer window leaves competing rewards unpicked", () =>
+        {
+            using var f = new Fixture();
+            f.Import(f.At - 100000, verified: true);
+            f.Scan(f.At - 95000);
+            f.Scan(f.At - 90);
+            f.Import(f.At - 30, reward: 1, verified: true);
+            Check(f.History.Length == 2 && f.History.All(r => J.S(r, "picked") == null),
+                "A gain from an older screen was attributed to the only offer in the last day");
+            Check(f.Raw!.Counts["/Reward"] == 1, "The confirmed inventory was discarded along with the guess");
+        });
         test("Competing reward gains and shared offers stay unpicked", () =>
         {
             using var f = new Fixture();

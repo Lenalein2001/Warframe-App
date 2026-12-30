@@ -5,7 +5,7 @@ namespace WarframeCompanion.Persistence;
 
 public sealed record RewardOffer(string Key, string Item, int Quantity);
 public sealed record RewardScreen(string Id, double Time, bool Complete, RewardOffer[] Offers);
-public sealed record RewardWindow(string Owner, string Account, RewardScreen[] Screens);
+public sealed record RewardWindow(string Owner, string Account, double After, RewardScreen[] Screens);
 
 public sealed partial class SnapshotStore
 {

@@ -175,7 +175,8 @@ public sealed partial class SnapshotStore
         if (promote)
         {
             if (previousTime is { } from && snapshot.SourceTimestamp is { } through && snapshot.IdentityVerified &&
-                rewards != null && rewards.Account == snapshot.AccountId &&
+                // A gain before the retained offer window could belong to an older run.
+                rewards != null && rewards.Account == snapshot.AccountId && from >= rewards.After &&
                 rewards.Screens.Any(s => s.Time > from && s.Time <= through) &&
                 Current(db, tx, snapshot.AccountId) is { Complete: true, IdentityVerified: true } previous)
                 MatchRewards(db, tx, rewards, previous, snapshot);
