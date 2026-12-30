@@ -50,10 +50,12 @@ public static class IntegrationTests
             var runtime = new CompanionRuntime(directory, true);
             var update = runtime.Updates;
             var applied = 0;
-            update.Package = () => ReleaseInstaller.Setup;
-            update.Apply = (_, path) => { Check(File.ReadAllText(path) == "update", "Unexpected update payload"); applied++; };
-            update.Prepare(UpdateRelease(ReleaseInstaller.Setup), directory,
-                (_, dir, package, token) => StageUpdate(dir, package, false, token), default).GetAwaiter().GetResult();
+            var package = OperatingSystem.IsWindows() ? ReleaseInstaller.Setup : ReleaseInstaller.LinuxPortable;
+            update.Package = () => package;
+            update.Apply = (name, path) => { Check(name == package && File.ReadAllText(path) == "update", "Unexpected update payload"); applied++; };
+            var ready = update.Prepare(UpdateRelease(package), directory,
+                (_, dir, name, token) => StageUpdate(dir, name, false, token), default).GetAwaiter().GetResult();
+            Check(ready, "The fixture must offer an update for this platform");
             update.RequestRestart(UpdateVersion);
             // The desktop awaits the last reward scan before it hands off to the installer.
             typeof(CompanionRuntime).GetField("automaticOcr", System.Reflection.BindingFlags.Instance |
