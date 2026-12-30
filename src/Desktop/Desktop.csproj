@@ -12,6 +12,11 @@
     <EnableCompressionInSingleFile>false</EnableCompressionInSingleFile>
     <PublishTrimmed>false</PublishTrimmed>
   </PropertyGroup>
+  <!-- SDK servicing updates change the implicit analyzer version. Keep locked
+       restore reproducible until this pack and packages.lock.json move together. -->
+  <ItemGroup Condition="'$(TargetFramework)' == 'net10.0'">
+    <KnownILLinkPack Update="Microsoft.NET.ILLink.Tasks" ILLinkPackVersion="10.0.16" />
+  </ItemGroup>
   <ItemGroup>
     <AssemblyMetadata Include="SingleFilePortable" Value="true" Condition="'$(SingleFilePortable)' == 'true'" />
     <EmbeddedResource Include="../../assets/icon.ico" LogicalName="icon.ico" />
