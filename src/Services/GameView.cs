@@ -18,7 +18,7 @@ public sealed partial class GameView(Catalog catalog, InventorySnapshot? invento
     // Keep queued output separate from held inventory. A job can produce more
     // than one part, and its result may use the component ID instead of the blueprint.
     private Dictionary<string, decimal>? foundryOutput;
-    private decimal FoundryOutput(string uid)
+    internal decimal FoundryOutput(string uid)
     {
         if (Inventory?.Foundry.Length is not > 0) return 0;
         if (foundryOutput == null)
@@ -59,8 +59,24 @@ public sealed partial class GameView(Catalog catalog, InventorySnapshot? invento
     public PartRecipe? RecipeForPart(string uid)
     {
         var part = Catalog.Parts.GetValueOrDefault(uid); if (part == null) return null;
-        var ids = new[] { uid, part.Alt }.OfType<string>().ToArray();
-        return ids.Select(id => Catalog.Recipes.GetValueOrDefault(id)).OfType<PartRecipe>().FirstOrDefault(r => ids.Contains(r.Result));
+        var direct = Catalog.Recipes.GetValueOrDefault(uid);
+        if (direct != null && (direct.Result == uid || direct.Result == part.Alt)) return direct;
+        var alternate = part.Alt == null ? null : Catalog.Recipes.GetValueOrDefault(part.Alt);
+        return alternate != null && (alternate.Result == uid || alternate.Result == part.Alt) ? alternate : null;
+    }
+    internal (bool Component, long Queued) IngredientStage(string uid)
+    {
+        var key = Catalog.Aliases.GetValueOrDefault(uid) ?? uid;
+        return RecipeForPart(key)?.Result == uid
+            ? (true, (long)Math.Min(long.MaxValue, FoundryOutput(key))) : (false, 0);
+    }
+
+    // A blueprint can cover a collection goal, but it cannot be spent as a finished ingredient.
+    internal (long Built, long Blueprints, long Queued) ComponentStock(string uid, PartRecipe recipe)
+    {
+        var blueprint = uid == recipe.Result ? Catalog.Parts[uid].Alt : uid;
+        return (HeldStack(recipe.Result), blueprint == null ? 0 : HeldStack(blueprint),
+            (long)Math.Min(long.MaxValue, FoundryOutput(uid)));
     }
     public string? ImageFor(string uid)
     {

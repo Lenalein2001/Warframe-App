@@ -116,8 +116,22 @@ public sealed partial class GameView
     public JsonNode? PartRecipe(string uid)
     {
         var recipe = RecipeForPart(uid); if (recipe == null) return null;
-        return J.Node(new { quantity = recipe.Quantity, credits = recipe.Credits, seconds = recipe.Seconds, ingredients = recipe.Ingredients.Select(n => new {
-            uid = n.Uid, name = n.Name, count = n.Count, image = IconOf(n.Uid, n.Name), have = IngredientCount(n.Uid), drops = Catalog.Drops.ForName(n.Name) }) });
+        var (built, blueprints, queued) = ComponentStock(uid, recipe);
+        var known = Inventory is { Complete: true, FoundryCaptured: true } &&
+            !Pending.Any(a => a.Effects.Any(e => e.Change != 0 &&
+                (e.Uid == uid || e.Uid == Catalog.Parts[uid].Alt || recipe.Ingredients.Any(n => n.Uid == e.Uid))));
+        return J.Node(new { result = recipe.Result, quantity = recipe.Quantity, credits = recipe.Credits, seconds = recipe.Seconds,
+            stock = known ? new { built, blueprints, queued } : null,
+            ingredients = recipe.Ingredients.Select(n => IngredientRow(n, known)) });
+    }
+    internal JsonObject IngredientRow(CraftNeed ingredient, bool known)
+    {
+        var (component, queued) = IngredientStage(ingredient.Uid);
+        return (JsonObject)J.Node(new {
+            uid = ingredient.Uid, name = ingredient.Name, count = ingredient.Count, component,
+            have = known ? HeldStack(ingredient.Uid) : (long?)null, queued = known ? queued : (long?)null,
+            image = IconOf(ingredient.Uid, ingredient.Name), drops = Catalog.Drops.ForName(ingredient.Name)
+        });
     }
     public JsonObject? Detail(string key, HashSet<string>? openEras = null, bool includeBuildOffers = true)
     {
@@ -167,7 +181,8 @@ public sealed partial class GameView
             var setSlug = it.SetSlug == null ? null : Market.Slug(null, it.SetSlug, it.Name + " Set");
             var row = (JsonObject)J.Node(new { kind = "item", key = it.Uid, uid = it.Uid, name = it.Name, category = it.Category, type = it.Kind, image = Services.Catalog.ImageUrl(it.Image), isPrime = it.IsPrime, vaulted = it.Vaulted,
                 masteryReq = it.MasteryReq, maxRank = it.MaxRank, points = st.Rank * (long)(it.XpFactor / 5), maxPoints = it.MaxRank * (long)(it.XpFactor / 5), setSlug, setPrice = Market.Price(setSlug)?.Sell,
-                parts, buildable = parts.Length > 0 && parts.All(p => J.N(p, "have") >= J.N(p, "need")), recipesAvailable = Catalog.RecipesAvailable, drops = Catalog.Drops.ForName(it.Name), dropCoverage = Coverage,
+                parts, buildable = Inventory is { Complete: true, FoundryCaptured: true } && Pending.Count == 0 &&
+                    parts.Length > 0 && parts.All(p => (p["recipe"] == null ? J.N(p, "have") : J.N(p["recipe"]?["stock"], "built")) >= J.N(p, "need")), recipesAvailable = Catalog.RecipesAvailable, drops = Catalog.Drops.ForName(it.Name), dropCoverage = Coverage,
                 requires = it.Components.Where(c => c.Kind == "item").Select(c => new { uid = c.Uid, name = c.Name, count = c.Count, status = Catalog.Items.TryGetValue(c.Uid, out var req) ? Status(req).Status : null, have = RecordedOwnership(c.Uid) }),
                 resources = it.Components.Where(c => c.Kind == "resource").Select(c => new { uid = c.Uid, name = c.Name, count = c.Count, have = IngredientCount(c.Uid), image = IconOf(c.Uid, c.Name), drops = Catalog.Drops.ForName(c.Name) }),
                 disposition = it.Disposition == null ? null : (double?)Math.Round(it.Disposition.Value, 3), dots = it.DispoDots });

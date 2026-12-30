@@ -1075,6 +1075,93 @@ public static class ServiceTests
             Equal(0L, plan.Parts[0].Builds); Equal(0, plan.Materials.Count); // crafted component is already present
             Equal(21L, FarmingPlanner.ArcaneCopies(5));
         }));
+        test("Farming separates Chroma ingredients from their blueprints and queued builds", () => WithView((view, manual) =>
+        {
+            const string root = "/Lotus/Types/Recipes/WarframeRecipes/";
+            const string systems = root + "ChromaSystemsComponent", volt = root + "VOLTHelmetComponent", saryn = root + "SarynSystemsComponent";
+            const string systemsBp = root + "ChromaSystemsBlueprint", voltBp = root + "VOLTHelmetBlueprint", sarynBp = root + "SarynSystemsBlueprint";
+            var cat = view.Catalog;
+            cat.Items["/Chroma"] = new() { Uid = "/Chroma", Name = "Chroma", Category = "Warframes", Kind = "Warframe",
+                Components = [new(systems, 1, "part", "Chroma Systems"), new(volt, 1, "part", "Volt Neuroptics")] };
+            foreach (var (uid, name, bp) in new[] { (systems, "Chroma Systems", systemsBp), (volt, "Volt Neuroptics", voltBp), (saryn, "Saryn Systems", sarynBp) })
+            {
+                cat.Parts[uid] = new(uid, name, null, bp);
+                cat.Aliases[uid] = cat.Aliases[bp] = uid;
+            }
+            cat.Recipes[sarynBp] = new(saryn, 1, 15000, 43200, []);
+            cat.Recipes[systemsBp] = new(systems, 1, 15000, 43200, [new(saryn, "Saryn Systems", 1)]);
+            cat.Recipes[voltBp] = new(volt, 1, 15000, 43200, [new("/Cell", "Orokin Cell", 2)]);
+            var inv = view.Inventory! with { Complete = true, FoundryCaptured = true, Currencies = new(null, 50000, null, null),
+                Counts = new() { [systemsBp] = 1, [sarynBp] = 1, ["/Cell"] = 2 } };
+            JsonNode TaskFor(InventorySnapshot snapshot) =>
+                new FarmingPlanner(new(cat, snapshot, null, manual, view.Market)).Detail("/Chroma")!;
+            var task = TaskFor(inv);
+            Equal("Get the Volt Neuroptics blueprint", J.S(task, "note"));
+            JsonNode PendingTask(string id) => new FarmingPlanner(new GameView(cat, inv, null, manual, view.Market) {
+                Pending = [new("reward:example", 1, id, [new("item", id, 1)])]
+            }).Detail("/Chroma")!;
+            Equal("pending", J.S(PendingTask(voltBp), "state"));
+            Equal(true, PendingTask(saryn)["item"]?["parts"]?[0]?["recipe"]?["stock"] == null);
+            Equal("missing", J.S(PendingTask("/Unrelated"), "state"));
+            Equal(1L, J.N(PendingTask("/Unrelated")["item"]?["parts"]?[0]?["recipe"]?["stock"], "blueprints"));
+            var part = task["item"]!["parts"]![0]!;
+            Equal(0L, J.N(part["recipe"]?["stock"], "built", -1));
+            Equal(1L, J.N(part["recipe"]?["stock"], "blueprints", -1));
+            Equal(0L, J.N(part["recipe"]?["ingredients"]?[0], "have", -1));
+            Equal(0L, J.N(J.A(task, "materials").Single(n => J.S(n, "uid") == saryn), "have", -1));
+            inv.Counts[voltBp] = 1;
+            Equal("resources", J.S(TaskFor(inv), "state"));
+            Equal(false, J.B(TaskFor(inv)["item"]?["buildable"]));
+            task = TaskFor(inv with { Foundry = [new(sarynBp, null)] });
+            Equal("building", J.S(task, "state"));
+            var queued = J.A(task, "materials").Single(n => J.S(n, "uid") == saryn);
+            Equal("Chroma Systems", J.S(queued["forParts"]?[0]));
+            Equal(1L, J.N(queued, "queued"));
+            Equal(0L, J.N(queued, "have", -1));
+            Equal(true, J.B(queued["component"]));
+            inv.Counts[systems] = 1;
+            task = TaskFor(inv);
+            Equal("Craft Volt Neuroptics", J.S(task, "note"));
+            Equal(false, J.A(task, "materials").Any(n => J.S(n, "uid") == saryn));
+            Equal(15000L, J.N(task["credits"], "need"));
+            inv.Counts.Remove(voltBp);
+            task = TaskFor(inv with { Foundry = [new(voltBp, null)] });
+            Equal("building", J.S(task, "state"));
+            Equal(1L, J.N(task["item"]?["parts"]?[1]?["recipe"]?["stock"], "queued"));
+            Equal(0, J.A(task, "materials").Count());
+            var partial = TaskFor(inv with { Complete = false });
+            Equal("pending", J.S(partial, "state"));
+            Equal(true, partial["item"]?["parts"]?[0]?["recipe"]?["stock"] == null);
+            Equal(true, TaskFor(inv with { FoundryCaptured = false })["item"]?["parts"]?[1]?["recipe"]?["stock"] == null);
+            inv.Counts[volt] = 1;
+            var ready = TaskFor(inv);
+            Equal("Ready to build", J.S(ready, "note"));
+            Equal(true, J.B(ready["item"]?["buildable"]));
+            Equal(0, J.A(ready, "materials").Count());
+        }));
+        test("Farming counts batch output once and respects reusable blueprints", () => WithView((view, manual) =>
+        {
+            var item = view.Catalog.Items["/Frame"];
+            var part = item.Components.Single();
+            item.Components = [part with { Count = 5 }];
+            var recipe = view.Catalog.Recipes[part.Uid] with { Quantity = 2, ConsumeOnUse = true };
+            view.Catalog.Recipes[part.Uid] = recipe;
+            var inv = view.Inventory! with { Complete = true, FoundryCaptured = true };
+            FarmingPlan Plan(InventorySnapshot snapshot) =>
+                new FarmingPlanner(new(view.Catalog, snapshot, null, manual, view.Market)).Plan(item);
+            var unqueued = Plan(inv);
+            Equal(2L, unqueued.Parts.Single().Builds);
+            Equal(3L, unqueued.Parts.Single().Have);
+            Equal(1L, unqueued.Parts.Single().ToCollect);
+            var queued = Plan(inv with { Foundry = [new(part.Uid, null)] });
+            Equal(2L, queued.Parts.Single().Crafting);
+            Equal(1L, queued.Parts.Single().Builds);
+            Equal(0L, queued.Parts.Single().ToCollect);
+            Equal(2L, queued.Materials["/Cell"].Count);
+            view.Catalog.Recipes[part.Uid] = recipe with { ConsumeOnUse = false };
+            Equal(0L, Plan(inv).Parts.Single().ToCollect);
+            Equal(2L, Plan(inv).Parts.Single().Builds);
+        }));
         test("Item details distinguish absent inventory, partial stacks, known zero and saved counts", () => WithView((view, _) =>
         {
             var manual = new ManualState();
