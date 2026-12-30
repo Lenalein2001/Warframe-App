@@ -103,7 +103,7 @@ function arbitrationCard(a) {
   return `<div class="card">${head}
     ${lead(emblem(factionIcon(c.faction)), `${esc(c.mission)} ${arbTier(c.tier)}`,
       `${where(c)} · ${esc(foeName(c.faction))}${c.bonus ? ` · +${c.bonus}% resources` : ""}`, `ends in<b>${countdown(c.end)}</b>`)}
-    ${soon.length ? `<div class="sublabel">Next hours</div><div class="list">${soon.map(row).join("")}</div>` : ""}
+    ${soon.length ? `<div class="sublabel">Coming up</div><div class="list">${soon.map(row).join("")}</div>` : ""}
     ${next ? `<div class="sublabel" style="margin-top:12px">Next by tier</div><div class="list">${next}</div>` : ""}
     ${a.upcoming?.length > soon.length ? `<details class="more"><summary>The next ${a.upcoming.length} hours</summary>
       <div class="list">${a.upcoming.map(row).join("")}</div></details>` : ""}
@@ -129,20 +129,30 @@ function archimedeaCard(a) {
     <p class="faint arch-note">Loadout picks differ for each player: the game draws them from your own gear and shows them only in game.</p></div>`;
 }
 
+function alertReward(r) {
+  const name = String(r.name || "Reward")
+    .replace(/^H M Syndicate Medallion ([A-Z])$/, "Syndicate Medallion ($1)")
+    .replace(/^(\d+) credits$/i, (_, amount) => fmt(amount) + " credits");
+  return (r.count > 1 ? fmt(r.count) + "&times; " : "") + esc(name);
+}
+
 function alertsCard(alerts) {
   const row = (a) => {
     const rewards = a.rewards?.length ? a.rewards : [{ name: a.reward || a.what || "", count: 1 }];
+    const location = String(a.node || "").replace(/^TauNode(\d+)$/, "Tau node $1");
+    const faction = String(a.faction || "").replace(/^FC_([A-Z_]+)$/, (_, code) =>
+      code.toLowerCase().replaceAll("_", " ").replace(/\b\w/g, letter => letter.toUpperCase()));
     const pic = rewards.find((r) => r.image)?.image;
-    return `<div class="list-row">${pic ? art(pic) : emblem(ICON.alert)}
-      <div class="main"><div class="t wrap">${rewards.map((r) => `${r.count > 1 ? `${r.count}× ` : ""}${esc(r.name)}`).join(" · ")}</div>
-        <div class="s">${esc(a.type)} · ${esc(a.node)}</div></div>
-      <div class="side">${factionTag(a.faction)}<span class="muted">${countdown(a.expiry, "ending")}</span></div></div>`;
+    return `<div class="list-row world-alert">${pic ? art(pic) : emblem(ICON.alert)}
+      <div class="main"><div class="t">${rewards.map(alertReward).join(" &middot; ")}</div>
+        <div class="s">${[a.type, location].filter(Boolean).map(esc).join(" &middot; ")}</div>
+        <div class="alert-detail">${factionTag(faction)}<span>${countdown(a.expiry, "ending")}</span></div></div></div>`;
   };
   return `<div class="card"><div class="card-head"><h2>Alerts <span class="count">${alerts.length}</span></h2></div>
     <div class="list">${alerts.map(row).join("") || `<div class="muted">No alerts.</div>`}</div></div>`;
 }
 
-function invasionsCard(invasions) {
+function invasionsCard(invasions, expanded) {
   const side = (who, reward, image, right) => `<div class="inv-side ${right ? "right" : ""}">
       ${gimg(factionIcon(who), 22)}<div><b>${esc(who)}</b><span>${reward ? esc(reward) : "no reward"}</span></div>${image ? art(image, "sm") : ""}</div>`;
   const row = (i) => `<div class="inv">
@@ -151,7 +161,10 @@ function invasionsCard(invasions) {
         <i style="width:${Math.max(0, Math.min(100, i.completion)).toFixed(1)}%"></i></div>
       <div class="inv-sides">${side(i.attacker, i.attackerReward, i.attackerImage, false)}${side(i.defender, i.defenderReward, i.defenderImage, true)}</div></div>`;
   return `<div class="card"><div class="card-head"><h2>Invasions <span class="count">${invasions.length}</span></h2></div>
-    ${invasions.map(row).join("") || `<div class="muted">No invasions.</div>`}</div>`;
+    ${invasions.slice(0, 3).map(row).join("") || `<div class="muted">No invasions.</div>`}
+    ${invasions.length > 3 ? `<details class="more" data-invasions${expanded ? " open" : ""}>
+      <summary>${invasions.length - 3} more invasion${invasions.length === 4 ? "" : "s"}</summary>
+      ${invasions.slice(3).map(row).join("")}</details>` : ""}</div>`;
 }
 
 function nightwaveCard(nw) {
@@ -215,9 +228,15 @@ function paint(view, w, params) {
     content = grid(baroCard(w.baro || {}), resurgence, w.steelPath?.reward ? steelPathCard(w.steelPath) : "", w.darvo ? darvoCard(w.darvo) : "");
   } else {
     content = `<div class="cycles scenic">${w.cycles.map(c => cycleTile(c)).join("")}</div>` +
-      grid(eventsCard(w.events), alertsCard(w.alerts || []), sortieCard(w.sortie), arbitrationCard(w.arbitration), bountiesCard(w), invasionsCard(w.invasions || []));
+      `<div class="world-active">
+        <div class="world-activities">
+          <div>${eventsCard(w.events)}${bountiesCard(w)}</div>
+          <div>${alertsCard(w.alerts || [])}${invasionsCard(w.invasions || [], view.querySelector?.("[data-invasions]")?.open)}</div>
+        </div>
+        <div class="world-missions">${sortieCard(w.sortie)}${arbitrationCard(w.arbitration)}</div>
+      </div>`;
   }
-  view.innerHTML = `<div class="page report-page"><div class="page-head"><h1>World</h1></div>
+  view.innerHTML = `<div class="page report-page world-page"><div class="page-head"><h1>World</h1></div>
     ${sectionNav("world", "view", sections, tab, "World activities")}
     <div class="report-resets">${w.resets?.daily ? `<a href="#standing">Daily reset in ${countdown(w.resets.daily)}</a>` : ""}
     ${w.resets?.weekly ? `<span>Weekly reset in ${countdown(w.resets.weekly)}</span>` : ""}</div>${message}${content}</div>`;

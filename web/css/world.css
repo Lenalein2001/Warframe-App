@@ -1,0 +1,66 @@
+.world-page { container-type: inline-size; }
+/* Keep the six standard rotations in complete rows. */
+@container (max-width: 1199px) {
+  .world-page .cycles:has(> :nth-child(6):last-child) { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+@container (max-width: 580px) {
+  .world-page .cycles:has(> :nth-child(6):last-child) { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .world-page .cycle.scenic { min-height: 96px; padding: 10px; }
+  .world-page .cycle.scenic .state { width: 18px; height: 18px; top: 6px; right: 6px; }
+  .world-page .cycle.scenic .s { font-size: 21px; }
+}
+@container (max-width: 360px) {
+  .world-page .cycle.scenic .state { display: none; }
+  .world-page .cycle.scenic .t .faint { display: none; }
+}
+
+/* Independent stacks keep the schedule from pushing shorter lists down. */
+.world-active {
+  container-type: inline-size;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr));
+  margin-top: 16px;
+}
+
+.world-active, .world-activities, .world-activities > div, .world-missions {
+  display: grid;
+  min-width: 0;
+  align-items: start;
+  gap: 16px;
+}
+.world-activities, .world-activities > div, .world-missions { grid-template-columns: minmax(0, 1fr); }
+
+@container (min-width: 1052px) {
+  .world-active .world-activities {
+    grid-column: span 2;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@container (min-width: 1408px) {
+  .world-active .world-missions {
+    grid-column: span 2;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+.world-active .main :is(.t, .s), .world-active .inv-side span, .world-active .ftag {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.world-alert { align-items: flex-start; }
+.alert-detail {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+  margin-top: 4px;
+  color: var(--muted);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+.world-active .arb-at { min-width: 5ch; }
+.world-active .inv-sides { align-items: start; }
+.world-active .inv-side { gap: 6px; }
+.world-active .inv-side .art { width: 26px; height: 26px; }
+.world-active .card { overflow-wrap: anywhere; }
