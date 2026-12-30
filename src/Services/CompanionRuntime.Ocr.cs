@@ -448,9 +448,19 @@ public sealed partial class CompanionRuntime
                     }
                     else
                     {
-                        namesBySlot = await RewardOcr.ReadOwners(firstVisible ? screen.Bitmap : openingStrip ?? screen.Bitmap,
-                            cards, firstVisible ? unit : savedPicks?.Unit ?? unit, localAlias, ocrExecutable, cancellation,
-                            firstVisible ? null : savedPicks?.Midline, reason => ownerStatus = reason);
+                        try
+                        {
+                            namesBySlot = await RewardOcr.ReadOwners(firstVisible ? screen.Bitmap : openingStrip ?? screen.Bitmap,
+                                cards, firstVisible ? unit : savedPicks?.Unit ?? unit, localAlias, ocrExecutable, cancellation,
+                                firstVisible ? null : savedPicks?.Midline, reason => ownerStatus = reason);
+                        }
+                        catch (Exception e) when (NativeEngineFailure(e))
+                        {
+                            // Keep the reward cards and prices. Never guess a name without its checks.
+                            namesBySlot = null;
+                            ownerStatus = "reader";
+                            Event("Relic owner detection needs a matching native library. Reinstall the latest companion.", "error");
+                        }
                         openingRead?.TrySetResult(new(namesBySlot, ownerStatus));
                     }
                     lock (sync) if (!SameScan()) return new JsonObject();

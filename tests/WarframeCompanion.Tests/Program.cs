@@ -18,6 +18,14 @@ void Throws<T>(Action action) where T : Exception
 }
 InventorySnapshot Parse(string json, string account = "test", bool complete = false) =>
     InventoryParser.Parse(Encoding.UTF8.GetBytes(json), account, complete, DateTimeOffset.UnixEpoch);
+Test("Shutdown, update and library errors give distinct advice without including private details", () =>
+{
+    var missing = StartupFailure.Message(new TypeInitializationException("test", new EntryPointNotFoundException("private")), StartupFailure.Phase.Closing);
+    Equal(true, missing.Contains("reinstall"));
+    Equal(false, missing.Contains("private"));
+    Equal(true, StartupFailure.Message(new IOException(), StartupFailure.Phase.Closing).Contains("closing"));
+    Equal(true, StartupFailure.Message(new IOException(), StartupFailure.Phase.Updating).Contains("update"));
+});
 var temp = Path.Combine(Path.GetTempPath(), "warframe-companion-tests-" + Guid.NewGuid().ToString("N"));
 Directory.CreateDirectory(temp);
 SnapshotStore Store() => new(Path.Combine(temp, Guid.NewGuid() + ".sqlite"));

@@ -45,6 +45,25 @@ public static class IntegrationTests
             Discover();
             Check(updates.Changelog()["available"] == null, "Withdrawn release retained in changelog");
         }));
+        test("A missing OCR export cannot block Update and restart during shutdown", () => InDirectory(directory =>
+        {
+            var runtime = new CompanionRuntime(directory, true);
+            var update = runtime.Updates;
+            var applied = 0;
+            update.Package = () => ReleaseInstaller.Setup;
+            update.Apply = (_, path) => { Check(File.ReadAllText(path) == "update", "Unexpected update payload"); applied++; };
+            update.Prepare(UpdateRelease(ReleaseInstaller.Setup), directory,
+                (_, dir, package, token) => StageUpdate(dir, package, false, token), default).GetAwaiter().GetResult();
+            update.RequestRestart(UpdateVersion);
+            // The desktop awaits the last reward scan before it hands off to the installer.
+            typeof(CompanionRuntime).GetField("automaticOcr", System.Reflection.BindingFlags.Instance |
+                System.Reflection.BindingFlags.NonPublic)!.SetValue(runtime, Task.FromException(
+                    new EntryPointNotFoundException("wfc_owner_digit_conflict")));
+            runtime.DisposeAsync().AsTask().GetAwaiter().GetResult();
+            update.ApplyOnExit();
+            update.ApplyOnExit();
+            Check(applied == 1, "The update should run exactly once after the scanner stops");
+        }));
         test("Installer updates bind the release, byte count and checksum before opening a file", () => InDirectory(directory =>
         {
             var bytes = "synthetic installer"u8.ToArray();

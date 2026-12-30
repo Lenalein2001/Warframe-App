@@ -557,16 +557,34 @@ public sealed partial class CompanionRuntime : IAsyncDisposable
         finally { profileGate.Release(); }
     }
     private static int ParseCount(string value, int fallback) => value.Length == 0 ? fallback : int.TryParse(value, out var count) && count >= 0 ? count : throw new InventoryException("Riven count must be a nonnegative integer.");
+    private static async Task Drain(Task? worker)
+    {
+        if (worker == null) return;
+        try { await worker; }
+        catch (OperationCanceledException) { }
+        catch (Exception e) when (NativeEngineFailure(e))
+        {
+            System.Diagnostics.Trace.TraceWarning("Native component unavailable at shutdown: {0}", e.GetType().Name);
+        }
+    }
+
+    private static bool NativeEngineFailure(Exception error) => error is DllNotFoundException or
+        EntryPointNotFoundException or BadImageFormatException ||
+        error is TypeInitializationException { InnerException: { } inner } && NativeEngineFailure(inner);
+
     public async ValueTask DisposeAsync()
     {
         lock (sync) { farmingMission = null; farmingRevision++; rewardSampleSession = null; }
-        stop.Cancel(); if (background != null) { try { await background; } catch (OperationCanceledException) { } }
-        if (updateChecks != null) { try { await updateChecks; } catch (OperationCanceledException) { } }
-        if (gameLoop != null) { try { await gameLoop; } catch (OperationCanceledException) { } }
-        if (kimWatcher != null) { try { await kimWatcher; } catch (OperationCanceledException) { } }
-        if (automaticProfile != null) { try { await automaticProfile; } catch (OperationCanceledException) { } }
-        if (memoryScan != null) { try { await memoryScan; } catch (OperationCanceledException) { } }
-        if (automaticOcr != null) { try { await automaticOcr; } catch (OperationCanceledException) { } }
+        stop.Cancel();
+        // Wait for producers before reading their last scheduled tasks. A failed
+        // native read must not stop disposal or block an update that repairs it.
+        await Drain(background);
+        await Drain(updateChecks);
+        await Drain(gameLoop);
+        await Drain(kimWatcher);
+        await Drain(automaticProfile);
+        await Drain(memoryScan);
+        await Drain(automaticOcr);
         lock (sync) ClearOpeningPicks();
         foreach (var market in platformMarkets.Values) await market.DisposeAsync();
         Ocr.Dispose(); Art.Dispose(); cache.Dispose(); profileClient.Dispose(); stop.Dispose(); reload.Dispose(); profileGate.Dispose();

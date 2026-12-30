@@ -14,6 +14,7 @@ internal static class Program
         if (args.FirstOrDefault() == "--finish-portable-update") return DesktopUpdates.FinishPortable(args);
         var timing = new StartupTiming();
         string? dataDirectory = null;
+        var phase = StartupFailure.Phase.Starting;
         try
         {
             if (args is ["--help"] or ["-h"])
@@ -59,7 +60,12 @@ internal static class Program
             try
             {
                 if (options.ContainsKey("--browser")) System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(server.LaunchUrl) { UseShellExecute = true });
-                if (options.ContainsKey("--headless") || options.ContainsKey("--browser")) { server.WaitForShutdown().GetAwaiter().GetResult(); return 0; }
+                if (options.ContainsKey("--headless") || options.ContainsKey("--browser"))
+                {
+                    server.WaitForShutdown().GetAwaiter().GetResult();
+                    phase = StartupFailure.Phase.Closing;
+                    return 0;
+                }
                 timing.Mark("window-configuration-start");
                 server.Runtime.Updates.Package = DesktopUpdates.Package;
                 server.Runtime.Updates.Apply = (package, file) => DesktopUpdates.Apply(package, file, restartArgs);
@@ -112,7 +118,11 @@ internal static class Program
                 server.Runtime.ShowRequested += () => window.Invoke(() => { window.SetMinimized(false); window.SetTopMost(true); window.SetTopMost(false); });
                 server.Runtime.QuitRequested += () => window.Invoke(window.Close);
                 timing.Mark("enter-native-window-creation");
-                try { window.WaitForClose(); }
+                try
+                {
+                    window.WaitForClose();
+                    phase = StartupFailure.Phase.Closing;
+                }
                 finally
                 {
                     Volatile.Write(ref windowClosed, 1);
@@ -121,6 +131,7 @@ internal static class Program
             }
             finally { server.DisposeAsync().AsTask().GetAwaiter().GetResult(); }
             // Database writers and the local server are closed before any program files change.
+            phase = StartupFailure.Phase.Updating;
             try { server.Runtime.Updates.ApplyOnExit(); }
             catch (Exception e) when (WarframeCompanion.Services.UpdateService.ExpectedFailure(e))
             {
@@ -133,7 +144,7 @@ internal static class Program
         {
             // Startup diagnostics never contain payloads or account identifiers.
             StartupFailure.Report(e, dataDirectory, !args.Contains("--headless") && !args.Contains("--browser") &&
-                !args.Any(a => a is "quit" or "trigger" or "riven" or "replay" or "--resume-update"));
+                !args.Any(a => a is "quit" or "trigger" or "riven" or "replay" or "--resume-update"), phase);
             if (Environment.GetEnvironmentVariable("WFC_STARTUP_DIAGNOSTICS") == "1") Console.Error.WriteLine(e);
             return 1;
         }
