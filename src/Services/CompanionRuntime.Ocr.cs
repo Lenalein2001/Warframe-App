@@ -123,7 +123,7 @@ public sealed partial class CompanionRuntime
     private TaskCompletionSource? rewardReady;
     private bool rewardRetryUsed;
     private Task? automaticOcr;
-    internal Func<string, CancellationToken, Task<CapturedScreen>> CaptureRewardFrame { get; set; } = ScreenCapture.Capture;
+    internal Func<string, CancellationToken, Task<CapturedScreen>>? CaptureRewardFrame { get; set; }
     public event Action<OverlayRequest>? OverlayRequested;
     public event Action<string, JsonNode>? OverlayUpdated;
     public event Action? OverlayHidden;
@@ -216,6 +216,8 @@ public sealed partial class CompanionRuntime
             var ocrExecutable = Ocr.Executable ?? throw new InventoryException("Install the optional OCR files in Settings to use screen scanning and overlays.");
             if (partial == null) OverlayHidden?.Invoke();
             var config = GetSettings(); RewardLayout? layout;
+            Func<string, CancellationToken, Task<CapturedScreen>> capture = CaptureRewardFrame ??
+                (sampling == null ? ScreenCapture.Capture : ScreenCapture.CaptureSampleCandidate);
             bool earlyFrame;
             var emptyFrames = 0;
             double? lastEmpty = null;
@@ -228,7 +230,9 @@ public sealed partial class CompanionRuntime
                     earlyFrame = automatic && Environment.TickCount64 < rewardFallbackAt;
                     ready = earlyFrame ? rewardReady?.Task : null;
                 }
-                screen?.Dispose(); screen = savedImage == null ? await CaptureRewardFrame(J.S(config, "screenshot_tool") ?? "auto", cancellation) : ScreenCapture.ReadSaved(savedImage); layout = NativeEngine.Layout(screen.Bitmap, imageScale ?? Log.Scale);
+                screen?.Dispose();
+                screen = savedImage == null ? await capture(J.S(config, "screenshot_tool") ?? "auto", cancellation) : ScreenCapture.ReadSaved(savedImage);
+                layout = NativeEngine.Layout(screen.Bitmap, imageScale ?? Log.Scale);
                 if (partial != null && layout?.Cards != J.N(partial, "cards")) return partial;
                 if (layout != null || savedImage != null || !automatic || Environment.TickCount64 >= layoutDeadline) break;
                 if (!OperatingSystem.IsWindows() || screen.ForegroundGame) lastEmpty = J.Now;

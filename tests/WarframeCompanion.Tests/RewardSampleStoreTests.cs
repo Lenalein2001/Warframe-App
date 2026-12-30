@@ -7,6 +7,17 @@ internal static class RewardSampleStoreTests
 {
     public static void Register(Action<string, Action> test)
     {
+        test("Reward samples reject obscured or unknown window bounds on either monitor", () =>
+        {
+            foreach (var x in new[] { -1920, 0 })
+            {
+                var game = SKRectI.Create(x, 0, 1920, 1080);
+                Check(!ScreenCapture.ClearForSampling(game, SKRectI.Create(x + 750, 430, 60, 30)), "Covered label accepted");
+                Check(!ScreenCapture.ClearForSampling(game, SKRectI.Create(x - 9, 0, 10, 10)), "One-pixel overlap accepted");
+                Check(!ScreenCapture.ClearForSampling(game, null), "Unknown bounds accepted");
+                Check(ScreenCapture.ClearForSampling(game, SKRectI.Create(x + 1920, 0, 600, 400)), "Adjacent window blocked sampling");
+            }
+        });
         test("Reward history keeps independent snapshots and account prices across the 300-screen limit", () => Run(root =>
         {
             var store = new StateStore(Path.Combine(root, "fixture.db"));

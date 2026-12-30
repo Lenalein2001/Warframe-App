@@ -8,6 +8,7 @@ namespace WarframeCompanion.Services;
 public sealed record CapturedScreen(SKBitmap Bitmap, int X, int Y, double CoordinateScale = 1) : IDisposable
 {
     internal bool ForegroundGame { get; init; }
+    internal bool UnobstructedGame { get; init; }
     public void Dispose() => Bitmap.Dispose();
 }
 public static class ScreenCapture
@@ -115,7 +116,35 @@ public static class ScreenCapture
 
     internal static byte[] PpmHeader(SKBitmap bitmap) =>
         System.Text.Encoding.ASCII.GetBytes(FormattableString.Invariant($"P6\n{bitmap.Width} {bitmap.Height}\n255\n"));
-    private static CapturedScreen Windows()
+    internal static Task<CapturedScreen> CaptureSampleCandidate(string setting, CancellationToken cancellation) =>
+        OperatingSystem.IsWindows() ? Task.FromResult(Windows(checkCoverage: true)) : Capture(setting, cancellation);
+
+    // The desktop DC can include a non-activating topmost window even when
+    // Warframe has focus. Require a clear client area on both sides of BitBlt.
+    internal static bool ClearForSampling(SKRectI client, SKRectI? bounds) =>
+        bounds is { } rect && rect.Right >= rect.Left && rect.Bottom >= rect.Top &&
+        (rect.Width == 0 || rect.Height == 0 || rect.Right <= client.Left || rect.Left >= client.Right ||
+         rect.Bottom <= client.Top || rect.Top >= client.Bottom);
+
+    private static bool Unobstructed(nint game, SKRectI client)
+    {
+        // A clipped desktop copy can leave undefined pixels outside the monitor.
+        var monitor = MonitorFromWindow(game, 0);
+        var info = new MonitorInfo { Size = (uint)Marshal.SizeOf<MonitorInfo>() };
+        if (monitor == 0 || !GetMonitorInfoW(monitor, ref info) || client.Left < info.Bounds.Left ||
+            client.Top < info.Bounds.Top || client.Right > info.Bounds.Right || client.Bottom > info.Bounds.Bottom)
+            return false;
+        bool reachedGame = false;
+        EnumWindows((window, _) =>
+        {
+            if (window == game) { reachedGame = true; return false; }
+            if (!IsWindowVisible(window) || IsIconic(window)) return true;
+            return ClearForSampling(client, GetWindowRect(window, out var r) ? new SKRectI(r.Left, r.Top, r.Right, r.Bottom) : null);
+        }, 0);
+        return reachedGame;
+    }
+
+    private static CapturedScreen Windows(bool checkCoverage = false)
     {
         var x = GetSystemMetrics(76); var y = GetSystemMetrics(77); var width = GetSystemMetrics(78); var height = GetSystemMetrics(79);
         if (MemoryProvider.GamePid() is { } pid)
@@ -126,12 +155,14 @@ public static class ScreenCapture
                 var point = new Point();
                 if (!ClientToScreen(window, ref point)) throw new InventoryException("Couldn't locate the game window.");
                 var foreground = ForegroundGameWindow(pid) == window;
+                var client = SKRectI.Create(point.X, point.Y, rect.Right, rect.Bottom);
+                var clear = checkCoverage && foreground && Unobstructed(window, client);
                 var frame = WindowsPixels(point.X, point.Y, rect.Right, rect.Bottom, includeLayeredWindows: !foreground);
                 var after = new Point();
                 if (foreground && ForegroundGameWindow(pid) == window &&
                     GetClientRect(window, out var current) && current.Right == rect.Right && current.Bottom == rect.Bottom &&
                     ClientToScreen(window, ref after) && point.X == after.X && point.Y == after.Y)
-                    return frame with { ForegroundGame = true };
+                    return frame with { ForegroundGame = true, UnobstructedGame = clear && Unobstructed(window, client) };
                 return frame;
             }
         }
@@ -183,6 +214,14 @@ public static class ScreenCapture
         finally { SelectObject(dc, old); DeleteObject(bitmap); DeleteDC(dc); ReleaseDC(0, screen); }
     }
     [StructLayout(LayoutKind.Sequential)] private struct Rect { public int Left, Top, Right, Bottom; }
+    [StructLayout(LayoutKind.Sequential)] private struct MonitorInfo { public uint Size; public Rect Bounds, Work; public uint Flags; }
+    private delegate bool EnumWindowProc(nint window, nint data);
+    [DllImport("user32.dll")] private static extern bool EnumWindows(EnumWindowProc callback, nint data);
+    [DllImport("user32.dll")] private static extern bool IsWindowVisible(nint window);
+    [DllImport("user32.dll")] private static extern bool IsIconic(nint window);
+    [DllImport("user32.dll")] private static extern bool GetWindowRect(nint window, out Rect bounds);
+    [DllImport("user32.dll")] private static extern nint MonitorFromWindow(nint window, uint flags);
+    [DllImport("user32.dll")] private static extern bool GetMonitorInfoW(nint monitor, ref MonitorInfo info);
     [StructLayout(LayoutKind.Sequential)] private struct Point { public int X, Y; }
     [StructLayout(LayoutKind.Sequential)] private struct BitmapInfo { public uint Size; public int Width, Height; public ushort Planes, BitCount; public uint Compression, SizeImage; public int XPels, YPels; public uint Used, Important; }
     [DllImport("user32.dll")] private static extern int GetSystemMetrics(int index);

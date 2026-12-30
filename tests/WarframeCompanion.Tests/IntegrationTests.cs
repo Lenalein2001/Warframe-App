@@ -1734,7 +1734,7 @@ public static class IntegrationTests
             }
             finally { runtime.DisposeAsync().AsTask().GetAwaiter().GetResult(); }
         }));
-        foreach (var scenario in new[] { "solo gold", "two cards", "1440p", "4K", "late label", "unreadable slot without ready event", "white text", "late ready event", "name crops", "owner hints", "partial owners" })
+        foreach (var scenario in new[] { "solo gold", "two cards", "covered game", "1440p", "4K", "late label", "unreadable slot without ready event", "white text", "late ready event", "name crops", "owner hints", "partial owners" })
         test($"Reward cards preserve their slots and one history entry: {scenario}", () => InDirectory(directory =>
         {
             var log = Path.Combine(directory, "EE.log");
@@ -1757,7 +1757,7 @@ public static class IntegrationTests
                 {
                     var number = Interlocked.Increment(ref frames);
                     if (scenario == "solo gold") return Task.FromResult(RewardCards([first]));
-                    if (scenario is "owner hints" or "name crops") return Task.FromResult(RewardCards([first, last, first], owners: ["Fixture", "River", "Snow"]) with { ForegroundGame = true });
+                    if (scenario is "owner hints" or "name crops") return Task.FromResult(RewardCards([first, last, first], owners: ["Fixture", "River", "Snow"]) with { ForegroundGame = true, UnobstructedGame = true });
                     if (scenario == "partial owners")
                     {
                         // The middle reward arrives after the opening picks.
@@ -1767,6 +1767,7 @@ public static class IntegrationTests
                         return Task.FromResult(frame with { ForegroundGame = true });
                     }
                     if (scenario == "two cards") return Task.FromResult(RewardCards([first, last]));
+                    if (scenario == "covered game") return Task.FromResult(RewardCards([first, last]) with { ForegroundGame = true });
                     if (scenario == "1440p") return Task.FromResult(RewardCards([first, last, first], width: 2560));
                     if (scenario == "4K") return Task.FromResult(RewardCards([first, last, first, last], width: 3840));
                     var middle = scenario switch
@@ -1798,10 +1799,10 @@ public static class IntegrationTests
                 };
                 runtime.OverlayHidden += () => Interlocked.Increment(ref hidden);
                 runtime.StartGameWatcher();
-                if (scenario is "two cards" or "owner hints" or "name crops" or "partial owners") runtime.LogSignal(new("login", "Fixture", "1234567890abcdef12345678", Historical: true));
-                var route = scenario == "name crops" ? "rewards/name-samples" : "rewards/samples";
+                if (scenario is "two cards" or "covered game" or "owner hints" or "name crops" or "partial owners") runtime.LogSignal(new("login", "Fixture", "1234567890abcdef12345678", Historical: true));
+                var route = scenario is "name crops" or "covered game" ? "rewards/name-samples" : "rewards/samples";
                 JsonNode SampleStatus() => runtime.Get(route, new Dictionary<string, string>());
-                if (OperatingSystem.IsWindows() && scenario is ("two cards" or "owner hints" or "name crops"))
+                if (OperatingSystem.IsWindows() && scenario is ("two cards" or "covered game" or "owner hints" or "name crops"))
                 {
                     runtime.Desktop = true;
                     Check(!J.B(SampleStatus()["enabled"]), "Sampling was on by default.");
@@ -1825,7 +1826,7 @@ public static class IntegrationTests
                 string[] expected = scenario switch
                 {
                     "solo gold" => [first],
-                    "two cards" => [first, last],
+                    "two cards" or "covered game" => [first, last],
                     "4K" => [first, last, first, last],
                     _ when partial => [first, first],
                     _ => [first, last, first]
@@ -1834,7 +1835,7 @@ public static class IntegrationTests
                 Check(frames == (partial || scenario == "late label" ? 2 : 1) && runtime.History.Entries.Count == 1 &&
                     items.Select(i => J.S(i, "name")).SequenceEqual(expected) &&
                     items.Select(i => J.N(i, "slot", -1)).SequenceEqual(slots), "A reward was skipped, shifted, or recorded twice");
-                Check(items.All(i => J.B(i["goal"]) == (scenario is "two cards" or "owner hints" or "name crops" or "partial owners" && J.S(i, "uid") == "/A")
+                Check(items.All(i => J.B(i["goal"]) == (scenario is "two cards" or "covered game" or "owner hints" or "name crops" or "partial owners" && J.S(i, "uid") == "/A")
                     && i["needed"] == null && i["have"] == null), "Reward goals or quantities leaked from an unconfirmed profile");
                 if (OperatingSystem.IsWindows() && scenario == "name crops")
                 {
@@ -1914,6 +1915,7 @@ public static class IntegrationTests
                 }
             }
             finally { runtime.DisposeAsync().AsTask().GetAwaiter().GetResult(); }
+            if (scenario == "covered game") Check(RewardSampleStore.Count(directory, namesOnly: true) == 0, "Saved an obscured name crop.");
             if (scenario != "owner hints") Check(RewardSampleStore.Count(directory) == 0, "Saved a non-game or unrequested sample.");
         }));
         foreach (var reveal in new[] { "delayed cards", "late capture", "duplicate ready", "ready on first frame",

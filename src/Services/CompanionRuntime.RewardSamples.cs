@@ -54,7 +54,7 @@ public sealed partial class CompanionRuntime
     private async Task SaveAndDisposeRewardFrame(SampleSession? sampling, CapturedScreen frame, int cards, double unit, string? screenId)
     {
         using var owned = frame;
-        if (sampling == null || !frame.ForegroundGame) return;
+        if (sampling == null || !frame.ForegroundGame || !frame.UnobstructedGame) return;
         await Task.Run(() =>
         {
             bool Current()
