@@ -4,6 +4,25 @@ const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
 const fixtures = await fetch("/fixture.json").then(r => r.json());
 let owner = "Alpha", catalogReady = true, catalogError = null, offline = false, checks = 0, hold, requested, release;
 const issues = [];
+function chromaTask(key) {
+  const root = "/Lotus/Types/Recipes/WarframeRecipes/";
+  const ingredient = { uid: root + "SarynSystemsComponent", name: "Saryn Systems", count: 1, have: 0, component: true };
+  const costs = [{ name: "Alloy Plate", count: 150, have: 1000 }, { name: "Neural Sensors", count: 1, have: 4 }];
+  const recipe = (id, name, blueprints, ingredients) => ({
+    uid: root + id + "Component", name, have: blueprints, need: 1, toCollect: 1 - blueprints, builds: 1, crafting: 0,
+    recipe: { result: root + id + "Component", stock: { built: 0, queued: 0, blueprints },
+      credits: 15000, seconds: 43200, quantity: 1, ingredients }
+  });
+  return { accountKey: key, uid: "/Chroma", kind: "item", name: "Chroma", state: "missing", sub: "Warframes",
+    onBoard: true, inventoryKnown: true, note: "Get the Volt Neuroptics blueprint",
+    item: { name: "Chroma", recipesAvailable: true, parts: [
+      { uid: root + "ChromaBlueprint", name: "Chroma Blueprint", have: 1, need: 1 },
+      recipe("ChromaSystems", "Chroma Systems", 1, [ingredient]),
+      recipe("VOLTHelmet", "Volt Neuroptics", 0, costs)
+    ] },
+    materials: [{ ...ingredient, forParts: ["Chroma Systems"] }, ...costs], credits: { have: 65000, need: 55000 } };
+}
+
 const hudChoices = new Map(["Alpha", "Beta"].map(key => [key, {
   accountKey: key, revision: 1, mode: "all", keys: [],
   goals: ["Forma", "Orokin Cell", "Argon Crystal", "Plastids", "Tellurium"].map(name => ({ key: key + "/" + name, name: key + " " + name }))
@@ -194,6 +213,7 @@ window.fetch = async (path, options = {}) => {
   }
   else if (route === "fissures/rotation") data = rotationFixture();
   else if (route === "syndicate") data = { accountKey: key, name: "Faction for " + key };
+  else if (route === "task" && new URL(path, location.origin).searchParams.get("uid") === "/Chroma") data = chromaTask(key);
   else if (route === "task") data = { accountKey: key, name: "Orokin Cell", uid: "/Cell", kind: "resource", state: "missing",
     target: 4, onBoard: true, held: { count: 0, known: false }, drops: [] };
   else if (route === "item") {
@@ -769,7 +789,7 @@ async function run() {
   const drawer = await import("/js/drawer.js");
   const displayed = owner;
   owner = owner === "Alpha" ? "Beta" : "Alpha";
-  for (const id of ["fixture-rifle", "task:/Cell", "syndicate:Faction"]) {
+  for (const id of ["fixture-rifle", "task:/Cell", "task:/Chroma", "syndicate:Faction"]) {
     await drawer.open(id);
     check($("#drawer").hidden, "A response for a different account opened " + id);
   }
@@ -784,6 +804,24 @@ async function run() {
     if (id === "task:/Cell") check($("#drawer [data-target]").value === "4" && metricValues()[0] === "Unknown", "Missing target or invented resource count");
     drawer.close();
   }
+  await drawer.open("task:/Chroma");
+  const steps = [...document.querySelectorAll("#drawer .plan-part")];
+  check(steps[0].innerText.includes("Volt Neuroptics") && steps[0].innerText.includes("Tenno Lab") &&
+    steps[0].innerText.includes("final") && steps[0].innerText.includes("1 blueprint needed"), "Missing final-build source or step");
+  check(steps[1].innerText.includes("0 built") && steps[1].innerText.includes("1 blueprint") &&
+    !steps[1].innerText.includes("1 / 1 held"), "Chroma Systems blueprint looked like a built component");
+  check($("#drawer .res-use")?.textContent === "For Chroma Systems" && $("#drawer .res-use").parentElement.innerText.includes("0 built"),
+    "Missing material was disconnected from its component");
+  check(!$("#drawer").innerText.includes("Chroma Blueprint"), "Collected parts hid the next step");
+  check(steps[1].innerText.includes("Needs Saryn Systems") &&
+    $("#drawer [aria-label='Recipe for Saryn Systems']")?.dataset.open.endsWith("/SarynSystemsComponent"),
+    "A missing built ingredient looked ready to craft or linked to the wrong recipe");
+  $("#drawer .plan-extra:last-child summary").click();
+  check($("#drawer").innerText.includes("Chroma Blueprint"), "Collected parts could not be expanded");
+  steps[0].querySelector("summary").click();
+  check(steps[0].innerText.includes("Neural Sensors") && $("#drawer").scrollWidth <= $("#drawer").clientWidth,
+    "The component recipe was hidden or too wide");
+  drawer.close();
   holdNext("item");
   const obsoleteDetail = drawer.open("fixture-part"); await requested;
   const finishOldDetail = release;

@@ -62,6 +62,8 @@ test("Tau shows hand-ins, Bits and reserves without inventing missing balances o
     { name: "Jack Card", each: 1000, have: 4, keep: 2 }, { name: "<Ace>", each: 3000, have: null, keep: 5 }] });
   assert.match(detail, /2 spare/); assert.match(detail, /&lt;Ace&gt;/);
   assert.match(detail, /Held unknown/); assert.doesNotMatch(detail, /0 spare|Nothing this syndicate offers/);
+  const offers = syndicate({ ...fornax, offers: [{ name: "Cosmetic", standing: 1000, level: 1 }] });
+  assert.match(offers, /1 more that cannot be traded[\s\S]*Cosmetic/);
   const hostile = syndicate({ ...fornax, title: -1, progress: -375, pools: [{ key: "f", read: false, left: 570 }] });
   assert.match(hostile, /To next rank<\/span><b>375/);
   assert.match(hostile, /Left today<\/span><b>Unknown/);

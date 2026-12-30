@@ -263,8 +263,8 @@ async function openTask(key, version, opts = {}, again = false) {
 
 function taskView(t) {
   const awaitingCount = t.held?.known === false || (t.kind === "item" && !t.inventoryKnown);
-  return `<div class="dhead">${art(t.image, "xl")}<div class="grow"><h2>${esc(t.name)}</h2>
-      <div class="row wrap">${awaitingCount ? '<span class="pill">Awaiting inventory</span>' : `<span class="pill ${TASK_PILL[t.state] || ""}">${esc(TASK_STATE[t.state] || t.state)}</span>`}<span class="pill">${esc(t.sub)}</span></div>
+  return `<div class="dhead">${t.image ? art(t.image, "xl") : ""}<div class="grow"><h2>${esc(t.name)}</h2>
+      <div class="row wrap">${awaitingCount ? '<span class="pill">Awaiting inventory</span>' : `<span class="pill ${TASK_PILL[t.state] || ""}">${esc(t.craftParts ? "Craft components" : TASK_STATE[t.state] || t.state)}</span>`}<span class="pill">${esc(t.sub)}</span></div>
       ${awaitingCount ? "" : `<div class="task-line">${esc(t.note)}</div>`}</div></div>
     <div class="row wrap">
       ${t.kind === "item" ? `<button data-open="${esc(t.uid)}">Item details</button>` : ""}
@@ -273,59 +273,104 @@ function taskView(t) {
     ${t.kind === "item" ? taskItem(t) : taskCount(t)}`;
 }
 
-/** Where a missing part comes from: its relics, then any direct drops. */
+// Dojo research isn't in the drop tables. Match the regular Volt recipe IDs
+// explicitly so Volt Prime and other frames never inherit these directions.
+// https://www.warframe.com/en/news/how-to-earn-volt-in-warframe
+function blueprintSource(recipe) {
+  return /^\/Lotus\/Types\/Recipes\/WarframeRecipes\/VOLT(?:Helmet|Chassis|Systems)Component$/.test(recipe?.result)
+    ? "Get the blueprint from the Tenno Lab in your Clan Dojo." : "";
+}
+
 function partSources(p) {
+  const hint = blueprintSource(p.recipe);
   const relics = p.relics || [];
   const drops = p.drops || [];
-  if (!relics.length && !drops.length) {
-    return `<div class="muted">No source in the loaded drop tables. Open the part for the wiki link.</div>`;
-  }
-  return `${relics.length ? `<div class="chips">${relicChips(relics)}</div>` : ""}
+  if (!hint && !relics.length && !drops.length)
+    return `<a class="part-source" href="${esc(wiki(p.name))}" target="_blank" rel="noopener">Check the wiki for sources</a>`;
+  return `${hint ? `<div class="part-source">${hint}</div>` : ""}
+    ${relics.length ? `<div class="chips">${relicChips(relics)}</div>` : ""}
     ${drops.length ? `<details class="more"><summary>Direct drops (${drops.length})</summary><div class="list">${dropRows(drops)}</div></details>` : ""}`;
 }
 
-function partLine(p) {
-  if (p.craftingCountKnown === false) return `<span class="muted">${fmt(p.need)} required / held unknown</span>`;
-  if (p.have < p.need) return `<span class="warn-text">${fmt(p.have)} / ${fmt(p.need)} held · ${fmt(p.need - p.have)} missing</span>`;
-  if (p.crafting) return `<span class="lotus">${fmt(p.have)} / ${fmt(p.need)} · ${fmt(p.crafting)} crafting in the foundry</span>`;
-  if (p.recipeUnknown) return `<span class="amber">${fmt(p.have)} / ${fmt(p.need)} held · to craft, recipe unknown</span>`;
-  if (p.builds) return `<span class="lotus">${fmt(p.have)} / ${fmt(p.need)} held · ${fmt(p.builds)} to craft</span>`;
-  return `<span class="lotus">${fmt(p.have)} / ${fmt(p.need)} held</span>`;
+const componentName = p => p.recipe ? p.name.replace(/ Blueprint$/i, "") : p.name;
+function componentUse(p, item) {
+  if (!p.recipe || componentName(p).startsWith(item.name + " ")) return "";
+  return `<div class="component-use">${esc(item.name)} needs the finished ${esc(componentName(p))} for final assembly.</div>`;
+}
+
+function stockText(stock) {
+  if (!stock) return "Awaiting inventory and Foundry sync";
+  return [`${fmt(stock.built)} built`, stock.queued ? `${fmt(stock.queued)} in Foundry` : "",
+    `${fmt(stock.blueprints)} blueprint${stock.blueprints === 1 ? "" : "s"}`].filter(Boolean).join(" &middot; ");
+}
+
+function craftStep(p) {
+  const ingredients = p.recipe.ingredients;
+  const outstanding = ingredients.filter(n => n.have != null && n.have < n.count * p.builds);
+  const missing = outstanding.filter(n => n.have + (n.queued || 0) < n.count * p.builds);
+  if (missing.length === 1) return `Needs ${esc(missing[0].name)}`;
+  if (missing.length) return `${fmt(missing.length)} ingredients short`;
+  if (outstanding.length) return "Ingredients in Foundry";
+  return `${fmt(p.builds)} to craft`;
+}
+
+function isCollected(p) {
+  return p.craftingCountKnown !== false && !p.recipeUnknown && (p.recipe
+    ? p.recipe.stock?.built >= p.need : p.have - (p.crafting || 0) >= p.need);
+}
+
+function partStep(p, item) {
+  const stock = p.recipe?.stock;
+  const missing = p.toCollect ?? Math.max(0, p.need - p.have);
+  const known = p.craftingCountKnown !== false && (!p.recipe || stock);
+  const ready = isCollected(p);
+  const summary = !known ? "Count unknown" : ready ? "Collected" : p.recipeUnknown ? "Check recipe"
+    : missing ? `${fmt(missing)} ${stock ? (missing === 1 ? "blueprint" : "blueprints") : "more"} needed`
+    : p.builds && stock ? craftStep(p) : "In Foundry";
+  const quantity = stock ? stockText(stock) : known ? `${fmt(p.have - (p.crafting || 0))} held${p.crafting ? ` &middot; ${fmt(p.crafting)} in Foundry` : ""}` : "";
+  return `<div class="part plan-part">
+    <div class="step-title"><button type="button" class="item-link" data-open="${esc(p.uid)}">${esc(componentName(p))}</button>
+      <span class="${!known ? 'muted' : ready ? 'lotus' : missing ? 'warn-text' : 'amber'}">${summary}</span></div>
+    <div class="step-stock">${quantity ? quantity + " &middot; " : ""}${fmt(p.need)} required</div>
+    ${componentUse(p, item)}
+    ${known && missing ? partSources(p) : ""}
+    ${p.recipe && known && p.builds ? `<details class="more"><summary aria-label="Recipe per build for ${esc(componentName(p))}">Recipe per build</summary>${recipeDetails(p.recipe, false)}</details>` : ""}
+  </div>`;
 }
 
 function taskItem(t) {
   const x = t.item;
+  if (t.state === "done" || t.finalInFoundry) return "";
+  if (t.state === "pending" || !t.inventoryKnown)
+    return `<p class="callout">Crafting steps will appear after inventory and Foundry sync.</p>`;
   const parts = x.parts || [];
-  const missing = parts.filter((p) => p.craftingCountKnown !== false && p.have < p.need);
-  // Start with what can be cracked right now, then what still drops.
-  const priority = (p) => p.relics?.some((r) => r.owned && r.open) ? 0
-    : p.relics?.some((r) => !r.vaulted) ? 1 : p.drops?.length ? 2 : 3;
-  missing.sort((a, b) => priority(a) - priority(b));
-  const materials = t.materials || [];
-  const short = materials.some((m) => m.have != null && m.have < m.count) || (t.credits?.have != null && t.credits.have < t.credits.need);
-  const unknown = parts.filter((p) => p.recipeUnknown && p.have >= p.need);
-  const next = ["done", "ready", "pending", "building"].includes(t.state) ? "" : missing.length ? `Consider starting with ${missing[0].name}.`
-    : unknown.length && !short ? `The game data has no recipe for ${unknown.map((p) => p.name).join(", ")} yet: the foundry in game shows what crafting it takes.`
-    : t.state === "resources" ? "Every part is there: farm the resources marked short below." : "";
-  const credits = t.credits?.need ? `<div class="list-row res-row"><img class="res-pic" alt="" src="icons/credits.png">
-      <div class="main"><div class="t">Credits</div>
-        <div class="s">${t.credits.have == null ? "Held: unknown" : `${fmt(t.credits.have)} held`} · ${fmt(t.credits.need)} required${t.credits.have != null && t.credits.have < t.credits.need ? ` · <span class="warn-text">${fmt(t.credits.need - t.credits.have)} short</span>` : ""}</div></div></div>` : "";
-  return `${next ? `<p class="muted" style="margin:12px 0 0">${esc(next)}</p>` : ""}
-    ${!t.inventoryKnown ? `<p class="callout" style="margin-top:12px">Waiting for inventory sync to confirm crafting progress.</p>` : ""}
-    ${parts.length ? `<div class="dsec"><h2>Parts</h2>
-      ${!x.recipesAvailable ? `<p class="callout">Component recipes are unavailable. Connect to download the recipe data or check the wiki.</p>` : ""}
-      ${parts.map((p) => `<div class="part">
-        <div class="row"><button class="ghost grow" data-open="${esc(p.uid)}" style="text-align:left"><b>${esc(p.name)}</b></button>${partLine(p)}</div>
-        ${p.have < p.need ? partSources(p) : ""}
-        ${p.recipe && p.builds ? recipeDetails(p.recipe) : ""}
-      </div>`).join("")}</div>` : `<p class="muted">No parts are known for this item: check where to get it in its details.</p>`}
+  const collected = parts.filter(isCollected);
+  function priority(p) {
+    if (p.have >= p.need) return p.builds ? 4 : 5;
+    if (p.relics?.some(r => r.owned && r.open)) return 0;
+    if (p.relics?.some(r => !r.vaulted)) return 1;
+    return p.drops?.length || blueprintSource(p.recipe) ? 2 : 3;
+  }
+  const steps = parts.filter(p => !isCollected(p)).sort((a, b) => priority(a) - priority(b));
+  const materials = [...(t.materials || [])];
+  if (t.credits?.need) materials.push({ name: "Credits", credits: true, count: t.credits.need, have: t.credits.have });
+  const short = materials.filter(m => m.have != null && m.have + (m.queued || 0) < m.count);
+  const queued = materials.filter(m => m.have != null && m.have < m.count && m.have + (m.queued || 0) >= m.count);
+  const other = materials.filter(m => m.have == null || m.have >= m.count);
+  return `${steps.length ? `<div class="dsec"><h2>Parts to finish</h2>
+      ${!x.recipesAvailable ? `<p class="callout">Component recipes are unavailable. Check the Foundry before crafting.</p>` : ""}
+      ${steps.map(p => partStep(p, x)).join("")}</div>` : ""}
     ${x.requires?.length ? `<div class="dsec"><h2>Equipment required</h2><div class="list">${x.requires.map((r) =>
-      `<div class="list-row"><button class="ghost grow" data-open="${esc(r.uid)}" style="text-align:left">${esc(r.name)}</button>
-      <span>${r.have == null ? "Owned: unknown" : `${fmt(r.have)} / ${fmt(r.count)} owned`}</span></div>`).join("")}</div></div>` : ""}
-    ${materials.length || credits ? `<div class="dsec"><h2>Still to spend</h2>
-      <p class="muted" style="margin:-4px 0 8px;font-size:13px">The final build and the parts still to craft. Parts already crafted, or crafting in the foundry, are left out.</p>
-      <div class="list">${resourceRows(materials)}${credits}</div></div>` : ""}
-    <p class="muted" style="font-size:13px;margin-top:16px">Recipes and sources may be incomplete or cached. Quest, purchase and time-limited sources may be missing; check the item details or the wiki.</p>`;
+      `<div class="list-row"><button class="item-link grow" data-open="${esc(r.uid)}">${esc(r.name)}</button>
+      <span>${r.have == null ? "Owned count unknown" : `${fmt(r.have)} / ${fmt(r.count)} owned`}</span></div>`).join("")}</div></div>` : ""}
+    ${short.length ? `<div class="dsec"><h2>Materials to collect</h2>
+      <div class="list">${resourceRows(short)}</div></div>` : ""}
+    ${queued.length ? `<div class="dsec"><h2>Ingredients in the Foundry</h2><div class="list">${resourceRows(queued)}</div></div>` : ""}
+    ${other.length ? `<details class="more plan-extra"><summary>${short.length ? "Other crafting costs" : "Remaining crafting costs"} (${other.length})</summary>
+      <div class="list">${resourceRows(other)}</div></details>` : ""}
+    ${collected.length ? `<details class="more plan-extra"><summary>Collected parts (${collected.length})</summary>
+      ${collected.map(p => partStep(p, x)).join("")}</details>` : ""}
+    ${!parts.length && !materials.length && !x.requires?.length ? '<p class="muted">No recipe listed. Check item details for sources.</p>' : ""}`;
 }
 
 function taskCount(t) {
@@ -395,22 +440,31 @@ export function dropRows(drops) {
 }
 
 export function resourceRows(resources) {
-  return resources.map((r) => `<div class="list-row res-row">${r.image ? `<img class="res-pic" alt="" loading="lazy" decoding="async" src="${esc(artUrl(r.image, 34))}" onerror="this.style.visibility='hidden'">` : `<span class="res-pic"></span>`}
-    <div class="main"><div class="t">${esc(r.name)}</div>
-    <div class="s">${r.have == null ? "Owned: unknown" : `${fmt(r.have)} held`} · ${fmt(r.count)} required${r.have != null && r.have < r.count ? ` · <span class="warn-text">${fmt(r.count - r.have)} short</span>` : ""}</div>
-    ${r.have != null ? `<div class="bar thin ${r.have >= r.count ? "lotus" : "warn"}"><i style="width:${Math.min(100, 100 * r.have / Math.max(1, r.count)).toFixed(0)}%"></i></div>` : ""}</div>
-    ${r.drops?.length ? `<button data-open="${esc(`drop:${r.name}`)}">Sources</button>` : `<a href="${esc(wiki(r.name))}" target="_blank" rel="noopener">Wiki</a>`}</div>`).join("");
+  return resources.map(r => {
+    const held = r.have == null ? "Count unknown" : `${fmt(r.have)} ${r.component ? "built" : "held"}`;
+    const short = r.have == null ? 0 : r.count - r.have - (r.queued || 0);
+    const source = r.credits ? "" : r.component ? `<button data-open="${esc(r.uid)}" aria-label="Recipe for ${esc(r.name)}">Recipe</button>`
+      : r.drops?.length ? `<button data-open="${esc(`drop:${r.name}`)}">Sources</button>`
+      : `<a href="${esc(wiki(r.name))}" target="_blank" rel="noopener">Wiki</a>`;
+    return `<div class="list-row res-row">${r.credits ? '<img class="res-pic" alt="" src="icons/credits.png">'
+      : r.image ? `<img class="res-pic" alt="" loading="lazy" decoding="async" src="${esc(artUrl(r.image, 34))}" onerror="this.style.visibility='hidden'">` : ""}
+      <div class="main"><div class="t">${esc(r.name)}</div>
+      ${r.forParts?.length ? `<div class="res-use">For ${esc(r.forParts.join(", "))}</div>` : ""}
+      <div class="s">${held}${r.queued ? ` &middot; ${fmt(r.queued)} in Foundry` : ""} &middot; ${fmt(r.count)} required${short > 0 ? ` &middot; <span class="warn-text">${fmt(short)} short</span>` : ""}</div>
+      ${r.have != null ? `<div class="bar thin ${short > 0 ? "warn" : "lotus"}"><i style="width:${Math.min(100, 100 * r.have / Math.max(1, r.count)).toFixed(0)}%"></i></div>` : ""}</div>
+      ${source}</div>`;
+  }).join("");
 }
 
-export function recipeDetails(recipe) {
+export function recipeDetails(recipe, heading = true) {
   const costs = [
     recipe.credits != null ? `${fmt(recipe.credits)} credits` : "",
     recipe.seconds != null ? `${fmt(recipe.seconds / 3600)} hours` : "",
-    recipe.quantity !== 1 ? `makes ${fmt(recipe.quantity)}` : "",
-  ].filter(Boolean).join(" · ");
-  return `<div class="dsec"><h3>Component recipe (per build)</h3>
-    ${costs ? `<p class="muted">${esc(costs)}</p>` : ""}
-    ${recipe.ingredients.length ? `<div class="list">${resourceRows(recipe.ingredients)}</div>` : `<p class="muted">No ingredients listed.</p>`}</div>`;
+    recipe.quantity > 1 ? `makes ${fmt(recipe.quantity)}` : "",
+  ].filter(Boolean).join(" &middot; ");
+  return `<div class="${heading ? "dsec" : "step-recipe"}">${heading ? "<h3>Recipe per build</h3>" : ""}
+    ${costs ? `<div class="muted">${costs}</div>` : ""}
+    ${recipe.ingredients.length ? `<div class="list">${resourceRows(recipe.ingredients)}</div>` : '<p class="muted">No ingredients listed.</p>'}</div>`;
 }
 
 function acquisition(name, drops, coverage, extra = "") {
@@ -422,23 +476,39 @@ function acquisition(name, drops, coverage, extra = "") {
     ${coverage?.available < coverage?.total ? `<p class="muted">${fmt(coverage.available)} of ${fmt(coverage.total)} drop tables loaded.</p>` : ""}
     ${extra}${rows.length ? `<div class="list">${dropRows(rows.slice(0, 8))}</div>
       ${rows.length > 8 ? `<details class="more"><summary>Show ${rows.length - 8} more sources</summary><div class="list">${dropRows(rows.slice(8))}</div></details>` : ""}`
-      : `<div class="muted">No matching direct drops in the available tables. Check any parts and the wiki for other sources.</div>`}
+      : extra ? "" : `<div class="muted">No matching direct drops in the available tables. Check any parts and the wiki for other sources.</div>`}
     <details class="more"><summary>Drop rates and coverage</summary><p class="muted">${esc(note)} Chances are per listed reward roll. Enemy chances are conditional on a mod or blueprint drop. <a href="https://drops.warframestat.us/" target="_blank" rel="noopener">WFCD drop tables</a></p></details>
     <a class="btn ghost" style="margin-top:8px" href="${esc(wiki(name))}" target="_blank" rel="noopener">${icon("link")} ${esc(name)} on the Warframe Wiki</a></div>`;
 }
 
+function itemPart(p, item) {
+  const { recipe } = p;
+  const stock = recipe?.stock;
+  const source = stock && stock.built + stock.queued < p.need && !stock.blueprints ? blueprintSource(recipe) : "";
+  const market = [
+    p.price != null ? plat(p.price) : "", p.ducats ? duc(p.ducats) : "",
+    p.vaulted ? '<span class="pill vaulted">Vaulted</span>' : ""
+  ].filter(Boolean).join(" ");
+  const exact = p.exactHeld != null && (p.craftingCountKnown === false || p.exactHeld !== p.have);
+  const count = recipe ? `<b>${fmt(p.need)} required</b>` :
+    `<b>${p.craftingCountKnown === false ? "Unknown" : fmt(p.have)} / ${fmt(p.need)}</b><small>for crafting</small>
+      ${exact ? `<small>${fmt(p.exactHeld)} exact ${p.exactHeld === 1 ? "copy" : "copies"}</small>` : ""}`;
+  return `<div class="part">
+    <div class="top">${p.image ? art(p.image, "sm") : ""}
+      <div class="grow"><button type="button" class="item-link" data-open="${esc(p.uid)}">${esc(componentName(p))}</button>
+        ${market ? `<div class="meta">${market}</div>` : ""}</div>
+      <div class="part-stock">${count}</div>
+    </div>
+    ${recipe ? `<div class="step-stock">${stockText(stock)}</div>${componentUse(p, item)}` : ""}
+    ${source ? `<div class="part-source">${source}</div>` : ""}
+    ${p.relics.length ? `<div class="chips">${relicChips(p.relics)}</div>` : ""}
+    ${p.drops?.length ? `<details class="more"><summary>Where to get this part (${p.drops.length})</summary><div class="list">${dropRows(p.drops)}</div></details>` : ""}
+  </div>`;
+}
+
 function item(x) {
   const pct = x.maxRank ? Math.round((x.rank / x.maxRank) * 100) : 0;
-  const parts = x.parts.map((p) => `<div class="part">
-      <div class="top">${p.image ? art(p.image, "sm") : ""}
-        <div class="grow"><button type="button" class="item-link ellipsis" data-open="${esc(p.uid)}">${esc(p.name)}</button>
-          <div class="meta">${plat(p.price)} ${duc(p.ducats)} ${p.vaulted ? `<span class="pill vaulted">vaulted</span>` : ""}</div></div>
-        <div class="part-stock"><b>${p.craftingCountKnown === false ? "Unknown" : fmt(p.have)} / ${fmt(p.need)}</b><small>for crafting</small>
-          ${p.exactHeld != null && (p.craftingCountKnown === false || p.exactHeld !== p.have) ? `<small>${fmt(p.exactHeld)} exact ${p.exactHeld === 1 ? "copy" : "copies"}</small>` : ""}</div>
-      </div>
-      ${p.relics.length ? `<div class="chips">${relicChips(p.relics)}</div>` : ""}
-      ${p.drops?.length ? `<details class="more"><summary>Where to get this part (${p.drops.length})</summary><div class="list">${dropRows(p.drops)}</div></details>` : ""}
-    </div>`).join("");
+  const parts = x.parts.map(p => itemPart(p, x)).join("");
   return `<div class="dhead">${x.image ? art(x.image, "xl") : ""}<div class="grow">
       <h2>${esc(x.name)}</h2>
       <div class="row wrap">${statusPill(x.status)}<span class="pill">${esc(x.category)}</span>
@@ -456,11 +526,25 @@ function item(x) {
       ${x.task ? taskButton(x.task) : ""}
       ${x.disposition > 0 ? `<a href="#rivens?weapon=${encodeURIComponent(x.name)}" data-leave>Riven ranges</a>` : ""}
     </div>
-    ${x.parts.length ? `<div class="dsec"><h2>Parts ${x.buildable ? `<span class="pill good" title="Counts may include unbuilt blueprints; check the foundry and resources">parts collected</span>` : ""}</h2>${parts}</div>` : ""}
+    ${x.parts.length ? `<div class="dsec"><h2>Parts ${x.buildable ? `<span class="pill good" title="Check resources and equipment before crafting">parts collected</span>` : ""}</h2>${parts}</div>` : ""}
     ${x.requires.length ? `<div class="dsec"><h2>Also needs</h2><div class="list">${x.requires.map((r) => `
       <div class="list-row click" data-open="${esc(r.uid)}"><div class="main"><div class="t">${r.count > 1 ? `${r.count} × ` : ""}${esc(r.name)}</div></div>${r.status ? statusPill(r.status) : ""}</div>`).join("")}</div></div>` : ""}
     ${x.resources.length ? `<div class="dsec"><h2>Resources per build</h2><div class="list">${resourceRows(x.resources)}</div></div>` : ""}
     ${acquisition(x.name, x.drops, x.dropCoverage)}`;
+}
+
+function partCounts(x) {
+  if (x.recipe && x.price == null && !x.ducats && !x.slug) return `<div class="kv">
+      <div><span>Built</span><b>${fmt(x.recipe.stock?.built)}</b></div>
+      <div><span>Blueprints</span><b>${fmt(x.recipe.stock?.blueprints)}</b></div>
+      <div><span>In Foundry</span><b>${fmt(x.recipe.stock?.queued)}</b></div>
+    </div>${x.recipe.stock ? "" : '<p class="muted">Awaiting inventory and Foundry sync.</p>'}`;
+  return `<div class="kv">
+      <div><span>Price</span><b>${plat(x.price)}</b></div>
+      <div><span>Ducats</span><b>${x.ducats ? duc(x.ducats) : "–"}</b></div>
+      <div><span>Exact copies held</span><b>${x.exactHeld == null ? "Unknown" : fmt(x.exactHeld)}</b>${x.savedCount ? "<small>Saved count</small>" : ""}</div>
+    </div>
+    ${x.recipe ? `<div class="step-stock">${stockText(x.recipe.stock)}</div>` : x.alternateHeld > 0 ? `<p class="muted">${fmt(x.alternateHeld)} alternate copies also count toward crafting.</p>` : ""}`;
 }
 
 function part(x) {
@@ -469,20 +553,15 @@ function part(x) {
   return `<div class="dhead">${x.image ? art(x.image, "xl") : ""}<div class="grow"><h2>${esc(x.name)}</h2>
       <div class="row wrap">${x.vaulted ? `<span class="pill vaulted">Vaulted</span>` : x.relics.length ? `<span class="pill good">Drops now</span>` : ""}
         ${unknown ? '<span class="pill">Set shortage unknown</span>' : x.needed > x.have ? `<span class="pill lotus">${fmt(x.needed - x.have)} short for sets</span>` : ""}</div></div></div>
-    <div class="kv">
-      <div><span>Price</span><b>${plat(x.price)}</b></div>
-      <div><span>Ducats</span><b>${x.ducats ? duc(x.ducats) : "–"}</b></div>
-      <div><span>Exact copies held</span><b>${x.exactHeld == null ? "Unknown" : fmt(x.exactHeld)}</b>${x.savedCount ? "<small>Saved count</small>" : ""}</div>
-    </div>
-    ${x.alternateHeld > 0 ? `<p class="muted">${fmt(x.alternateHeld)} alternate copies also count toward crafting.</p>` : ""}
+    ${partCounts(x)}
     ${x.recipe ? recipeDetails(x.recipe) : !x.recipesAvailable ? `<p class="muted">Component recipes are unavailable; check the wiki.</p>` : ""}
     ${x.relics.length ? `<div class="dsec"><h2>Dropped by <span class="count">${x.relics.length}</span></h2><div class="list">${x.relics.map((r) => `
       <div class="list-row click" data-open="${esc(r.relic)}" data-relic="${esc(r.relic)}"><div class="main"><div class="t">${esc(r.relic)} Relic</div>
         <div class="s">${esc(r.rarity || "")}${r.chance != null ? ` · ${r.chance}% intact` : ""}${r.owned ? ` · you own ${r.owned}` : ""}</div></div>
         ${r.open ? `<span class="pill lotus">Fissure open</span>` : ""}${r.vaulted ? `<span class="pill vaulted">Vaulted</span>` : ""}</div>`).join("")}</div></div>` : ""}
     ${x.usedIn.length ? `<div class="dsec"><h2>Builds</h2><div class="list">${x.usedIn.map((i) => `
-      <div class="list-row click" data-open="${esc(i.uid)}">${art(i.image, "sm")}<div class="main"><div class="t">${esc(i.name)}</div>${i.perSet > 0 ? `<div class="s">${fmt(i.perSet)} per set</div>` : ""}</div>${statusPill(i.status)}</div>`).join("")}</div></div>` : ""}
-    ${acquisition(x.name, x.drops, x.dropCoverage)}`;
+      <div class="list-row click" data-open="${esc(i.uid)}">${i.image ? art(i.image, "sm") : ""}<div class="main"><div class="t">${esc(i.name)}</div>${i.perSet > 0 ? `<div class="s">${fmt(i.perSet)} per set</div>` : ""}</div>${statusPill(i.status)}</div>`).join("")}</div></div>` : ""}
+    ${acquisition(x.name, x.drops, x.dropCoverage, blueprintSource(x.recipe))}`;
 }
 
 function relic(x) {

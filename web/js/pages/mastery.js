@@ -21,10 +21,11 @@ function next(r, inventoryKnown) {
   if (r.status === "leveling") return r.ownershipKnown ? "Previously ranked - reacquire to continue" : "Previously ranked - ownership unknown";
   if (!inventoryKnown) return "Awaiting inventory";
   if (!parts.length) return r.requires?.length ? `Needs ${esc(r.requires.join(", "))}` : "";
-  const have = parts.filter((p) => p.have >= p.need).length;
-  if (r.buildable) return `<span class="lotus">Parts collected</span>`;
+  if (r.buildable) return `<span class="lotus">All parts or blueprints held</span>`;
+  const have = parts.reduce((sum, p) => sum + Math.min(p.have, p.need), 0);
+  const total = parts.reduce((sum, p) => sum + p.need, 0);
   const farm = (r.farm || [])[0];
-  return `${have}/${parts.length} parts${farm ? ` - <span class="muted">${esc(farm.relics[0] || "")}</span>` : ""}`;
+  return `${fmt(have)}/${fmt(total)} parts or blueprints${farm ? ` - <span class="muted">${esc(farm.relics[0] || "")}</span>` : ""}`;
 }
 
 export default {
@@ -93,7 +94,7 @@ export default {
         <select id="mr" aria-label="Mastery rank needed"><option value="">Any MR</option>${[...new Set([0, ...data.map(r => r.masteryReq || 0)])].sort((a,b) => a-b).map(i => `<option value="${i}" ${String(st.maxMr) === String(i) ? "selected" : ""}>MR ${i} or lower</option>`).join("")}</select>
         <select id="prime" aria-label="Prime filter"><option value="" ${st.prime === "" ? "selected" : ""}>All items</option><option value="prime" ${st.prime === "prime" ? "selected" : ""}>Primes only</option><option value="nonprime" ${st.prime === "nonprime" ? "selected" : ""}>Non-Primes only</option></select>
         <label class="check"><input type="checkbox" id="unv" ${st.unvaulted ? "checked" : ""}>Unvaulted</label>
-        <label class="check" title="Parts may include unbuilt blueprints; resources and required equipment are not checked"><input type="checkbox" id="bld" ${response.inventoryKnown ? "" : "disabled"} ${response.inventoryKnown && st.buildable ? "checked" : ""}>Parts collected</label>
+        <label class="check" title="Includes unbuilt blueprints. Check the recipe for materials and equipment."><input type="checkbox" id="bld" ${response.inventoryKnown ? "" : "disabled"} ${response.inventoryKnown && st.buildable ? "checked" : ""}>All parts or blueprints held</label>
         <button type="button" class="ghost" id="resetEquipment">Clear equipment filters</button>
       </div></details>
       <div id="results"><div class="table-wrap" id="table-view"><table class="table mastery-table">

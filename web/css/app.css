@@ -480,6 +480,34 @@ button.route-link { background: transparent; border: 0; padding: 0; font: inheri
 .item-actions:not(:empty) { margin-top: 12px; }
 .part { padding: 10px 12px; border-radius: var(--radius); background: var(--bg-2); border: 1px solid var(--line); margin-bottom: 8px; }
 .part .top { display: flex; align-items: center; gap: 10px; }
+.drawer .step-title { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 3px 12px; }
+.drawer .step-title .item-link { font-size: 16px; font-weight: 700; color: var(--text); white-space: normal; text-align: left; }
+.drawer .step-title .item-link:hover { text-decoration: underline; text-underline-offset: 3px; }
+.step-title > span { font-size: 14px; font-weight: 600; }
+.step-stock, .res-use { color: var(--muted); font-size: 14px; font-variant-numeric: tabular-nums; }
+.step-stock { margin-top: 4px; }
+.component-use { margin-top: 8px; color: var(--text-2); }
+.part-source { display: block; margin-top: 6px; color: var(--lotus); }
+.drawer .plan-part, .drawer .res-row .main :is(.t, .s), .drawer .part .item-link {
+  white-space: normal; overflow-wrap: anywhere;
+}
+.drawer .plan-part .more { margin-top: 6px; }
+.drawer .plan-part summary { padding-block: 4px; font-size: 14px; }
+.drawer .step-recipe { border-top: 1px solid var(--line); padding-top: 8px; margin-top: 4px; }
+.drawer .plan-extra { border-top: 1px solid var(--line); padding-top: 6px; }
+.drawer .plan-extra > summary { color: var(--text-2); font-size: 15px; font-weight: 600; }
+.drawer .plan-extra > summary:hover { color: var(--text); }
+.drawer .plan-extra[open] > summary { margin-bottom: 6px; }
+.drawer .res-row :is(button, a) { min-width: 76px; text-align: center; }
+.drawer .res-row .bar { max-width: none; }
+@media (max-width: 540px) {
+  .drawer { width: 100%; padding-inline: 14px; }
+  .drawer .res-row { gap: 8px; }
+  .drawer .part .top { flex-wrap: wrap; }
+  .drawer .part .top .grow { flex-basis: 110px; }
+  .drawer .dhead { gap: 10px; }
+  .drawer .dhead .art.xl { width: 64px; height: 64px; }
+}
 .chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
 .chip { display: inline-flex; align-items: center; gap: 6px; font-size: 12.5px; padding: 4px 8px; border-radius: 5px; background: var(--raise); color: var(--text-2); cursor: pointer; border: 1px solid transparent; }
 .chip:hover { border-color: var(--line-2); }

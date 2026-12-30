@@ -30,7 +30,7 @@ function card(t, inventoryKnown) {
   const percent = fraction == null ? null : fraction === 1 ? 100 : Math.min(99, Math.round(fraction * 100));
   const relics = t.hasRelics && t.state !== "done";
   const cave = t.cave === "current" ? "Cave offer" : t.cave === "stale" ? "Previous Cave roll" : "Last Cave roll";
-  const status = !inventoryKnown && progress(t) != null ? TASK_STATE.pending : TASK_STATE[t.state] || t.state;
+  const status = !inventoryKnown && progress(t) != null ? TASK_STATE.pending : t.craftParts ? "Craft components" : TASK_STATE[t.state] || t.state;
   return `<div class="task-cell ${esc(t.state)}"><button type="button" class="task-card${t.image ? "" : " no-art"}" data-task="${esc(t.uid)}">
     ${t.image ? `<span class="task-pic"><img alt="" loading="lazy" decoding="async" src="${esc(artUrl(t.image, 60))}" onerror="imgFail(this)" onload="imgDone(this)"></span>` : ""}
     <span class="task-body">
@@ -41,7 +41,7 @@ function card(t, inventoryKnown) {
     <div class="task-footer">${fraction == null
       ? `<span class="task-state">${esc(status)}</span>`
       : `<span class="bar" aria-hidden="true"><i style="width:${fraction * 100}%"></i></span><span class="num">${percent}%</span>`}
-      ${relics ? `<a class="task-action route-link" href="#relics?scope=all&amp;equipment=${encodeURIComponent(t.uid)}&amp;from=board" aria-label="Find relics for ${esc(t.name)}">Find relics</a>` : '<span class="task-action" aria-hidden="true">Details</span>'}
+      ${relics ? `<a class="task-action route-link" href="#relics?scope=all&amp;equipment=${encodeURIComponent(t.uid)}&amp;from=board" aria-label="Find relics for ${esc(t.name)}">Find relics</a>` : `<span class="task-action" aria-hidden="true">${t.kind === "item" && ["missing", "ready", "resources"].includes(t.state) ? "See recipe" : "Details"}</span>`}
     </div></div>`;
 }
 

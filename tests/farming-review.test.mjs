@@ -393,6 +393,7 @@ test("Owned-to-level shortcut clears old search filters, excludes mastered gear 
   const row = { uid: "/a", name: "Held", owned: 1, status: "leveling", category: "Primary", rank: 5, maxRank: 30, points: 500, maxPoints: 3000 };
   const response = { accountKey: "gear", inventoryKnown: true, masteryKnown: true, items: [row,
     { ...row, name: "Nearly finished", rank: 29, points: 2900 },
+    { ...row, name: "Dual weapon", status: "missing", owned: 0, parts: [{ need: 2, have: 1 }, { need: 1, have: 4 }] },
     { ...row, name: "Uncovered", owned: 0, ownershipKnown: false },
     { ...row, name: "Sold", owned: 0, ownershipKnown: true },
     { ...row, name: "Finished", status: "mastered" }] };
@@ -401,6 +402,7 @@ test("Owned-to-level shortcut clears old search filters, excludes mastered gear 
   await mastery.render(view, new URLSearchParams(), app);
   assert.match(element("#tb").innerHTML, /ownership unknown/);
   assert.match(element("#tb").innerHTML, /reacquire/);
+  assert.match(element("#tb").innerHTML, /2\/3 parts or blueprints/);
   element("#q").oninput({ target: { value: "Sold" } });
   location.hash = "#mastery?show=owned";
   await mastery.render(view, new URLSearchParams("show=owned"), app);

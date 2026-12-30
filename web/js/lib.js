@@ -155,7 +155,7 @@ export const artUrl = (src, px) => `api/art?s=${Math.ceil(px * (window.devicePix
 
 export function partPips(parts) {
   return parts.flatMap((p) => Array.from({ length: p.need }, (_, i) =>
-    `<span class="pip ${i < p.have ? "ok" : ""}" title="${esc(p.name)} - own ${p.have} of ${p.need}">${p.image ? `<img alt="" src="${esc(artUrl(p.image, 24))}" onerror="this.remove()">` : ""}${i === 0 && p.have > p.need ? `<b>${p.have}</b>` : ""}</span>`)).join("");
+    `<span class="pip ${i < p.have ? "ok" : ""}" title="${esc(p.name)} - ${fmt(p.have)} of ${fmt(p.need)} including blueprints">${p.image ? `<img alt="" src="${esc(artUrl(p.image, 24))}" onerror="this.remove()">` : ""}${i === 0 && p.have > p.need ? `<b>${p.have}</b>` : ""}</span>`)).join("");
 }
 // The picture area of each .art size in css/app.css: the box minus its 1 px border.
 const ART_PX = { sm: 30, lg: 70, xl: 102 };
