@@ -27,7 +27,12 @@ const transcriptRequests = new WeakMap();
 function ensureTranscript(graph, contact, revision) {
   if (graph.transcript) return Promise.resolve();
   if (!transcriptRequests.has(graph)) transcriptRequests.set(graph, api("kim/transcript", { contact, revision })
-    .then(lines => { graph.transcript = lines; }).finally(() => transcriptRequests.delete(graph)));
+    .then(lines => {
+      if (!Object.entries(lines || {}).some(([id, line]) =>
+        graph.nodes[id] && Array.isArray(line) && typeof line[0] === "string" && line[0].trim()))
+        throw new Error("No conversation text available.");
+      graph.transcript = lines;
+    }).finally(() => transcriptRequests.delete(graph)));
   return transcriptRequests.get(graph);
 }
 
@@ -235,6 +240,8 @@ function renderTopPath(panel, { replies, ranked, graph, contact, entered, goal, 
     const label = goal === "romance" && isReply && result?.priority > 0 ? "Recommended romance reply" : isReply ? "Recommended reply" : "Recommended path";
     panel.innerHTML = `${prompt.length ? `<ol class="kim-prompt">${transcript(prompt).join("")}</ol>` : ""}
       <div class="kim-section-head"><h2>${label}</h2><span>${esc(gain(outcome.gain))}${result?.label ? " / " + esc(result.label) : ""}</span></div>
+      ${isReply && !lineText(graph, id, entered) && !graph.replyNotes?.[id]
+        ? '<p class="muted" role="status">Exact wording unavailable. Reply order can vary.</p>' : ""}
       <p class="kim-first-reply" data-top-reply>${esc(replyLabel(reply))}</p>
       <div class="kim-step-actions"><button type="button" data-guide-next>Follow this reply in guide</button>${back ? '<button type="button" data-guide-back>Previous choice</button>' : ""}</div>
       ${incomplete ? '<p class="muted">Some branches could not be fully compared.</p>' : ""}
@@ -554,7 +561,7 @@ function renderDialogue(body, index, graph, contact, params, app) {
     picker.disabled = !graph.transcript;
     search.disabled = picker.disabled;
     const status = $("[data-chat-status]", body);
-    status.textContent = transcriptStatus === "error" ? "Couldn't load the conversations." :
+    status.textContent = transcriptStatus === "error" ? "Couldn't load the dialogue. You can still compare paths." :
       picker.disabled ? "Loading conversations..." : "";
     $("[data-kim-retry]", body).hidden = transcriptStatus !== "error";
     const openers = tag ? dialogueOpeners(graph, Number(picker.value)) : [];
@@ -564,7 +571,17 @@ function renderDialogue(body, index, graph, contact, params, app) {
     opening.innerHTML = `<div class="kim-section-head">${intro ? `<p class="muted">${intro}</p>` : ""}
       <a href="${esc(wikiChat(contact.key, lines[0], tag))}" data-kim-transcript target="_blank" rel="noopener">Read wiki transcript</a></div>
       ${lines.length > 1 ? `<ul>${lines.map(line => `<li>${esc(line)}</li>`).join("")}</ul>` : ""}`;
-    if (!step) { topPanel.hidden = true; scenarioHost.replaceChildren(); current.replaceChildren(); showAssumptions(); return; }
+    // Live menus can supply wording directly. A guide still waiting for its
+    // transcript must not flash a guessed option number in place of a reply.
+    const waiting = transcriptStatus === "loading" && !step?.liveOrder && !entered.size;
+    current.parentElement.hidden = waiting;
+    if (!step || waiting) {
+      topPanel.hidden = true;
+      scenarioHost.replaceChildren();
+      current.replaceChildren();
+      showAssumptions();
+      return;
+    }
     const { frames, matched, liveOrder } = step;
     const beforeDating = goal === "romance" && profile ? frames.results.findIndex(({ state }) =>
       (state.flags[profile.dating] ?? state.tests[profile.dating]) === false) : -1;
@@ -670,7 +687,7 @@ function renderDialogue(body, index, graph, contact, params, app) {
     for (const button of current.querySelectorAll("[data-follow]")) button.onclick = () => advance(Number(button.dataset.follow));
   }
 
-  $("[data-kim-retry]", body).onclick = () => { transcriptStatus = "idle"; show(); };
+  $("[data-kim-retry]", body).onclick = () => { transcriptStatus = "idle"; refreshChatLabels(); show(); };
   picker.onchange = () => {
     search.value = "";
     matches.replaceChildren();

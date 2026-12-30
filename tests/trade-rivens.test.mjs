@@ -35,7 +35,7 @@ test("Last scan ignores overlapping polls and clears a mismatched account respon
   const panel = {}, view = { querySelector: () => panel };
   const first = page.render(view, new URLSearchParams("view=scan"), { state: { account: { key: "a" } }, every(fn) { poll = fn; } });
   reply({ accountKey: "a" }); await first;
-  assert.match(panel.innerHTML, /No riven read yet/);
+  assert.match(panel.innerHTML, /No Riven scanned yet/);
   const previous = poll(), late = reply;
   const current = poll(); reply({ accountKey: "a", error: "Newer result" }); await current;
   late({ accountKey: "a", error: "Obsolete" }); await previous;

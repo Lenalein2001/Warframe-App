@@ -1,4 +1,5 @@
 import { $, act, api, art, artUrl, debounce, esc, TASK_STATE } from "../lib.js";
+import { compareNames } from "../catalog-order.mjs";
 import * as drawer from "../drawer.js";
 import { relicPlan } from "../farming-relics.js";
 
@@ -10,20 +11,38 @@ let shown = "", shownAccount, refreshFarming;
 let renderVersion = 0;
 let planState;
 const planSignature = s => JSON.stringify([s?.account?.key, s?.sources?.inventory?.baseline, s?.sources?.inventory?.pendingSig, s?.tasks?.sig, s?.ready]);
-let goalFilter = "unfinished", redrawVersion = 0;
+let goalFilter = "unfinished", goalSort = "board", redrawVersion = 0;
+const filters = {
+  unfinished: ["Active goals", t => t.state !== "done"],
+  reached: ["Reached goals", t => t.state === "done"],
+  all: ["All goals", () => true],
+  foundry: ["Foundry goals", t => ["ready", "building"].includes(t.state)],
+  cave: ["Current Cave offers", t => t.cave === "current"]
+};
+function progress(t) {
+  if (t.state !== "missing" && t.state !== "resources") return null;
+  if (!Number.isFinite(t.need) || t.need <= 0 || !Number.isFinite(t.have) || t.have < 0) return null;
+  return Math.min(1, t.have / t.need);
+}
 
-function card(t) {
-  const pct = t.need ? Math.min(100, Math.round((100 * t.have) / t.need)) : 0;
+function card(t, inventoryKnown) {
+  const fraction = inventoryKnown ? progress(t) : null;
+  const percent = fraction == null ? null : fraction === 1 ? 100 : Math.min(99, Math.round(fraction * 100));
   const relics = t.hasRelics && t.state !== "done";
-  return `<div class="task-cell"><button type="button" class="task-card ${esc(t.state)}${t.image ? "" : " no-art"}" data-task="${esc(t.uid)}">
+  const cave = t.cave === "current" ? "Cave offer" : t.cave === "stale" ? "Previous Cave roll" : "Last Cave roll";
+  const status = !inventoryKnown && progress(t) != null ? TASK_STATE.pending : TASK_STATE[t.state] || t.state;
+  return `<div class="task-cell ${esc(t.state)}"><button type="button" class="task-card${t.image ? "" : " no-art"}" data-task="${esc(t.uid)}">
     ${t.image ? `<span class="task-pic"><img alt="" loading="lazy" decoding="async" src="${esc(artUrl(t.image, 60))}" onerror="imgFail(this)" onload="imgDone(this)"></span>` : ""}
     <span class="task-body">
-      <span class="task-top"><span class="task-kind">${esc(t.sub)}</span><span class="task-state">${esc(TASK_STATE[t.state] || t.state)}</span></span>
+      <span class="task-top">${esc(t.sub)}${t.cave ? `<span class="task-offer${t.cave === "current" ? " lotus" : ""}" title="Teshin's Cave">${cave}</span>` : ""}</span>
       <span class="task-name">${esc(t.name)}</span>
-      ${t.cave ? `<span class="pill ${t.cave === "current" ? "lotus" : ""}">${t.cave === "current" ? "Offered in Teshin's Cave" : t.cave === "stale" ? "Previous Cave roll" : "Last recorded Cave roll"}</span>` : ""}
-      ${t.note !== TASK_STATE[t.state] ? `<span class="task-note">${esc(t.note)}</span>` : ""}
-      ${["missing","resources"].includes(t.state) ? `<span class="bar thin"><i style="width:${pct}%"></i></span>` : ""}
-    </span></button>${relics ? `<a class="route-link" href="#relics?scope=all&amp;equipment=${encodeURIComponent(t.uid)}&amp;from=board" aria-label="Find relics for ${esc(t.name)}">Find relics</a>` : ""}</div>`;
+      ${t.note && t.note !== status ? `<span class="task-note">${esc(t.note)}</span>` : ""}
+    </span></button>
+    <div class="task-footer">${fraction == null
+      ? `<span class="task-state">${esc(status)}</span>`
+      : `<span class="bar" aria-hidden="true"><i style="width:${fraction * 100}%"></i></span><span class="num">${percent}%</span>`}
+      ${relics ? `<a class="task-action route-link" href="#relics?scope=all&amp;equipment=${encodeURIComponent(t.uid)}&amp;from=board" aria-label="Find relics for ${esc(t.name)}">Find relics</a>` : '<span class="task-action" aria-hidden="true">Details</span>'}
+    </div></div>`;
 }
 
 function board(data, filter) {
@@ -33,15 +52,17 @@ function board(data, filter) {
     return `${review}<div class="empty"><b>No farming goals yet</b>Search above for equipment, a mod, an arcane or a resource,
       or choose "Add to farming" in an item's details.</div>`;
   }
-  const reached = rows.filter(t => t.state === "done").length;
   const groups = [["Collect next", ["missing","resources"]], ["Foundry", ["ready","building"]], ["Awaiting confirmation", ["pending"]], ["Goals reached", ["done"]]];
-  const visible = rows.filter(t => filter === "unfinished" ? t.state !== "done" : filter === "reached" ? t.state === "done" : filter === "cave" ? t.cave === "current" : filter === "foundry" ? ["ready","building"].includes(t.state) : true);
+  const visible = rows.filter(filters[filter][1]);
+  if (goalSort === "name") visible.sort((a, b) => compareNames(a.name, b.name));
+  if (goalSort === "progress" && data.inventoryKnown)
+    visible.sort((a, b) => (progress(b) ?? -1) - (progress(a) ?? -1));
   return `${review}
     ${!data.inventoryKnown ? `<p class="callout">Waiting for inventory sync to confirm farming progress.</p>` : ""}
     ${visible.length ? groups.map(([label, states]) => {
       const goals = visible.filter(t => states.includes(t.state));
-      return goals.length ? `<section class="goal-group"><h2>${label} <span class="count">${goals.length}</span></h2><div class="task-board">${goals.map(card).join("")}</div></section>` : "";
-    }).join("") : filter === "unfinished" && reached === rows.length
+      return goals.length ? `<section class="goal-group"><h2>${label} <span class="count">${goals.length}</span></h2><div class="task-board">${goals.map(t => card(t, data.inventoryKnown)).join("")}</div></section>` : "";
+    }).join("") : filter === "unfinished" && rows.every(filters.reached[1])
       ? '<p class="empty" role="status"><b>All goals reached</b>Goals return here if their inventory drops below target.</p>'
       : '<p role="status">No farming goals match this filter.</p>'}`;
 }
@@ -49,6 +70,7 @@ function board(data, filter) {
 function bindBoard(data, element) {
   if (shownAccount !== data.accountKey) {
     goalFilter = "unfinished";
+    goalSort = "board";
     query = "";
     $("#taskSearch").value = "";
     $("#taskResults").innerHTML = "";
@@ -56,11 +78,23 @@ function bindBoard(data, element) {
   shownAccount = data.accountKey;
   shown = data.sig;
   const filter = $("#goalFilter");
-  const reached = filter.querySelector?.('[value="reached"]');
-  if (reached) reached.textContent = `Reached goals (${data.done})`;
+  for (const option of filter.options || []) {
+    const [label, matches] = filters[option.value];
+    option.textContent = `${label} (${data.tasks.filter(matches).length})`;
+  }
+  const sort = $("#goalSort");
+  const byProgress = sort.querySelector?.('[value="progress"]');
+  const draw = () => {
+    const canRank = data.inventoryKnown && data.tasks.some(t => filters[goalFilter][1](t) && progress(t) != null);
+    if (!canRank && goalSort === "progress") goalSort = "board";
+    if (byProgress) byProgress.disabled = !canRank;
+    sort.value = goalSort;
+    element.innerHTML = board(data, goalFilter);
+  };
   filter.value = goalFilter;
-  filter.onchange = () => { goalFilter = filter.value; element.innerHTML = board(data, goalFilter); };
-  element.innerHTML = board(data, goalFilter);
+  sort.onchange = () => { goalSort = sort.value; draw(); };
+  filter.onchange = () => { goalFilter = filter.value; draw(); };
+  draw();
 }
 
 /** Draws the board again when a task changed (after a mission, say); the search stays. */
@@ -79,6 +113,7 @@ export default {
   icon: "tasks",
   /** The sidebar's count: the tasks that are done. */
   badge: (S) => S.tasks?.done || 0,
+  badgeUnit: "done",
   badgeTitle: (n) => `${n} farming task${n === 1 ? "" : "s"} done`,
   async render(view, params, app) {
     const version = ++renderVersion;
@@ -106,15 +141,16 @@ export default {
       return;
     }
     if (planning) {
-      if (shownAccount !== data.accountKey) { query = ""; goalFilter = "unfinished"; }
+      if (shownAccount !== data.accountKey) { query = ""; goalFilter = "unfinished"; goalSort = "board"; }
       shownAccount = data.accountKey;
       relicPlan(view, data, params.get("show") === "sources", params.get("part"), params.get("squad"));
       return;
     }
-    view.innerHTML = `<div class="page"><div class="page-head"><div class="grow"><h1>Farming</h1><p>Goals move between active and reached as your inventory changes.</p></div>
-      <div class="row wrap"><a class="btn ghost" href="#relics?scope=all">Relic catalog</a><a class="btn ghost" href="#farming?plan=relics">Plan relic runs</a></div></div>
-      <div class="toolbar"><input id="taskSearch" type="search" aria-label="Find a goal to add" placeholder="Find a goal to add" value="${esc(query)}">
-        <label>Show <select id="goalFilter"><option value="unfinished">Active goals</option><option value="reached">Reached goals</option><option value="all">All goals</option><option value="foundry">Foundry goals</option><option value="cave">Current Cave offers</option></select></label></div>
+    view.innerHTML = `<div class="page farming-page"><div class="page-head"><h1 class="grow">Farming</h1>
+      <div class="row wrap"><a class="btn ghost" href="#relics?scope=all">Relic catalog</a><a class="btn" href="#farming?plan=relics">Plan relic runs</a></div></div>
+      <div class="toolbar goal-tools"><input id="taskSearch" type="search" aria-label="Find a goal to add" placeholder="Find a goal to add" value="${esc(query)}">
+        <label>Show <select id="goalFilter">${Object.entries(filters).map(([key, [label]]) => `<option value="${key}">${label}</option>`).join("")}</select></label>
+        <label>Sort by <select id="goalSort"><option value="board">Board order</option><option value="progress">Most progress</option><option value="name">Name</option></select></label></div>
       <div id="taskResults"></div>
       <div id="board"></div></div>`;
     bindBoard(data, $("#board"));
@@ -131,7 +167,7 @@ export default {
         $("#taskResults").innerHTML = found.length ? `<div class="list task-results">${found.map((r) =>
           `<div class="list-row">${art(r.image, "sm")}<div class="main"><div class="t">${esc(r.name)}</div><div class="s">${esc(r.sub)}</div></div>
           <button data-add="${esc(r.key)}" data-account="${esc(r.accountKey)}" data-kind="${esc(r.kind)}" ${r.added ? "disabled" : ""}>${r.added ? "On the board" : "Add"}</button></div>`).join("")}</div>`
-          : `<div class="muted">Nothing to farm by that name. Parts are farmed for their equipment, and Ctrl+K finds everything else.</div>`;
+          : `<p class="muted" role="status">No goals found. For a part, search for the equipment it belongs to.</p>`;
       } catch (e) {
         if ($("#taskSearch") === searchInput && searchInput.value === current) $("#taskResults").innerHTML = `<div class="callout">${esc(e.message)}</div>`;
       }

@@ -14,7 +14,8 @@ const STATUS_FILTERS = [["todo", "To do"], ["owned", "Owned to level"], ["missin
 function next(r, inventoryKnown) {
   if (r.status === "unknown") return "";
   if (r.status === "mastered") return "";
-  if (r.owned > 0) return `Owned - ${fmt(r.maxPoints - r.points)} mastery XP left`;
+  if (r.owned > 0) return Number.isFinite(r.maxPoints) && Number.isFinite(r.points)
+    ? `Owned - ${fmt(Math.max(0, r.maxPoints - r.points))} mastery XP left` : "Owned";
   if (r.building) return `<span class="lotus">In Foundry</span>`;
   const parts = r.parts || [];
   if (r.status === "leveling") return r.ownershipKnown ? "Previously ranked - reacquire to continue" : "Previously ranked - ownership unknown";
@@ -120,7 +121,7 @@ export default {
       $("#card-view").hidden = st.layout !== "cards";
       const visible = rows.slice(0, st.limit);
       $("#tb").innerHTML = st.layout === "table" ? visible.map((r) => `<tr class="click" data-uid="${esc(r.uid)}">
-          <td><div class="row">${r.image ? art(r.image, "sm") : ""}<button type="button" class="item-link ellipsis">${esc(r.name)}</button>
+          <td><div class="row">${r.image ? art(r.image, "sm") : ""}<button type="button" class="item-link">${esc(r.name)}</button>
             ${r.vaulted ? `<span class="pill vaulted">vaulted</span>` : ""}</div></td>
           <td class="muted">${esc(r.category)}</td><td class="r num">${r.masteryReq || ""}</td>
           <td>${r.status === "unknown" ? '<span class="muted">Unknown</span>' : `<div class="row"><div class="bar thin grow ${r.status === "mastered" ? "" : "lotus"}"><i style="width:${(100 * r.rank / Math.max(1, r.maxRank)).toFixed(0)}%"></i></div>

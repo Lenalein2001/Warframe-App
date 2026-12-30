@@ -25,17 +25,18 @@ function replaceChanged(container, html) {
 
 const dot = (cls) => `<span class="dot ${cls}"></span>`;
 const SOURCE = { saved: "linked earlier", "EE.log": "read from EE.log", "entered by you": "entered by you", Settings: "set in Settings", "DE profile": "from its profile" };
-const desc = (d) => (d ? `<div class="d">${d}</div>` : "");
-const setting = (label, d, control) => `<div class="setting"><div><div class="l">${label}</div>${desc(d)}</div><div>${control}</div></div>`;
+const desc = (d, key) => (d ? `<div class="d"${key ? ` id="help-${key}"` : ""}>${d}</div>` : "");
+const inputLabel = (k, label, d) => `aria-label="${esc(label)}"${d ? ` aria-describedby="help-${k}"` : ""}`;
+const setting = (label, d, control, key) => `<div class="setting"><div><div class="l">${label}</div>${desc(d, key)}</div><div>${control}</div></div>`;
 
 const toggle = (k, label, d) => setting(label, d,
-  `<span class="switch"><input type="checkbox" data-k="${k}" ${s[k] ? "checked" : ""} aria-label="${esc(label)}"><span></span></span>`);
+  `<span class="switch"><input type="checkbox" data-k="${k}" ${s[k] ? "checked" : ""} ${inputLabel(k, label, d)}><span></span></span>`, k);
 const number = (k, label, d, { min = 0, max = "", step = 1 } = {}) => setting(label, d,
-  `<input type="number" data-k="${k}" value="${esc(s[k])}" min="${min}" max="${max}" step="${step}" aria-label="${esc(label)}">`);
+  `<input type="number" data-k="${k}" value="${esc(s[k])}" min="${min}" max="${max}" step="${step}" ${inputLabel(k, label, d)}>`, k);
 const text = (k, label, d, placeholder = "") => setting(label, d,
-  `<input type="text" data-k="${k}" value="${esc(s[k])}" placeholder="${esc(placeholder)}" spellcheck="false" aria-label="${esc(label)}">`);
+  `<input type="text" data-k="${k}" value="${esc(s[k])}" placeholder="${esc(placeholder)}" spellcheck="false" ${inputLabel(k, label, d)}>`, k);
 const select = (k, label, d, options) => setting(label, d,
-  `<select data-k="${k}" aria-label="${esc(label)}">${options.map(([v, l]) => `<option value="${esc(v)}" ${s[k] === v ? "selected" : ""}>${esc(l)}</option>`).join("")}</select>`);
+  `<select data-k="${k}" ${inputLabel(k, label, d)}>${options.map(([v, l]) => `<option value="${esc(v)}" ${s[k] === v ? "selected" : ""}>${esc(l)}</option>`).join("")}</select>`, k);
 
 const section = (group, title, body) => `<div class="card" data-settings-group="${group}"><div class="card-head"><h2>${title}</h2></div>${body}</div>`;
 
@@ -90,30 +91,32 @@ function sources(S) {
 
 function accounts(S) {
   const list = S.accounts || [];
-  const linkForm = (key) => `<div class="row" style="margin-top:8px"><input type="text" class="acc-id" aria-label="Warframe account ID" data-for="${esc(key || "")}" placeholder="Account id (24 characters, 0-9 a-f)" spellcheck="false" style="width:min(300px,100%)">
+  const linkForm = key => `<div class="account-link">
+      <label>Account ID<input type="text" class="acc-id" data-for="${esc(key || "")}" spellcheck="false" aria-describedby="account-format"></label>
       <button data-link="${esc(key || "")}">Link</button></div>`;
+  const format = '<p class="account-format" id="account-format">Account IDs have 24 characters using 0-9 and a-f.</p>';
   if (!list.length) {
-    return `<div class="empty"><b>No account yet</b>One is added when the game logs in. You can also enter your account id.</div>${linkForm(null)}`;
+    return `<div class="empty"><b>No account yet</b>Log in to Warframe or enter your account ID.</div>${linkForm(null)}${format}`;
   }
   const one = (a) => {
     const badge = gimg(a.masteryRank == null ? ICON.mastery : mrBadge(a.masteryRankMax ?? a.masteryRank), 36);
     const rank = a.masteryRank == null ? "MR unknown" : a.masteryRankMax != null && a.masteryRankMax !== a.masteryRank ? `MR ${a.masteryRank}-${a.masteryRankMax}` : `MR ${a.masteryRank}`;
-    const ids = (a.evidence || []).map((e) => `<div class="row" style="margin-top:6px" title="${esc(e.line)}"><code>${esc(e.id)}</code><button class="ghost" data-use="${esc(e.id)}" data-for="${esc(a.key)}">Link this id</button></div>`).join("");
+    const ids = (a.evidence || []).map((e) => `<div class="row wrap" style="margin-top:6px" title="${esc(e.line)}"><code>${esc(e.id)}</code><button class="ghost" data-use="${esc(e.id)}" data-for="${esc(a.key)}">Link this ID</button></div>`).join("");
     return `<div class="acct-row ${a.active ? "on" : ""}">
-      <div class="row">${badge}
+      <div class="row acct-info">${badge}
         <div class="grow"><div class="t"><b>${esc(a.name)}</b> <span class="muted">${rank}</span>
             ${a.active ? `<span class="pill gold">shown</span>` : ""}${a.playing ? `<span class="pill lotus">in game</span>` : ""}</div>
-          <div class="s">${a.id ? `<code>${esc(a.id)}</code> · ${esc(SOURCE[a.source] || a.source || "linked")}` : `<span class="warn-text">No account id yet</span>`}
+          <div class="s">${a.id ? `<code>${esc(a.id)}</code> · ${esc(SOURCE[a.source] || a.source || "linked")}` : `<span class="warn-text">No account ID yet</span>`}
             · profile ${a.profile ? ago(a.profile) : "not loaded"} · inventory ${a.inventory ? ago(a.inventory) : "none"}</div>
           ${a.profileError ? `<div class="s warn-text">${esc(a.profileError)}</div>` : ""}</div>
-        ${a.active ? "" : `<button data-show="${esc(a.key)}">Show</button>`}
-        <button class="ghost" data-forget="${esc(a.key)}" aria-label="Forget ${esc(a.name)}">Forget</button></div>
+        <div class="row wrap acct-actions">${a.active ? "" : `<button data-show="${esc(a.key)}">Show</button>`}
+        <button class="ghost" data-forget="${esc(a.key)}" aria-label="Forget ${esc(a.name)}">Forget</button></div></div>
       ${a.id ? "" : linkForm(a.key)}
-      ${ids ? `<div class="muted" style="font-size:13px;margin-top:8px">Ids seen in EE.log while ${esc(a.name)} played:</div>${ids}` : ""}
+      ${ids ? `<div class="muted" style="font-size:13px;margin-top:8px">Account IDs seen in EE.log for ${esc(a.name)}</div>${ids}` : ""}
     </div>`;
   };
-  return `<p class="muted" style="margin:0 0 10px;font-size:13.5px">Inventory, farming goals and pins belong to the account shown. Use Show to review another account.</p>
-    <div class="acct-list">${list.map(one).join("")}</div>`;
+  return `${list.length > 1 ? '<p class="account-note">Each account has its own inventory, farming goals and pins.</p>' : ""}
+    <div class="acct-list">${list.map(one).join("")}</div>${list.some(a => !a.id) ? format : ""}`;
 }
 
 function memscan(S) {
@@ -126,7 +129,7 @@ function memscan(S) {
     ok: [dot("on"), last],
     error: [dot("warn"), esc(m.detail || "Read failed.")],
   }[m.state] || [dot(""), ""];
-  return `<div class="row" style="padding:10px 0">
+  return `<div class="row wrap" style="padding:10px 0">
     ${line[0]}<span>${line[1]}</span>
     ${m.enabled ? `<button id="readMemory" ${!m.canRead || m.running || readingMemory ? "disabled" : ""}>Read inventory once</button>` : ""}
   </div>`;
@@ -249,7 +252,7 @@ export default {
       ${section("overlays", "Hotkeys", `
         ${text("hotkey_rewards", "Read the reward screen", "")}
         ${text("hotkey_riven", "Grade the riven on screen", "")}
-        <div class="row" style="margin-top:12px"><button id="installKeys">${linux ? "Install hotkeys" : "Register hotkeys"}</button><span class="muted" id="keysNote" style="font-size:13px"></span></div>
+        <div class="row wrap" style="margin-top:12px"><button id="installKeys">${linux ? "Install hotkeys" : "Register hotkeys"}</button><span class="muted" id="keysNote" style="font-size:13px"></span></div>
         <pre class="lines" id="keysLines"></pre>`)}
 
       ${S.desktop && !linux ? section("overlays", "Local OCR samples", `
@@ -269,7 +272,7 @@ export default {
         ${number("price_cache_minutes", "Price cache (minutes)", "Reward prices refresh after 15 minutes.", { min: 5, max: 1440 })}
         ${number("port", "Engine port", "Takes effect after a restart.", { min: 1024, max: 65535 })}`)}
 
-      <div class="row" data-settings-group="advanced"><button id="reload">Re-download game data</button><span class="faint" style="font-size:13px">Warframe Companion ${esc(S.version || "")}</span>
+      <div class="row wrap" data-settings-group="advanced"><button id="reload">Re-download game data</button><span class="faint" style="font-size:13px">Warframe Companion ${esc(S.version || "")}</span>
         <span class="muted" data-update-status>${esc(S.updateStatus || "")}</span></div>
     </div></div>`;
 

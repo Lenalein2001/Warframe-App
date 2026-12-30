@@ -37,7 +37,7 @@ export function relicPlan(view, data, sources, target, squad) {
   const rows = sources ? others : held;
   const route = (other, part, size = matching) => "#farming?plan=relics" + (other ? "&show=sources" : "") +
     (part ? "&part=" + encodeURIComponent(part) : "") + (size > 1 ? "&squad=" + size : "");
-  const tab = (other, label) => `<a class="btn ghost" href="${esc(route(other, target))}"${sources === other ? ' aria-current="page"' : ""}>${label}</a>`;
+  const tab = (other, label) => `<a href="${esc(route(other, target))}"${sources === other ? ' aria-current="page"' : ""}>${label}</a>`;
   view.innerHTML = `<div class="page">${header}
     ${coverage}${data.foundryKnown ? "" : '<p class="callout">Foundry coverage is unknown. Listed parts may already be building.</p>'}
     ${unavailableTarget ? '<p class="callout">This reward is not among your listed missing parts. Showing all missing parts.</p>' : ""}
@@ -47,7 +47,7 @@ export function relicPlan(view, data, sources, target, squad) {
       `<option value="${esc(p.uid)}"${target === p.uid ? " selected" : ""}>${esc(p.name)}</option>`).join("")}</select></label>
     <label>Matching relics <select data-squad>${[1,2,3,4].map(n =>
       `<option value="${n}"${matching === n ? " selected" : ""}>${n === 1 ? "1 (your relic)" : n + " in squad"}</option>`).join("")}</select></label>
-    <nav class="inventory-tabs" aria-label="Relic sources">${tab(false, `In inventory (${fmt(held.length)})`)} ${tab(true, `Other sources (${fmt(others.length)})`)}</nav></div>
+    <nav class="section-nav" aria-label="Relic sources">${tab(false, `In inventory (${fmt(held.length)})`)} ${tab(true, `Other sources (${fmt(others.length)})`)}</nav></div>
     <h2>${sources ? "Other relic sources" : "Relics in inventory"}</h2>
     ${rows.length ? `<p class="muted">${matching === 1 ? "Chance your relic offers a target part in one run." :
       `Chance at least one target part is offered when ${matching} players each open the same relic at the listed refinement.`}</p>

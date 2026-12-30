@@ -290,7 +290,7 @@ window.fetch = async (path, options = {}) => {
       ["Braton Prime", 14], ["Paris", 0], ["Boltor", 30]
     ].map(([name, rank]) => ({ uid: name, name, category: "Primary", rank: known ? rank : 0, maxRank: 30,
       status: !known ? "unknown" : rank === 30 ? "mastered" : rank ? "leveling" : "missing",
-      points: rank * 100, maxPoints: 3000, owned: known && rank === 14 ? 1 : 0, ownershipKnown: known,
+      points: rank === 14 ? null : rank * 100, maxPoints: 3000, owned: known && rank === 14 ? 1 : 0, ownershipKnown: known,
       masteryReq: 2, parts: [] })) });
   }
   if (route === "primes/overview") {
@@ -312,6 +312,12 @@ window.fetch = async (path, options = {}) => {
       "Paris Prime2": { relic: "Axi V1", copies: 2, chance: 25.33, refinement: "Intact" } } : null;
     Object.assign(data, { sets, heldRelics, synced: known ? Date.now() / 1000 - 90 : null, inventoryKnown: known, masteryKnown: known, pending: 0, tracked: ["Braton Prime"] });
   }
+  if (route === "world") Object.assign(data, {
+    cycles: [], error: null, events: [], bounties: [],
+    alerts: [{ reward: "Forma", node: "TauNode151", faction: "FC_DAZNANAH", type: "Defense" }],
+    invasions: Array.from({ length: 5 }, (_, i) => ({ node: "Test " + i, attacker: "Corpus", defender: "Grineer", completion: 40 })),
+    arbitration: { current: { mission: "Survival", node: "Test" }, upcoming: Array(5).fill({ mission: "Capture", node: "Test" }) }
+  });
   if (route === "tasks") {
     const known = key !== uncoveredGoals;
     const tasks = [["Orokin Cell", "Resource", "missing", "2 of 4"], ["Braton Prime", "Primary", "ready", "Ready to build"],
@@ -319,6 +325,11 @@ window.fetch = async (path, options = {}) => {
         uid: name, name, sub, have: 2, need: 4, kind: sub === "Primary" ? "item" : "resource",
         state: known ? stage : "pending", note: known ? note : "Waiting for a confirmed inventory count"
       }));
+    tasks.push(...["Volt Prime", "Xaku", "Ash"].map((name, i) => ({
+      name, uid: name, sub: "Warframes", kind: "item", state: !known ? "pending" : i === 1 ? "resources" : "missing",
+      note: !known ? "Waiting for sync" : i === 1 ? "Short of 3 resources" : "Missing Blueprint",
+      hasRelics: i === 0, cave: i === 2 ? "current" : null, have: 3 - i, need: 4
+    })));
     Object.assign(data, { tasks, done: known ? 1 : 0, sig: key + known, inventoryKnown: known, ranksKnown: true });
   }
   return Response.json(data);
@@ -423,6 +434,7 @@ async function run() {
   fixtures.changelog.available = null;
   delete fixtures.state.updateStatus;
   fixtures.state.desktop = desktop;
+  const sameOrder = (a, b) => JSON.stringify(a) === JSON.stringify(b);
   const firstLink = $("#nav a");
   for (const id of Object.keys(views)) {
     await visit(id);
@@ -430,6 +442,22 @@ async function run() {
       const tools = [...document.querySelectorAll(".catalog-tools :is(input, select)")].filter(e => e.offsetWidth);
       check(tools.length >= 2 && tools.every(e => e.offsetHeight === tools[0].offsetHeight && e.offsetHeight >= 36),
         "Mismatched search and sort controls on " + id);
+    }
+    if (id === "world") {
+      const pairs = [...document.querySelectorAll(".world-activities > div")];
+      check(pairs.length === 2 && pairs.every(stack => {
+        const [top, bottom] = stack.children;
+        return Math.abs(bottom.getBoundingClientRect().top - top.getBoundingClientRect().bottom - 16) < 0.1;
+      }), "World columns left a gap after a short panel");
+      check($("[data-invasions]")?.textContent.includes("Test 4") && !$("#view").innerText.includes("Test 4"),
+        "Long invasion lists should keep all entries available");
+      $("[data-invasions] summary").click();
+      check($("#view").innerText.includes("Test 4"), "Expanding the invasion list lost a reward");
+    }
+    if (id === "settings") {
+      check([...document.querySelectorAll(".setting [aria-describedby]")].every(input =>
+        input.closest(".setting").querySelector(".d")?.id === input.getAttribute("aria-describedby")),
+        "Settings control points to another field's help text");
     }
     const before = $("#view").firstElementChild;
     const next = owner === "Alpha" ? "Beta" : "Alpha";
@@ -445,6 +473,11 @@ async function run() {
     control.value = value;
     control.dispatchEvent(new Event("change"));
   };
+  const selectedKind = () => [...document.querySelectorAll('#kinds [aria-pressed="true"]')].map(b => b.dataset.kind);
+  $('#kinds [data-kind="Prime parts"]').click();
+  check(sameOrder(selectedKind(), ["Prime parts"]) && document.querySelectorAll(".inv-tile").length === 1, "Inventory category control lost its selection");
+  $("#clear-filters").click();
+  check(sameOrder(selectedKind(), [""]) && document.querySelectorAll(".inv-tile").length === 2, "Inventory clear left a selected category");
   setSort("#sort", "value");
   check($(".inv-tile .plat").textContent === "20", "Inventory stack sort still shows a unit quote");
   setSort("#sort", "price");
@@ -606,7 +639,6 @@ async function run() {
   const goalInputs = () => [...document.querySelectorAll('#farmingGoals [name="farming-goal"]')];
   const previewNames = () => [...document.querySelectorAll("#farmingPreview .farming-hud__name")].map(n => n.textContent);
   const moveButton = (key, direction) => goalInputs().find(input => input.value === key).closest("li").querySelector('[data-move="' + direction + '"]');
-  const sameOrder = (a, b) => JSON.stringify(a) === JSON.stringify(b);
   const apply = () => $("[data-save-farming-goals]").click();
   const firstOwner = owner, otherOwner = owner === "Alpha" ? "Beta" : "Alpha";
   async function switchGoals(name) {
@@ -765,6 +797,11 @@ async function run() {
   await visit("foundry");
   setSort("#order", "progress");
   check($("#order").value === "progress" && $("#grid .done"), "Confirmed recipe progress missing");
+  $("#q").value = "No such recipe"; $("#q").dispatchEvent(new Event("input"));
+  check($("#grid .empty") && !$("#clearRecipes").disabled, "Foundry gave no way to recover from an empty search");
+  $("#clearRecipes").click();
+  check($("#grid .done") && $("#clearRecipes").disabled && $("#order").value === "progress" &&
+    $("#show").value === "" && document.activeElement === $("#q"), "Clearing recipe filters reset sorting or lost focus");
   check($("#jobs").querySelectorAll(".queue-group").length === 3 && !$("#jobs [data-claim]"), "Foundry timer groups or read-only queue missing");
   $("#readyOnly").click();
   check($("#jobs").textContent.includes("Forma") && !$("#jobs").textContent.includes("Harrow"), "Ready filter included untimed jobs");
@@ -808,6 +845,16 @@ async function run() {
     else {
       const toggle = $("#goalFilter");
       check(toggle.value === "unfinished" && !$("#board [data-task=Forma]"), "Reached goal cluttered active list");
+      const labels = [...document.querySelectorAll("#board .task-name")];
+      check(labels.length >= 4 && labels.every(n => n.getBoundingClientRect().top - n.closest(".task-cell").getBoundingClientRect().top ===
+        labels[0].getBoundingClientRect().top - labels[0].closest(".task-cell").getBoundingClientRect().top),
+        "Farming goal names have uneven top offsets");
+      check($("#board .task-footer a")?.hash.includes("equipment=Volt%20Prime") && !$("#board button a"),
+        "Relic shortcut does not have a separate target");
+      setSort("#goalSort", "progress");
+      check($("#board [data-task]").dataset.task === "Volt Prime", "Most progress ignored the goal fractions");
+      setSort("#goalSort", "name");
+      check($("#board [data-task]").dataset.task === "Ash", "Farming name sort ignored its group");
       toggle.value = "reached"; toggle.dispatchEvent(new Event("change"));
       check($("#board [data-task=Forma]") && !$("#board [data-task='Orokin Cell']"), "Reached filter lost its goal");
     }
@@ -820,7 +867,9 @@ async function run() {
     finishOld(); await pause(20);
     if (page === "primes") check(!$("[data-sets] .prime-missing") && !$("[data-sets] .bar") && !$("[data-sets] .prime-match") &&
       $('[data-filter="held"]').disabled && !$('[data-order] option[value="odds"]'), "Old set progress appeared without a baseline");
-    else check($("#goalFilter").value === "unfinished" && !$("#board .done, #board .ready"), "Account switch leaked the old filter or stage");
+    else check($("#goalFilter").value === "unfinished" && $("#goalSort").value === "board" &&
+      $('#goalSort [value="progress"]').disabled && !$("#board .done, #board .ready, #board .bar"),
+      "Account switch leaked the old filter, progress or stage");
     uncoveredGoals = null;
     window.dispatchEvent(new Event("wfp:changed"));
     await until(() => ready(page) && (page === "primes" ? !$("[data-progress]").disabled : !!$("#board .ready")), "Covering sync did not restore progress");
@@ -843,6 +892,7 @@ async function run() {
       check($("#rewards").innerText.includes("7x") && $("#rewards").innerText.includes("Fang Prime Blade") &&
         document.querySelectorAll("#rewards .reward-screen").length === 7, "Reward expansion lost totals or alternative offers");
     } else {
+      check(!$("#tb").textContent.match(/NaN|3,000 mastery XP left/), "Missing mastery XP became a number");
       $("#resetEquipment").closest("details").open = true;
       const category = $("#cat");
       category.value = "Primary"; category.dispatchEvent(new Event("change"));
@@ -860,7 +910,7 @@ async function run() {
       $("#view").textContent.includes("Waiting for a profile"), "Missing coverage retained the previous account");
     old(); await pause(15);
     if (page === "home") check(!$("#hero .facts") && !$("#foundry .item-link") && !$("#hero .purse") && !$("#rewards [data-pick]") &&
-      [...document.querySelectorAll("#collection .tile b")].every(tile => tile.textContent === "Unknown"), "Late Overview, rewards or old collection leaked");
+      !$("#collection .tile") && $("#collection [role=status] a")?.hash === "#settings?section=accounts", "Late Overview, rewards or old collection leaked");
     else check(!$("#tb").textContent.includes("0/30") && $("#tb").textContent.includes("Awaiting sync") &&
       $("#status [data-v=todo]").disabled && !$('#order option[value="xp"]'), "Unknown mastery was displayed as rank zero");
     accountWithoutMastery = null;
@@ -1046,6 +1096,7 @@ async function run() {
   location.hash = "#kim?contact=Marie";
   await requested;
   const finishMarie = release;
+  check($("[data-chat]").disabled && $("[data-top-path]").hidden, "Numbered reply flashed before the transcript loaded");
   check($("[data-overlay-status]").textContent.includes("Turn on KIM") && $('.kim-overlay-status a').hash.includes("section=overlays"),
     "Disabled in-game hints had no setup action on the KIM page");
   const kimPage = (await import("/js/pages/kim.js")).default;

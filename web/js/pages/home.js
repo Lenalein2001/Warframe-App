@@ -32,16 +32,17 @@ function hero(S, currencies) {
   const breakdown = [["Gear", src.gear], ["Star chart", src.starChart], ["Steel Path", src.steelPath],
     ["Railjack intrinsics", src.railjack], ["Drifter intrinsics", src.drifter]]
     .filter(([, v]) => v).map(([label, v]) => `${label} ${fmt(v)}`).join(" · ");
-  const toNext = `<b>${fmt((m.nextAt || 0) - (m.total || 0))}</b> more for ${rankName((m.rank || 0) + 1)}`;
+  const toNext = m.nextAt > m.total && Number.isFinite(m.rank)
+    ? `<b>${fmt(m.nextAt - m.total)}</b> more for ${rankName(m.rank + 1)}.` : "";
   let hint = "";
   if (m.lacks === "profile") {
     hint = `Gear XP only. Star chart and Intrinsics appear when account progress is available.`;
   } else if (m.lacks === "starChart") {
-    hint = `The star chart is not counted yet: its data could not be downloaded.`;
-  } else if (mr == null || m.rank > top) {
-    hint = `Your mastery XP is enough for <b>${rankName(m.rank)}</b>${mr != null ? `; you hold MR ${shown}` : ""}. ${toNext}.`;
+    hint = `Star chart data is unavailable. Its XP is missing from this total.`;
+  } else if (Number.isFinite(m.rank) && (mr == null || m.rank > top)) {
+    hint = `You have enough XP for <b>${rankName(m.rank)}</b>. ${toNext}`;
   } else if (m.rank === top) {
-    hint = `${toNext}.`;
+    hint = toNext;
   }
   // The window shows one account while the game plays another: say so, with a way back.
   const other = S.account.logName && !S.account.playing
@@ -55,11 +56,11 @@ function hero(S, currencies) {
     <div class="grow">
       <h1>${esc(S.account.name || "Tenno")}</h1>
       ${m.known && S.total > 0 ? `<div class="facts">
-        <span><b>${fmt(S.mastered)}</b>of ${fmt(S.total)} mastered</span>
-        <span><b>${fmt(S.total - S.mastered)}</b>to go</span>
-        <span title="${esc(breakdown)}"><b>${fmt(m.total)}${m.lacks ? "+" : ""}</b>mastery XP</span>
+        <span><b>${fmt(S.mastered)}</b> of ${fmt(S.total)} mastered</span>
+        <span><b>${fmt(S.total - S.mastered)}</b> to go</span>
+        <span title="${esc(breakdown)}"><b>${fmt(m.total)}${m.lacks ? "+" : ""}</b> mastery XP</span>
       </div>
-      <div class="row" style="margin-top:10px;max-width:560px">
+      <div class="row mastery-share">
         <div class="bar grow"><i style="width:${(share * 100).toFixed(1)}%"></i></div>
         <span class="muted num" style="font-size:12.5px">${(share * 100).toFixed(1)}% of all item mastery · ${fmt((m.possible || 0) - (m.points || 0))} points left in gear</span>
       </div>
@@ -190,7 +191,7 @@ function foundry(S) {
 
 /** Today's standing: the pools already used today, rank-ups waiting, and the reset. */
 function standingCard(s) {
-  if (!s || !s.loaded) return `<div class="empty"><b>No syndicate data yet</b>It comes with the game data.</div>`;
+  if (!s || !s.loaded) return `<div class="empty"><b>Waiting for syndicate data</b></div>`;
   if (!s.account) return `<div class="empty"><b>No account yet</b>Start the game once.</div>`;
   const used = s.pools.filter((p) => p.left != null && p.cap && p.left < p.cap);
   const rows = used.length ? used : s.pools.filter((p) => p.key === "DailyAffiliation");
@@ -199,21 +200,22 @@ function standingCard(s) {
       <div class="bar thin lotus" style="width:110px;margin:0"><i style="width:${((100 * (p.left ?? 0)) / (p.cap || 1)).toFixed(1)}%"></i></div>
       <span class="num ${p.left === 0 ? "warn-text" : "muted"}" style="width:92px;text-align:right">${p.left == null ? "Unknown" : p.left === 0 ? "capped" : `${fmt(p.left)} left`}</span></div>`;
   return `<div class="row" style="margin-bottom:6px"><span class="muted grow" style="font-size:13px">${s.cap ? `${fmt(s.cap)} a day per pool` : "Mastery rank unknown"}${used.length ? "" : s.pools.some(p => p.left != null) ? " - no standing earned in the recorded pools" : " - daily balance unknown"}</span>
-      <span class="muted" style="font-size:13px">resets in ${countdown(s.reset, "a moment")}</span></div>
+      ${s.reset ? `<span class="muted" style="font-size:13px">Resets in ${countdown(s.reset, "a moment")}</span>` : ""}</div>
     ${ready.length ? `<div class="chips" style="margin:0 0 8px">${ready.map((r) => `<button type="button" class="chip ${r.atCap ? "open" : ""}" data-syn="${esc(r.tag)}">${sigil(r.rankIcon || r.icon, 18)}${esc(r.name)}: ${r.atCap ? "standing requirement met" : "full"}</button>`).join("")}</div>` : ""}
     <div class="list">${rows.slice(0, 7).map(pool).join("")}</div>`;
 }
 
 function collection(S) {
-  const c = S.collection || {};
-  const recorded = S.inventoryKnown;
+  const c = S.collection;
+  if (!S.inventoryKnown || !c) return `<p class="muted" role="status">Collection counts will appear after a complete inventory sync.
+    <a href="#settings?section=accounts">Check sync status</a></p>`;
   return `<div class="tiles">
-    <a class="tile" href="#primes?progress=near"><b>${recorded ? fmt(c.setsNear) : "Unknown"}</b><span>${c.setsNearConfirmed ? "one drop left" : "one part short"}</span></a>
-    <a class="tile" href="#primes?progress=started"><b>${recorded ? fmt(c.setsStarted) : "Unknown"}</b><span>sets in progress</span></a>
-    <a class="tile" href="#primes?progress=complete"><b>${recorded ? fmt(c.setsComplete) : "Unknown"}</b><span>all parts held</span></a>
-    <div class="tile"><b>${recorded ? fmt(c.primeParts) : "Unknown"}</b><span>prime parts held</span></div>
-    <div class="tile"><b>${recorded ? fmt(c.relics) : "Unknown"}</b><span>relics${recorded ? ` (${fmt(c.relicKinds)} kinds)` : ""}</span></div>
-    <div class="tile"><b>${recorded && c.modsKnown ? fmt(c.mods) : "Unknown"}</b><span>mods</span></div></div>`;
+    <a class="tile" href="#primes?progress=near"><b>${fmt(c.setsNear)}</b><span>${c.setsNearConfirmed ? "one drop left" : "one part short"}</span></a>
+    <a class="tile" href="#primes?progress=started"><b>${fmt(c.setsStarted)}</b><span>sets in progress</span></a>
+    <a class="tile" href="#primes?progress=complete"><b>${fmt(c.setsComplete)}</b><span>all parts held</span></a>
+    <div class="tile"><b>${fmt(c.primeParts)}</b><span>prime parts held</span></div>
+    <div class="tile"><b>${fmt(c.relics)}</b><span>relics${c.relicKinds != null ? ` (${fmt(c.relicKinds)} kinds)` : ""}</span></div>
+    <div class="tile"><b>${c.modsKnown ? fmt(c.mods) : "Unknown"}</b><span>mods</span></div></div>`;
 }
 
 function activity(S) {

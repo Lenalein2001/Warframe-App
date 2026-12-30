@@ -103,7 +103,7 @@ function limits(s) {
     s.cap ? `${fmt(s.cap)} per pool at MR ${fmt(s.masteryRank)}` : "Daily cap unknown",
     leftToday(s.focus) != null ? `${fmt(s.focus.left)} Focus left` : "",
     s.universal ? `${fmt(s.universal)} Universal Medallion${s.universal > 1 ? "s" : ""}` : "",
-    `Reset in ${countdown(s.reset, "a moment")}`
+    s.reset ? `Reset in ${countdown(s.reset, "a moment")}` : ""
   ].filter(Boolean);
   const tile = p => {
     const left = leftToday(p);

@@ -47,6 +47,7 @@ export default {
       return;
     }
     const cats = [...new Set(d.items.map((r) => r.category))].sort();
+    if (!cats.includes(st.cat)) st.cat = "";
     const known = d.inventoryKnown === true;
     const orders = [["name", "Name"], ["mr", "Lowest MR"], ...(known ? [["progress", "Fewest missing"]] : [])];
     const order = () => known || st.order !== "progress" ? st.order : "name";
@@ -74,6 +75,7 @@ export default {
       <div class="toolbar catalog-scope">
         <div class="seg" id="kind" role="group" aria-label="Recipe type">${KINDS.map(([v, l]) => `<button data-v="${v}" aria-pressed="${st.kind === v}" class="${st.kind === v ? "on" : ""}">${l}</button>`).join("")}</div>
         ${mr != null ? `<label class="check" title="Hide what needs a higher mastery rank than yours"><input type="checkbox" id="mymr" ${st.myMr ? "checked" : ""}>Within MR ${mr}</label>` : ""}
+        <button type="button" class="ghost" id="clearRecipes">Clear filters</button>
         <span class="count" id="cnt" role="status"></span>
       </div>
       <div class="cards" id="grid"></div><button type="button" id="moreRecipes" hidden>Show more recipes</button></div>`;
@@ -109,6 +111,7 @@ export default {
       }
       const q = st.q.trim().toLowerCase();
       const selected = progress();
+      $("#clearRecipes").disabled = !(st.q || st.cat || selected || st.kind || (mr != null && st.myMr));
       const rows = sorted.filter((r) => (!q || r.name.toLowerCase().includes(q)) && (!st.cat || r.category === st.cat) &&
         (st.kind === "" || (st.kind === "craft") === !!r.craft) &&
         (!st.myMr || mr == null || (r.masteryReq || 0) <= mr) &&
@@ -125,7 +128,7 @@ export default {
                 ? `<span class="pill">${esc(r.category)}</span>${known && r.held ? `<span class="pill lotus">have ${fmt(r.held)}</span>` : ""}${r.quantity > 1 ? `<span class="faint">makes ${r.quantity}</span>` : ""}`
                 : statusPill(r.status)}
               ${known && r.buildable && r.status !== "mastered" ? `<span class="pill good">${r.craft ? "needs met" : "parts collected"}</span>` : ""}${r.vaulted ? `<span class="pill vaulted">vaulted</span>` : ""}${r.craft ? `<a href="https://wiki.warframe.com/w/${encodeURIComponent(r.name.replace(/ /g, "_"))}" target="_blank" rel="noopener">Where to get</a>` : ""}</div>
-          </div></div>`).join("") || `<div class="empty"><b>Nothing here</b>${selected === "buildable" ? "No matching recipe has all listed requirements recorded." : "Try another filter."}</div>`;
+          </div></div>`).join("") || `<div class="empty"><b>No matching recipes</b>${selected === "buildable" ? "Clear filters to include recipes with missing requirements." : "Try another search or category."}</div>`;
       const more = $("#moreRecipes");
       more.hidden = rows.length <= limit;
       more.textContent = `Show ${fmt(Math.max(0, Math.min(60, rows.length - limit)))} more recipes`;
@@ -137,17 +140,27 @@ export default {
     $("#show").onchange = e => { st.show = e.target.value; filter(); };
     $("#order").onchange = e => { st.order = e.target.value; filter(); };
     $("#cat").onchange = (e) => { st.cat = e.target.value; filter(); };
-    for (const b of view.querySelectorAll("#kind button")) {
-      b.onclick = () => {
-        st.kind = b.dataset.v;
-        for (const x of view.querySelectorAll("#kind button")) {
-          x.classList.toggle("on", x === b);
-          x.setAttribute("aria-pressed", String(x === b));
-        }
-        filter();
-      };
-    }
     const my = $("#mymr");
+    const kinds = view.querySelectorAll("#kind button");
+    const setKind = value => {
+      st.kind = value;
+      for (const button of kinds) {
+        const selected = button.dataset.v === value;
+        button.classList.toggle("on", selected);
+        button.setAttribute("aria-pressed", String(selected));
+      }
+      filter();
+    };
+    for (const button of kinds) button.onclick = () => setKind(button.dataset.v);
+    $("#clearRecipes").onclick = () => {
+      $("#q").value = st.q = "";
+      $("#cat").value = st.cat = "";
+      $("#show").value = st.show = "";
+      st.myMr = false;
+      if (my) my.checked = false;
+      setKind("");
+      $("#q").focus();
+    };
     if (my) my.onchange = (e) => { st.myMr = e.target.checked; filter(); };
     $("#grid").addEventListener("click", async (e) => {
       const b = e.target.closest("[data-pin]");

@@ -4,6 +4,7 @@
 import { $, act, api, artUrl, debounce, esc, fmt, ago } from "../lib.js";
 import { changesPanel, defaultChangeFilters, goalLink } from "../inventory-changes.js";
 import { catalogOrder, compareNames, stackValue } from "../catalog-order.mjs";
+import { sectionNav } from "../account-report.js";
 import * as drawer from "../drawer.js";
 
 const defaults = { q: "", kind: "", sort: "name", tradable: false, tracked: false, weapons: false, mastered: false, crafting: "", limit: 240 };
@@ -39,10 +40,7 @@ function tile(x) {
 }
 
 const tabs = [["items", "Items"], ["changes", "Changes since last sync"], ["copies", "Copies to keep"]];
-function navigation(tab) {
-  return `<nav class="toolbar inventory-tabs" aria-label="Inventory views">${tabs.map(([id, name]) =>
-    `<a class="btn ghost" href="#inventory?tab=${id}" ${id === tab ? 'aria-current="page"' : ""}>${name}</a>`).join("")}</nav>`;
-}
+const navigation = tab => sectionNav("inventory", "tab", tabs, tab, "Inventory views");
 
 let changeFilters = defaultChangeFilters();
 const copyFilters = { query: "", balance: "all", limit: 80 };
@@ -190,6 +188,7 @@ export default {
     const cur = (icon, n, label) => (n == null ? "" : `<div class="tile cur"><img src="icons/${icon}.png" alt="" width="26" height="26"><div><b>${fmt(n)}</b><span>${label}</span></div></div>`);
     const kinds = new Map();
     for (const x of items) kinds.set(group(x.kind), (kinds.get(group(x.kind)) || 0) + 1);
+    if (!kinds.has(st.kind)) st.kind = "";
     const chips = [...kinds].sort((a, b) => b[1] - a[1] || compareNames(a[0], b[0]));
     const reviewOpen = view.querySelector("#weapon-review")?.open ?? (st.weapons || st.mastered || !!st.crafting);
     view.innerHTML = `<div class="page inventory-page">
@@ -214,8 +213,8 @@ export default {
         <a class="btn ghost" href="#inventory?tab=copies&amp;review=mastered">Copies to keep for mastered weapons</a>
       </div>
       <p class="muted">Mastery applies to the account. Check upgrades and loadouts on each copy before selling.</p></details>
-      <div class="kind-chips" id="kinds"><button class="chip ${st.kind ? "" : "on"}" data-kind="">All <span>${fmt(items.length)}</span></button>
-        ${chips.map(([k, n]) => `<button class="chip ${st.kind === k ? "on" : ""}" data-kind="${esc(k)}">${esc(k)} <span>${fmt(n)}</span></button>`).join("")}</div>
+      <div class="kind-chips" id="kinds" role="group" aria-label="Item category"><button class="chip" aria-pressed="${!st.kind}" data-kind="">All <span>${fmt(items.length)}</span></button>
+        ${chips.map(([k, n]) => `<button class="chip" aria-pressed="${st.kind === k}" data-kind="${esc(k)}">${esc(k)} <span>${fmt(n)}</span></button>`).join("")}</div>
       <div class="inv-grid" id="grid"></div>
       <div id="more" style="margin-top:12px"></div></div>`;
     // Keep the index local to this inventory response. Changing a filter
@@ -245,7 +244,7 @@ export default {
         if (next.length > visible.length) grid.insertAdjacentHTML("beforeend", next.slice(visible.length).map(x => tile(x.item)).join(""));
       } else {
         grid.innerHTML = next.map(x => tile(x.item)).join("")
-          || `<div class="empty" style="grid-column:1/-1"><b>Nothing matches</b>Change the search or use Clear filters to show all items.</div>`;
+          || `<div class="empty"><b>Nothing matches</b>Change the search or use Clear filters to show all items.</div>`;
       }
       visible = next;
       $("#more").innerHTML = rows.length > st.limit ? `<button id="moreBtn">Show ${fmt(Math.min(240, rows.length - st.limit))} more</button>` : "";
@@ -253,13 +252,19 @@ export default {
       if (mb) mb.onclick = () => { st.limit += 240; draw(); };
     };
     draw();
+    const selectKind = kind => {
+      st.kind = kind;
+      st.limit = defaults.limit;
+      for (const chip of view.querySelectorAll("#kinds .chip"))
+        chip.setAttribute("aria-pressed", String(chip.dataset.kind === kind));
+      draw();
+    };
     $("#clear-filters").onclick = () => {
       $("#sort").value = st.sort = defaults.sort;
-      st.q = st.kind = st.crafting = ""; st.tradable = st.tracked = st.weapons = st.mastered = false; st.limit = 240;
+      st.q = st.crafting = ""; st.tradable = st.tracked = st.weapons = st.mastered = false;
       $("#q").value = $("#crafting").value = "";
       for (const key of ["trade", "tracked", "weapons", "mastered"]) $("#" + key).checked = false;
-      for (const chip of view.querySelectorAll("#kinds .chip")) chip.classList.toggle("on", chip.dataset.kind === "");
-      draw();
+      selectKind("");
     };
     const queryInput = $("#q");
     queryInput.oninput = debounce(() => {
@@ -271,20 +276,15 @@ export default {
     for (const key of ["weapons", "mastered"]) $("#" + key).onchange = (e) => { st[key] = e.target.checked; st.limit = 240; draw(); };
     $("#crafting").onchange = (e) => { st.crafting = e.target.value; st.limit = 240; draw(); };
     $("#review-weapons").onclick = () => {
-      st.weapons = st.mastered = true; st.crafting = "none"; st.kind = ""; st.q = ""; st.tracked = st.tradable = false; st.limit = 240;
+      st.weapons = st.mastered = true; st.crafting = "none"; st.q = ""; st.tracked = st.tradable = false;
       $("#tracked").checked = false;
       $("#weapons").checked = $("#mastered").checked = true; $("#crafting").value = "none"; $("#q").value = ""; $("#trade").checked = false;
-      for (const x of view.querySelectorAll("#kinds .chip")) x.classList.toggle("on", x.dataset.kind === "");
-      draw();
+      selectKind("");
     };
     $("#sort").onchange = e => { st.sort = e.target.value; st.limit = defaults.limit; draw(); };
     $("#kinds").onclick = (e) => {
       const b = e.target.closest("[data-kind]");
-      if (!b) return;
-      st.kind = b.dataset.kind;
-      st.limit = 240;
-      for (const x of view.querySelectorAll("#kinds .chip")) x.classList.toggle("on", x === b);
-      draw();
+      if (b) selectKind(b.dataset.kind);
     };
     $("#grid").onclick = (e) => { const t = e.target.closest("[data-uid]"); if (t) drawer.open(t.dataset.uid); };
   },

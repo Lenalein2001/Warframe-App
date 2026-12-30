@@ -41,7 +41,7 @@ function renderNav() {
   const nav = $("#nav");
   if (!nav.childElementCount) nav.innerHTML = PAGES.map((p, i) =>
     (p.id === "settings" ? `<div class="sep"></div>` : "") +
-    `<a href="#${p.id}" class="${p === page ? "on" : ""}" data-page="${p.id}" title="${esc(p.title)}${pageKey(p, i) ? ` (${pageKey(p, i)})` : ""}">${icon(p.icon)}<span>${esc(p.title)}</span>${p.badge ? `<b class="nav-badge" hidden></b>` : ""}</a>`).join("");
+    `<a href="#${p.id}" class="${p === page ? "on" : ""}" data-page="${p.id}" title="${esc(p.title)}${pageKey(p, i) ? ` (${pageKey(p, i)})` : ""}">${icon(p.icon)}<span>${esc(p.title)}</span>${p.badge ? `<b class="nav-badge" data-unit="${esc(p.badgeUnit || "")}" hidden></b>` : ""}</a>`).join("");
   const previous = nav.querySelector("[aria-current=page]");
   for (const link of nav.querySelectorAll("[data-page]")) {
     const selected = link.dataset.page === page.id;
@@ -64,6 +64,7 @@ function renderBadges() {
     el.hidden = !n;
     el.textContent = n > 99 ? "99+" : String(n);
     el.title = p.badgeTitle ? p.badgeTitle(n) : "";
+    if (el.title) el.setAttribute("aria-label", el.title);
   }
 }
 

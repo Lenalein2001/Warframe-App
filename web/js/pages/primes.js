@@ -139,7 +139,7 @@ export default {
         return;
       }
       grid.innerHTML = rows.slice(0, limit).map(row => setCard(row, data, tracked)).join("") ||
-        '<p role="status">No matching Prime sets. Try clearing the filters.</p>';
+        '<p class="empty" role="status">No matching Prime sets. Try clearing the filters.</p>';
     };
     const update = () => { limit = 48; draw(); };
     const modes = view.querySelectorAll("[data-display]");

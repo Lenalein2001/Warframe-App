@@ -7,7 +7,7 @@ const gradeClass = (g) => (g?.[0] === "A" ? "a" : g?.[0] === "B" ? "b" : "c");
 /** The last riven the hotkey read: the same grades and prices as the panel over the game. */
 function rivenCard(r) {
   if (!r || (!r.weapon && !r.error)) {
-    return `<div class="empty"><b>No riven read yet</b>Scan a visible card with your <a href="#settings?section=overlays">configured riven hotkey</a>. Weapon ranges are available without a scan.</div>`;
+    return `<div class="empty"><b>No Riven scanned yet</b>Show a Riven card in Warframe and press your <a href="#settings?section=overlays">Riven hotkey</a>.</div>`;
   }
   if (r.error) return `<div class="callout">${esc(r.error)}</div>`;
   const m = r.market;
