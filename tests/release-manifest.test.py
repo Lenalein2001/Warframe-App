@@ -1,4 +1,5 @@
 """Release manifests reject corruption and private runtime files."""
+import json
 import pathlib
 import subprocess
 import sys
@@ -14,7 +15,16 @@ with tempfile.TemporaryDirectory(prefix='wfc-manifest-') as temporary:
         result = subprocess.run([sys.executable, str(script), str(root), *args], capture_output=True)
         assert (result.returncode == 0) == success, result.stderr.decode()
     run('--runtime', 'fixture', '--edition', 'fixture')
-    run('--verify')
+    run('--verify', '--runtime', 'fixture', '--edition', 'fixture')
+    run('--verify', '--runtime', 'other', success=False)
+    run('--verify', '--edition', 'other', success=False)
+    record = root / 'build-manifest.json'
+    original = record.read_bytes()
+    manifest = json.loads(original)
+    for change in ({'uncommittedChanges': True}, {'uncommittedChanges': False, 'commit': '0' * 40}):
+        record.write_text(json.dumps({**manifest, **change}))
+        run('--verify', '--require-current', success=False)
+    record.write_bytes(original)
     (root / 'Host.dll').write_bytes(b'changed assembly')
     run('--verify', success=False)
     (root / 'Host.dll').write_bytes(b'synthetic assembly')
@@ -23,6 +33,12 @@ with tempfile.TemporaryDirectory(prefix='wfc-manifest-') as temporary:
         forbidden.write_bytes(b'private fixture')
         run(success=False)
         forbidden.unlink()
+    for folder in ('ocr-reward-names', 'nested/OCR-Samples'):
+        private = root / folder / 'crop.png'
+        private.parent.mkdir(parents=True)
+        private.write_bytes(b'private fixture')
+        run(success=False)
+        private.unlink()
     (root / 'Host.dll').unlink()
     run('--verify', success=False)
 print('Release manifest integrity and private-file rejection passed.')

@@ -3,6 +3,8 @@ $ErrorActionPreference = 'Stop'
 $package = (Resolve-Path -LiteralPath $PackageDirectory).Path
 $payload = Join-Path $package 'framework-dependent'
 if (!(Test-Path -LiteralPath (Join-Path $payload 'WarframeCompanion.Desktop.exe'))) { throw 'Runtime-dependent package is missing.' }
+& python (Join-Path $PSScriptRoot 'release-manifest.py') $payload --verify --require-current --runtime win-x64 --edition framework-dependent
+if ($LASTEXITCODE -ne 0) { throw 'Rebuild the installer payload from the current clean commit.' }
 $compiler = Get-Command ISCC.exe -ErrorAction SilentlyContinue
 $compilerPath = if ($compiler) { $compiler.Source } else {
     @((Join-Path $env:LOCALAPPDATA 'Programs/Inno Setup 6/ISCC.exe'),

@@ -22,6 +22,16 @@ def check_build_paths(data, name):
             raise ValueError(f'Windows user profile path embedded in {name}')
 
 
+def verify_portable(archive, sha256):
+    launcher = 'Start Warframe Companion.exe'
+    if sorted(archive.namelist()) != sorted([launcher, 'README.md', 'build-manifest.json']):
+        raise ValueError('Unexpected portable ZIP contents')
+    manifest = json.loads(archive.read('build-manifest.json'))
+    if manifest['files'][launcher]['sha256'] != sha256 or hashlib.sha256(archive.read(launcher)).hexdigest() != sha256:
+        raise ValueError('The ZIP must contain the tested single-file executable.')
+    return manifest
+
+
 def stage(package, single, ocr, destination):
     repo = Path(__file__).resolve().parents[1]
     commit = subprocess.check_output(['git', '-C', repo, 'rev-parse', 'HEAD'], text=True).strip()
@@ -30,11 +40,9 @@ def stage(package, single, ocr, destination):
     portable = package / 'WarframeCompanion-win-x64-portable.zip'
     installer = package / 'WarframeCompanion-win-x64-Setup.exe'
     exe = single / 'portable' / 'WarframeCompanion-win-x64.exe'
-    with ZipFile(portable) as archive:
-        manifest = json.loads(archive.read('build-manifest.json'))
     single_manifest = json.loads((single / 'package.json').read_text(encoding='utf-8-sig'))
-    if manifest['files']['Start Warframe Companion.exe']['sha256'] != single_manifest['sha256'].lower():
-        raise ValueError('The ZIP must contain the tested single-file executable.')
+    with ZipFile(portable) as archive:
+        manifest = verify_portable(archive, single_manifest['sha256'].lower())
     for source in (manifest, single_manifest):
         if source['commit'] != commit or source['uncommittedChanges'] or source['runtime'] != 'win-x64':
             raise ValueError('Package was built from different or uncommitted sources.')
