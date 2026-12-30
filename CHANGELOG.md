@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.2.6](docs/releases/0.2.6.md)
+
+### Before you update
+
+- If **Update and restart** failed on Windows, close the companion and run the 0.2.6 installer over your existing installation. You can keep your settings and inventory.
+
+### Fixed
+
+- The Windows installer includes the native library required for game log tracking and reward scans. It also replaces outdated copies left behind by 0.2.5.
+- A missing native function during a scan no longer blocks **Update and restart**. If owner detection fails, reward cards and prices remain available.
+- Errors while closing or updating the app no longer say it failed to start.
+
 ## [0.2.5](docs/releases/0.2.5.md)
 
 Plan a KIM conversation before you open it in Warframe, find the best relics for a missing Prime part, and review the rewards you picked over the last 24 hours.
