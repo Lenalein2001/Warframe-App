@@ -36,7 +36,9 @@ Overview links directly to **Owned gear to level** and any finished Foundry jobs
 
 In Foundry, **Ready only** shows jobs with a recorded finish time that has passed. Jobs without a timer appear separately in the full queue. Search and filters apply to the recipe catalog below the queue.
 
-In **Overview > Recent relic rewards**, use **Pick** beside the reward you took. Select a different reward to correct it, or click **Picked** to clear the choice. Collect finished jobs in Warframe. The next confirmed inventory updates your queue and owned items. A finished timer alone does not change ownership. **Changes since last sync** continues to compare confirmed reads.
+**Overview > Relic rewards** shows the last 24 hours of scans. The companion compares two confirmed inventories to identify your pick. If several rewards could explain the change, use **Pick** beside the one you took. Open **Other offers** to correct a match, or select **Picked** to clear it. A match never adds another copy to your inventory.
+
+Collect finished jobs in Warframe. The next confirmed inventory updates your queue and owned items. A finished timer alone does not change ownership. **Changes since last sync** continues to compare confirmed reads.
 
 Open **records awaiting inventory sync** in Inventory to review relic picks and any outstanding build records saved by earlier versions for the selected account. Repeated records for the same item appear together. The farming board links to this list while records are pending, and items on the board link back to their goals.
 
@@ -56,7 +58,15 @@ In **Farming**, matching goals show whether equipment was offered in Teshin's Ca
 
 **Fissures** lets you search by node, planet, or mission. **I have a relic** shows missions that match your last confirmed inventory. Select the compatible count to see those relics, or use **Browse compatible relics** when none are held. Omnia fissures accept Lith, Meso, Neo, and Axi relics.
 
+## KIM
+
+Choose a contact and search for the first line of your chat. The guide shows the recommended replies through the ending, along with tied paths and the choices that unlock them. **Pursue romance** is the default for contacts you can date. Choose **Most Chemistry** to rank replies by points alone. The first visit downloads English dialogue for that contact.
+
+On Windows, turn on **Show KIM reply hints automatically** under **Settings > Overlays and hotkeys** for hints while you play in English. Use borderless or windowed mode. You still choose each reply yourself.
+
 ## Screen recognition
+
+**Show likely owners** uses the first visible selections. Someone who moves early may be hard to identify. In **Local OCR samples** on Windows, choose between item names and a wider reward strip that includes player names. Both options are off by default. Stopping collection leaves existing files on your PC.
 
 Public exports, profiles, logs, imports and optional read-only memory capture supply inventory and game data. Reward choices and on-screen riven cards use optional OCR. On Windows, select **Download and install OCR** under **Settings > Overlays and hotkeys**. The download is about 5 MB and uses your existing profile. Inventory and collection features work without it. Linux uses Tesseract and English data from the distribution.
 

@@ -11,7 +11,7 @@ Track your collection, plan what to farm, and compare relic rewards on Windows a
 [![Linux build](https://github.com/Lenalein2001/Warframe-App/actions/workflows/linux.yml/badge.svg?branch=senpai)](https://github.com/Lenalein2001/Warframe-App/actions/workflows/linux.yml)
 [![MIT license](https://img.shields.io/badge/license-MIT-7bb6b1.svg)](LICENSE)
 
-[Download](https://github.com/Lenalein2001/Warframe-App/releases/latest) | [User guide](docs/USAGE.md) | [Build from source](docs/DEVELOPMENT.md) | [Report a bug](https://github.com/Lenalein2001/Warframe-App/issues)
+[Download](https://github.com/Lenalein2001/Warframe-App/releases/latest) | [Changelog](CHANGELOG.md) | [User guide](docs/USAGE.md) | [Build from source](docs/DEVELOPMENT.md) | [Report a bug](https://github.com/Lenalein2001/Warframe-App/issues)
 
 </div>
 
@@ -26,8 +26,7 @@ Track your collection, plan what to farm, and compare relic rewards on Windows a
 | **Fissures** | Track mission types, level, tier and mode. Save the Capture or Exterminate below 40 preset to see matches on Overview, in Relics and on the post-mission farming overlay. Optional alerts follow the saved filter. Clear it to go back to your individual watches. |
 | **Rewards and trading** | Compare reward prices, Ducats, and ownership in an optional overlay. Review spare Prime parts, market orders, and Riven rolls. |
 | **World and standing** | Follow fissures, cycles, reputation, and the Circuit reset. See when your farming goals appear in Teshin's Cave. |
-
-The **KIM guide is available in source builds**. Plan Chemistry or romance paths before opening a chat, check which earlier choices unlock a route, and compare gifts. Windows can also show live reply hints with optional OCR. The **0.2.4** downloads predate KIM. [KIM guide](docs/KIM.md)
+| **[KIM](docs/KIM.md) (0.2.5 and later)** | Find chats by opening line, compare gifts and follow a romance or Chemistry path. Optional Windows hints show your next reply and its requirements. |
 
 ## Download and setup
 
@@ -67,10 +66,10 @@ The optional reward and Riven overlays read pixels locally. When game-window cap
 
 **Show likely owners** in **Settings > Overlays and hotkeys** marks the leftmost card as **Your relic** as soon as the reward is recognized. The app reads only squadmates' names from the opening picks. If a reward needs another scan, it keeps the original name strip in memory for that scan. **Opening missed** means the first picks were unavailable. **Picks overlap** or **Picks changed** means the app saw signs that players had moved. Squad names are estimates, especially with fast swaps or lookalike characters. This option is off by default. Reward history never includes player names.
 
-On Windows, you can save samples from automatic scans while Warframe is in front. Select your in-game account and click **Start saving** for one of these options.
+On Windows, **Settings > Overlays and hotkeys > Local OCR samples** lets you save images from automatic scans. Select your in-game account and click **Start saving** for one option. The companion skips samples when another window covers the game.
 
-- **Save reward names for OCR training** saves up to 2,000 individual item labels in `ocr-reward-names`. It excludes the player rows and skips duplicate images.
-- **Save reward samples for testing** saves up to 20 reward strips in `ocr-samples`, **including visible player names** even with owner hints off. The rest of each PNG is black.
+- **Item names for OCR training** saves up to 2,000 individual item labels in `ocr-reward-names`. It excludes the player rows and skips duplicate images.
+- **Reward strip with player names** saves up to 20 reward strips in `ocr-samples`, **including visible player names** even with owner hints off. The rest of each PNG is black.
 
 Saving stops when you click **Stop saving**, switch accounts, close the game or quit the app. Files stay in the local folder shown in Settings until you move or delete them. The app never uploads them.
 

@@ -29,6 +29,8 @@ public static class IntegrationTests
             var updates = new UpdateService(cache);
             var log = updates.Changelog();
             var versions = J.A(log, "history").Select(row => Version.Parse(J.S(row, "version")!)).ToArray();
+            Check(versions.FirstOrDefault() == Version.Parse(UpdateService.Version) &&
+                !string.IsNullOrWhiteSpace(J.S(J.A(log, "history").First(), "notes")), "Installed release notes missing");
             Check(versions.Contains(new Version("0.2.3")) && versions.SequenceEqual(versions.OrderDescending()) &&
                 versions.All(v => v <= Version.Parse(UpdateService.Version)), "Bundled release order or coverage");
             Check(J.S(log, "installed") == UpdateService.Version && log["available"] == null, "Offline version");
