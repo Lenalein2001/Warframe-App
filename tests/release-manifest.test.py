@@ -14,6 +14,15 @@ with tempfile.TemporaryDirectory(prefix='wfc-manifest-') as temporary:
     def run(*args, success=True):
         result = subprocess.run([sys.executable, str(script), str(root), *args], capture_output=True)
         assert (result.returncode == 0) == success, result.stderr.decode()
+    for edition in ('framework-dependent', 'split-portable'):
+        run('--runtime', 'win-x64', '--edition', edition, success=False)
+        engine = root / 'warframe_native.dll'
+        engine.write_bytes(b'')
+        run('--runtime', 'win-x64', '--edition', edition, success=False)
+        engine.write_bytes(b'fixture')
+        run('--runtime', 'win-x64', '--edition', edition)
+        run('--verify')
+        engine.unlink()
     run('--runtime', 'fixture', '--edition', 'fixture')
     run('--verify', '--runtime', 'fixture', '--edition', 'fixture')
     run('--verify', '--runtime', 'other', success=False)
@@ -21,6 +30,10 @@ with tempfile.TemporaryDirectory(prefix='wfc-manifest-') as temporary:
     record = root / 'build-manifest.json'
     original = record.read_bytes()
     manifest = json.loads(original)
+    # A self-consistent manifest for an incomplete installer still fails verification.
+    record.write_text(json.dumps({**manifest, 'runtime': 'win-x64', 'edition': 'framework-dependent'}))
+    run('--verify', success=False)
+    record.write_bytes(original)
     for change in ({'uncommittedChanges': True}, {'uncommittedChanges': False, 'commit': '0' * 40}):
         record.write_text(json.dumps({**manifest, **change}))
         run('--verify', '--require-current', success=False)

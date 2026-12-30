@@ -29,7 +29,9 @@
   </ItemGroup>
   <Target Name="ConfigureBundleFiles" BeforeTargets="_ComputeFilesToBundle" Condition="'$(PublishSingleFile)' == 'true' and '$(SingleFilePortable)' != 'true'">
     <ItemGroup>
-      <ResolvedFileToPublish Update="@(ResolvedFileToPublish)" Condition="'%(Filename)%(Extension)' == 'WarframeCompanion.Desktop.runtimeconfig.json'">
+      <!-- The installed app loads the C++ engine from beside the executable.
+           Leaving it to SDK bundle inference can drop this custom native asset (NETSDK1236). -->
+      <ResolvedFileToPublish Update="@(ResolvedFileToPublish)" Condition="'%(Filename)%(Extension)' == 'WarframeCompanion.Desktop.runtimeconfig.json' or '%(Filename)%(Extension)' == 'warframe_native.dll'">
         <ExcludeFromSingleFile>true</ExcludeFromSingleFile>
       </ResolvedFileToPublish>
     </ItemGroup>

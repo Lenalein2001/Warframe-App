@@ -30,6 +30,12 @@ def inventory(root):
     return result
 
 
+def check_native_payload(runtime, edition, files):
+    if runtime == 'win-x64' and edition in ('framework-dependent', 'split-portable'):
+        if not files.get('warframe_native.dll', {}).get('bytes'):
+            raise ValueError('Windows package is missing warframe_native.dll')
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('directory', type=pathlib.Path)
@@ -50,6 +56,7 @@ def main():
         manifest = json.loads((root / NAME).read_text(encoding='utf-8'))
         if manifest.get('schema') != 1 or manifest.get('files') != files:
             raise ValueError('Package contents do not match the build manifest')
+        check_native_payload(manifest.get('runtime'), manifest.get('edition'), files)
         if args.require_current:
             current = subprocess.check_output(['git', '-C', str(repository), 'rev-parse', 'HEAD'], text=True).strip()
             if manifest.get('commit') != current or manifest.get('uncommittedChanges') is not False:
@@ -60,6 +67,7 @@ def main():
                 raise ValueError(f'Unexpected package {field}')
         print(f'Verified {len(files)} package files')
         return
+    check_native_payload(args.runtime, args.edition, files)
     commit = subprocess.check_output(['git', '-C', str(repository), 'rev-parse', 'HEAD'], text=True).strip()
     dirty = bool(subprocess.check_output(['git', '-C', str(repository), 'status', '--porcelain', '--untracked-files=normal'], text=True).strip())
     manifest = {'schema': 1, 'repository': 'https://github.com/Lenalein2001/Warframe-App',

@@ -23,6 +23,8 @@ Write-Output 'Setup identified missing .NET runtimes before installing any appli
 function Install-Candidate {
     $install = Start-Process -FilePath $setup -ArgumentList @('/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/NOICONS', '/NOCLOSEAPPLICATIONS', "/DIR=`"$destination`"") -WindowStyle Hidden -Wait -PassThru
     if ($install.ExitCode -ne 0) { throw "Installer failed: $($install.ExitCode)" }
+    & python (Join-Path $PSScriptRoot 'check-windows-engine.py') $destination
+    if ($LASTEXITCODE) { throw 'Installed native engine verification failed.' }
 }
 Install-Candidate
 $executable = Join-Path $destination 'WarframeCompanion.Desktop.exe'
@@ -57,6 +59,8 @@ try {
         } catch { Start-Sleep -Milliseconds 200 }
     }
     if (!$reopened) { throw 'Setup did not reopen the updated companion with its original profile.' }
+    & python (Join-Path $PSScriptRoot 'check-windows-engine.py') $destination
+    if ($LASTEXITCODE) { throw 'The updated installation has an incompatible native engine.' }
     Invoke-RestMethod "$baseUri/quit" -Headers $headers -Method Post -ContentType application/json -Body '{}' | Out-Null
     for ($attempt = 0; $attempt -lt 150 -and (Test-Path -LiteralPath $auth); $attempt++) { Start-Sleep -Milliseconds 100 }
     if ((Test-Path -LiteralPath $auth) -or !$settings.notify) { throw 'Restart failed to preserve settings or release the profile.' }
@@ -70,6 +74,8 @@ $retiredManaged = Join-Path $destination 'WarframeCompanion.Desktop.dll'
 $retiredOcr = Join-Path $destination 'tools/tesseract/obsolete-test-library.dll'
 New-Item -ItemType Directory -Path (Split-Path -Parent $retiredOcr) -Force | Out-Null
 [IO.File]::WriteAllText($retiredOcr, 'old OCR dependency fixture')
+# Upgrade must repair a 0.2.5 installation that retained an obsolete engine.
+[IO.File]::WriteAllText((Join-Path $destination 'warframe_native.dll'), 'old native engine fixture')
 $settingsHash = (Get-FileHash -LiteralPath (Join-Path $data 'state.sqlite')).Hash
 Install-Candidate
 if (Test-Path -LiteralPath $retiredRuntime) { throw 'Upgrade retained the old bundled runtime.' }
