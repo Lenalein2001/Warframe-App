@@ -443,7 +443,8 @@ internal static class RewardOcr
     // The local relic is always on the left. Only the opening selections
     // can identify teammates. Never substitute later picks for a missing name.
     internal static async Task<string[]?> ReadOwners(SKBitmap frame, int cards, double unit, string player,
-        string executable, CancellationToken cancellation, double? midline = null, Action<string>? unavailable = null)
+        string executable, CancellationToken cancellation, double? midline = null, Action<string>? unavailable = null,
+        WindowsReader? reader = null)
     {
         string[]? Skip(string reason)
         {
@@ -459,6 +460,7 @@ internal static class RewardOcr
         var tiny = OperatingSystem.IsWindows() && unit < .6;
         var small = unit is >= .6 and < .9;
         var verify = new bool[cards];
+        var textured = new bool[cards];
         string[]? CheckedNames(string[]? names)
         {
             if (names == null) return null;
@@ -493,7 +495,8 @@ internal static class RewardOcr
                 if (area.Left < 0 || area.Right > frame.Width || area.Top < 0) return null;
                 var kind = NativeEngine.ClassifyLabel(frame, area);
                 if (kind == NativeEngine.LabelKind.Uniform) continue;
-                verify[i] = tiny || small || kind == NativeEngine.LabelKind.Color;
+                textured[i] = kind == NativeEngine.LabelKind.Color;
+                verify[i] = tiny || small || textured[i];
                 areas[i] = area;
                 remote.Add(i);
             }
@@ -540,7 +543,7 @@ internal static class RewardOcr
                 {
                     if (reads.Count == 3 && fast == null) break;
                     limit.Token.ThrowIfCancellationRequested();
-                    var sheet = await ReadPlayerSheet(frame, strips, batch, unit, limit.Token);
+                    var sheet = await ReadPlayerSheet(reader ?? Windows, frame, strips, batch, unit, limit.Token);
                     if (sheet == null) break;
                     foreach (var pass in sheet.Chunk(remote.Count)) AddPass(remote, pass);
                     if (reads.Count < 2) continue;
@@ -558,23 +561,31 @@ internal static class RewardOcr
                 }
             }
 
-            Task<string[]> ReadFallback(int[] slots)
+            async Task<(string[] Text, int[] ExtraSlots)> ReadFallback(int[] slots)
             {
                 // Batch independent contrast masks in one Tesseract call.
                 var contrast = useColumnContrast ? ColumnContrast : 5;
                 int[] masks = tiny ? [contrast, 8, 7] :
                     OperatingSystem.IsWindows() ? [7, contrast, 8] : [7, 5, 8, 4];
-                var strips = masks.SelectMany(mask => slots.Select(i => (areas[i], mask))).ToArray();
+                // On bright artwork the gold filter can be the only readable strip
+                // if Windows OCR is unavailable. Add red-minus-blue in the same
+                // sheet, only for textured labels. On dark panels filter 8
+                // already uses that filter and must not earn a second vote.
+                int[] extra = OperatingSystem.IsWindows() && !tiny
+                    ? slots.Where(i => textured[i]).ToArray() : [];
+                var strips = masks.SelectMany(mask => slots.Select(i => (areas[i], mask)))
+                    .Concat(extra.Select(i => (areas[i], 4))).ToArray();
                 var scale = tiny || small ? 2 : useColumnContrast && unit < 1.8 ? 2.5 : 3;
-                return ReadStrips(frame, strips, scale / unit, executable, limit.Token,
+                var text = await ReadStrips(frame, strips, scale / unit, executable, limit.Token,
                     minimumConfidence: 65);
+                return (text, extra);
             }
 
             // When all names require independent verification, start both
             // readers together. Always drain the shared frame before disposal.
             var verificationSlots = OperatingSystem.IsWindows() && remote.All(i => verify[i]) ? remote.ToArray() : null;
             var verification = verificationSlots == null ? null : ReadFallback(verificationSlots);
-            string[]? fallback = null;
+            (string[] Text, int[] ExtraSlots)? fallback = null;
             try
             {
                 if (OperatingSystem.IsWindows()) await ReadWindows();
@@ -587,8 +598,11 @@ internal static class RewardOcr
             if (missing.Length == 0) return CheckedNames(fast);
             fallback ??= await ReadFallback(missing);
             var firstFallback = reads.Count;
-            foreach (var pass in fallback.Chunk(missing.Length))
+            var (text, extraSlots) = fallback.Value;
+            var regularCount = text.Length - extraSlots.Length;
+            foreach (var pass in text.Take(regularCount).Chunk(missing.Length))
                 AddPass(missing, pass);
+            if (extraSlots.Length > 0) AddPass(extraSlots, text[regularCount..]);
             var agreed = OwnerNames(reads, player, small);
             if (agreed != null)
                 foreach (var slot in remote)
@@ -699,7 +713,7 @@ internal static class RewardOcr
         return new string(result);
     }
 
-    private static async Task<string[]?> ReadPlayerSheet(SKBitmap frame, SKRectI[] areas,
+    private static async Task<string[]?> ReadPlayerSheet(WindowsReader reader, SKBitmap frame, SKRectI[] areas,
         (int Mask, double Scale)[] batch, double unit, CancellationToken cancellation)
     {
         var largest = batch.Max(p => p.Scale) / unit;
@@ -715,7 +729,7 @@ internal static class RewardOcr
             using var crop = ScreenCapture.PrepareCrop(frame, areas[i % areas.Length], mask, scale / unit);
             canvas.DrawBitmap(crop, 16, i * stride + 16, new SKSamplingOptions());
         }
-        return await Windows.Read(sheet, count, cancellation);
+        return await reader.Read(sheet, count, cancellation);
     }
 
     internal static string[]? OwnerNames(List<string[]> passes, string player, bool small = false)

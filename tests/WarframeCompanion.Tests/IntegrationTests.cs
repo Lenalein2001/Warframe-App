@@ -1312,18 +1312,30 @@ public static class IntegrationTests
         });
         test("Gold owner text stays readable on a bright patterned background", () =>
         {
-            using var frame = RewardCards(["First", "Second"], owners: ["Player-1", "River"], splitBadge: true);
-            // Alternating bands cross the teammate's name at nearly the same
-            // brightness as the lettering. The platform badge stays unchanged.
-            for (var y = 499; y < 526; y++)
-                for (var x = 961; x < 1117; x++)
-                    if (frame.Bitmap.GetPixel(x, y) == SkiaSharp.SKColors.Black)
-                    {
-                        byte light = (x + y) % 17 < 8 ? (byte)150 : (byte)185;
-                        frame.Bitmap.SetPixel(x, y, new SkiaSharp.SKColor(light, light, light));
-                    }
-            var hints = RewardOcr.ReadOwners(frame.Bitmap, 2, 1, "Player-1", ScreenCapture.Which("tesseract")!, default).GetAwaiter().GetResult();
-            Check(hints is ["You", "River"], "The textured crop or hyphenated alias suppressed the opening names.");
+            // Simulate a missing Windows language pack independently of the host.
+            var unavailable = new RewardOcr.WindowsReader((_, _) => null);
+            var exe = ScreenCapture.Which("tesseract")!;
+            string[]? Read(int cards, RewardOcr.WindowsReader? reader)
+            {
+                string[] players = cards == 2 ? ["Player-1", "River"] : ["Player-1", "Snow", "River"];
+                string[] rewards = cards == 2 ? ["First", "Second"] : ["First", "Second", "Third"];
+                using var frame = RewardCards(rewards, owners: players, splitBadge: true);
+                // Only the last name has a patterned background. A supplementary
+                // strip for this name must not count towards the preceding one.
+                var offset = (cards - 2) * 121;
+                for (var y = 499; y < 526; y++)
+                    for (var x = 961; x < 1117; x++)
+                        if (frame.Bitmap.GetPixel(x + offset, y) == SkiaSharp.SKColors.Black)
+                        {
+                            byte light = (x + y) % 17 < 8 ? (byte)150 : (byte)185;
+                            frame.Bitmap.SetPixel(x + offset, y, new SkiaSharp.SKColor(light, light, light));
+                        }
+                return RewardOcr.ReadOwners(frame.Bitmap, cards, 1, "Player-1", exe, default,
+                    reader: reader).GetAwaiter().GetResult();
+            }
+            Check(Read(2, null) is ["You", "River"], "The textured crop or hyphenated alias suppressed the opening names.");
+            Check(Read(2, unavailable) is ["You", "River"], "A patterned name required Windows OCR.");
+            Check(Read(3, unavailable) is ["You", "Snow", "River"], "A patterned name shifted to another relic.");
         });
         test("Solo rewards skip name recognition entirely", () =>
         {
