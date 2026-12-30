@@ -6,6 +6,8 @@ namespace WarframeCompanion.Services;
 public sealed class RewardHistory(StateStore store)
 {
     internal const int DaySeconds = 24 * 60 * 60;
+    private const int MinimumScreens = 300;
+    private const int MaximumScreens = 2048;
     private long revision;
     // The catalog uses the same item ID for single and double Forma.
     // Keep the choice distinct without changing the inventory's item ID.
@@ -44,7 +46,7 @@ public sealed class RewardHistory(StateStore store)
                     var clean = J.A(drops).Where(d => J.S(d, "uid") != null && J.S(d, "name") != null).Select(d => new { name = J.S(d, "name"), uid = J.S(d, "uid"), price = J.D(d["price"]), ducats = J.D(d["ducats"]), needed = J.B(d["needed"]) }).ToArray();
                     if (clean.Length == 0) continue;
                     entries.Add(J.Node(new { t = time, drops = clean, best = J.S(entry, "best"), account = J.S(entry, "account") }));
-                    if (entries.Count > 300) entries.RemoveAt(0);
+                    if (entries.Count > MinimumScreens) entries.RemoveAt(0);
                 }
                 catch (System.Text.Json.JsonException) { }
                 catch (InvalidOperationException) { }
@@ -80,7 +82,7 @@ public sealed class RewardHistory(StateStore store)
             // Retain a busy day's screens even across account switches.
             // Bound the file if the local clock jumps or timestamps are bad.
             var cutoff = J.Now - DaySeconds;
-            while (next.Count > 300 && (next.Count > 2048 || J.D(next[0]?["t"]) < cutoff)) next.RemoveAt(0);
+            while (next.Count > MinimumScreens && (next.Count > MaximumScreens || J.D(next[0]?["t"]) < cutoff)) next.RemoveAt(0);
             store.Write("reward-history", next); rows = next;
             revision++;
         }
@@ -91,14 +93,22 @@ public sealed class RewardHistory(StateStore store)
     {
         lock (sync) return rows.OfType<JsonNode>().FirstOrDefault(e => J.S(e, "account") == account && Id(e) == id)?.DeepClone();
     }
-    internal RewardScreen[] Offers(string owner, double after, double through)
+    internal RewardWindow? Offers(string owner, string account, double through)
     {
         lock (sync)
-            return rows.OfType<JsonNode>().Where(e => J.S(e, "account") == owner &&
+        {
+            // Compare source timestamps. A delayed import can still cover a short
+            // interval, unless retention may have removed some of its offers.
+            var after = through - DaySeconds;
+            if (rows.Count >= MinimumScreens) after = Math.Max(after, J.Now - DaySeconds);
+            if (rows.Count >= MaximumScreens) after = Math.Max(after, J.D(rows[0]?["t"]) ?? through);
+            var screens = rows.OfType<JsonNode>().Where(e => J.S(e, "account") == owner &&
                 J.D(e["t"]) is { } t && t > after && t <= through)
                 .Select(e => new RewardScreen(Id(e), J.D(e["t"])!.Value, J.B(e["complete"]),
                     J.A(e, "drops").Select(d => new RewardOffer(PickKey(d)!,
                         J.S(d, "inventoryUid") ?? J.S(d, "uid")!, Quantity(d))).Distinct().ToArray())).ToArray();
+            return screens.Length == 0 ? null : new RewardWindow(owner, account, after, screens);
+        }
     }
 
     private JsonNode SessionTotals(IEnumerable<JsonNode?> entries, double since, double until)

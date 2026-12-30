@@ -15,9 +15,7 @@ public sealed partial class CompanionRuntime
                 Active is { } account && (account.Id ?? account.Key) == snapshot.AccountId &&
                 through <= J.Now + 1)
             {
-                var after = Math.Max(through, J.Now) - RewardHistory.DaySeconds;
-                var offers = History.Offers(account.Key, after, through);
-                if (offers.Length > 0) window = new(account.Key, snapshot.AccountId, after, offers);
+                window = History.Offers(account.Key, snapshot.AccountId, through);
             }
             return snapshots.Commit(snapshot, cancellation, export, window);
         }

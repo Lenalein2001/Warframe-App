@@ -47,6 +47,21 @@ internal static class RewardSampleStoreTests
             Check(reloaded.Entries.Count == 300 && reloaded.Screen("first", "id0") == null &&
                 Price(reloaded.Screen("first", "id1")) == 42 && Price(reloaded.Screen("first", "newest")) == 77,
                 "History did not evict only the oldest row and refresh the matching screen");
+            Check(reloaded.Offers("first", "account", 900) == null,
+                "Delayed inventory sync used offers from a pruned interval");
+        }));
+        test("The hard history limit keeps the oldest uncertain reward out of automatic matching", () => Run(root =>
+        {
+            var store = new StateStore(Path.Combine(root, "fixture.db"));
+            var now = Math.Floor(J.Now);
+            var oldest = now - 2048;
+            store.Write("reward-history", Enumerable.Range(0, 2048).Select(i => new
+            {
+                id = "run" + i, account = "first", t = oldest + i, drops = new[] { new { uid = "/Part" } }
+            }).ToArray());
+            var window = new RewardHistory(store).Offers("first", "account", now);
+            Check(window != null && window.After == oldest && window.Screens.Length == 2047,
+                "A sync could claim an item from outside the retained history");
         }));
         test("A busy day keeps more than 300 reward screens and expires each at the rolling cutoff", () => Run(root =>
         {
