@@ -95,12 +95,23 @@ test("owner rows reserve the last digits and stay aligned through partial reads"
   }
 });
 
+test("active and unknown rewards never show the vaulted lock or label", () => {
+  for (const style of ["detailed", "collection", "compact"]) for (const width of [168, 234]) {
+    for (const vaulted of [false, null, undefined]) {
+      const item = { slot: 0, name: "Kullervo Prime Neuroptics Blueprint", vaulted, perSet: 1 };
+      const html = renderRewards({ items: [item] }, [[0, 0, width, 86]], style);
+      assert.match(html, /Kullervo Prime/);
+      assert.doesNotMatch(html, /vaulted|vault-icon/i);
+    }
+  }
+});
+
 test("crowded cards keep vaulted status, distinguish the part and match preview placement", () => {
-  const item = { slot: 0, name: "Mesa Prime Neuroptics Blueprint", vaulted: true, price: 125, ducats: 100 };
+  const item = { slot: 0, name: "Lavos Prime Neuroptics Blueprint", vaulted: true, price: 125, ducats: 100 };
   for (const [style, width] of [["compact", 234], ["collection", 168]]) {
     const html = renderRewards({ items: [item] }, [[0, 0, width, 86]], style);
     assert.match(html, /aria-label="Vaulted"/);
-    assert.match(html, /Mesa Prime Neuroptics BP/);
+    assert.match(html, /Lavos Prime Neuroptics BP/);
     assert.doesNotMatch(html, />[Vv]aulted</);
     for (const position of ["above", "below"]) {
       const sample = renderRewardPreview(style, true, position, "ducats");

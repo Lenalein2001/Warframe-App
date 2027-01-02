@@ -136,7 +136,7 @@ const previewResult = {
     { slot: 0, name: "Ash Prime Systems Blueprint", price: 25, ducats: 65, have: 0, needed: 1, perSet: 1, goal: true, lastPart: true },
     { slot: 1, name: "Citrine Prime Blueprint", price: 4, ducats: 100, have: 2, needed: 0, perSet: 1, frameOwned: true },
     { slot: 2, name: "Forma Blueprint", price: 0, ducats: 0, have: 3, needed: 0 },
-    { slot: 3, name: "Fang Prime Blade", price: 6, ducats: 45, have: 1, needed: 1, perSet: 2, vaulted: true }
+    { slot: 3, name: "Dual Zoren Prime Handle", price: 6, ducats: 45, have: 1, needed: 1, perSet: 2, vaulted: true }
   ]
 };
 export function renderRewardPreview(style = "detailed", owners = false, position = "below", highlight = "price") {

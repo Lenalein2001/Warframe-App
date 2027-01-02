@@ -12,7 +12,7 @@ public sealed class GameItem
     public required string Category { get; init; }
     public required string Kind { get; init; }
     public bool IsPrime { get; init; }
-    public bool Vaulted { get; init; }
+    public bool Vaulted { get; internal set; }
     public long MasteryReq { get; init; }
     public long MaxRank { get; init; } = 30;
     public double XpFactor { get; init; } = 1000;
@@ -129,9 +129,9 @@ public sealed class Catalog
         return null;
     }
 
-    public static Catalog Build(IReadOnlyDictionary<string, JsonNode> raw)
+    public static Catalog Build(IReadOnlyDictionary<string, JsonNode> raw, DropIndex? drops = null)
     {
-        var cat = new Catalog();
+        var cat = new Catalog { Drops = drops ?? new() };
         IEnumerable<JsonNode> File(string name) => J.A(raw.GetValueOrDefault(name));
         foreach (var (category, data) in raw)
             foreach (var x in J.A(data))
@@ -158,6 +158,8 @@ public sealed class Catalog
                 J.Get(recipe, "consumeOnUse") is JsonValue flag && flag.TryGetValue<bool>(out var consumed) ? consumed : null);
         }
         var partInfo = new Dictionary<string, (string Name, string? Slug)>();
+        var listedDrops = new HashSet<string>();
+        var legacyLocations = new HashSet<string>();
         foreach (var r in File("Relics"))
         {
             var full = J.S(r, "name") ?? ""; var split = full.LastIndexOf(' ');
@@ -165,8 +167,12 @@ public sealed class Catalog
             var name = full[..split]; var refinement = full[(split + 1)..];
             if (!cat.Relics.TryGetValue(name, out var relic)) cat.Relics[name] = relic = new(name);
             relic.Uids[refinement] = uid; cat.RelicUids[uid] = (name, refinement);
+            if (!listedDrops.Contains(name) && J.A(r, "drops").Any(d => J.D(J.Get(d, "chance")) is > 0 and <= 100 &&
+                J.S(d, "location") != null && name.Equals(DropIndex.RelicName(J.S(d, "type")), StringComparison.OrdinalIgnoreCase)))
+                listedDrops.Add(name);
             if (refinement == "Intact")
             {
+                if (J.A(r, "locations").Any()) legacyLocations.Add(name);
                 relic.Vaulted = J.Get(r, "vaulted") == null || J.B(J.Get(r, "vaulted"));
                 relic.Image = J.S(r, "imageName"); relic.Slug = J.S(J.Get(r, "marketInfo"), "urlName") ?? Slugify(name + " Relic");
             }
@@ -226,6 +232,7 @@ public sealed class Catalog
                 cat.Aliases[canon] = canon; cat.Aliases[uid] = canon; if (alt != null) cat.Aliases.TryAdd(alt, canon);
                 it.Components.Add(new(canon, count, "part", name));
             }
+        cat.ResolveVaultStatus(listedDrops, legacyLocations);
         foreach (var relic in cat.Relics.Values)
             foreach (var reward in relic.Rewards.Values)
             {
@@ -251,6 +258,40 @@ public sealed class Catalog
             if (!cat.Items.ContainsKey(need.Uid) && !cat.Aliases.ContainsKey(need.Uid) && !need.Uid.Contains("/Recipes/", StringComparison.Ordinal) && !need.Uid.EndsWith("Blueprint", StringComparison.Ordinal)) cat.Resources.TryAdd(need.Uid, need.Name);
         cat.IndexCraftingUses();
         return cat;
+    }
+
+    // The item feed's legacy locations and vaulted flag can lag a Prime rotation.
+    // Resolve the whole catalog before PartRelic copies those flags for the UI and OCR.
+    private void ResolveVaultStatus(HashSet<string> listedDrops, HashSet<string> legacyLocations)
+    {
+        var activeParts = new HashSet<string>();
+        foreach (var relic in Relics.Values)
+        {
+            if (!listedDrops.Contains(relic.Name) && !Drops.CurrentRelics.Contains(relic.Name)) continue;
+            relic.Vaulted = false;
+            foreach (var uid in relic.Rewards.Keys) activeParts.Add(Aliases.GetValueOrDefault(uid) ?? uid);
+        }
+
+        var retiredParts = new HashSet<string>();
+        foreach (var item in Items.Values.Where(i => i.IsPrime && i.Vaulted))
+        {
+            var parts = item.Components.Where(c => c.Kind == "part").Select(c => c.Uid).ToArray();
+            if (parts.Length == 0) continue;
+            if (parts.All(activeParts.Contains)) item.Vaulted = false;
+            else if (!parts.Any(activeParts.Contains)) retiredParts.UnionWith(parts);
+        }
+
+        // A missing drop alone proves nothing. Retire a legacy listing only if
+        // both feeds agree on the entire Prime rotation across all four eras.
+        if (retiredParts.Count == 0 || !Drops.MissionRelics.SetEquals(listedDrops)) return;
+        var eras = listedDrops.Select(name => Relics[name].Era).ToHashSet();
+        if (!eras.IsSupersetOf(["Lith", "Meso", "Neo", "Axi"])) return;
+        foreach (var name in legacyLocations)
+        {
+            var relic = Relics[name];
+            if (relic.Vaulted || listedDrops.Contains(name) || Drops.RelicSources(name).Any() || !eras.Contains(relic.Era)) continue;
+            if (relic.Rewards.Keys.Any(uid => retiredParts.Contains(Aliases.GetValueOrDefault(uid) ?? uid))) relic.Vaulted = true;
+        }
     }
 
     // Build once per catalog refresh; inventory requests never scan every recipe.

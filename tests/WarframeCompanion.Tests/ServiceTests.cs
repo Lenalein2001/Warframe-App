@@ -1022,6 +1022,113 @@ public static class ServiceTests
             Equal("Test Prime Neuroptics", cat.Parts["/Lotus/Types/Recipes/WarframeRecipes/TestHelmetBlueprint"].Name);
             Equal(10.0, cat.Relics["Lith T1"].Rewards.Values.Single().Chance["Radiant"]);
         });
+        test("Vault status follows Kullervo Prime drops across relics, parts and sets", () => WithView((fixture, _) =>
+        {
+            var raw = new Dictionary<string, JsonNode>
+            {
+                ["Warframes"] = Json("""
+                    [{"uniqueName":"/Kullervo","name":"Kullervo Prime","masterable":true,"isPrime":true,"vaulted":true,
+                      "components":[{"uniqueName":"/Recipes/KullervoPrimeHelmetComponent"},{"uniqueName":"/Recipes/KullervoPrimeBlueprint"}]}]
+                    """),
+                ["Relics"] = Json("""
+                    [
+                      {"uniqueName":"/Old","name":"Axi K1 Intact","vaulted":true,
+                       "rewards":[{"item":{"uniqueName":"/Recipes/KullervoPrimeHelmetBlueprint","name":"Kullervo Prime Neuroptics Blueprint"}}]},
+                      {"uniqueName":"/Axi","name":"Axi K14 Intact","vaulted":true,"locations":[],
+                       "drops":[{"location":"Void/Mithra","type":"Axi K14 Relic","chance":0.25}],
+                       "rewards":[{"item":{"uniqueName":"/Recipes/KullervoPrimeHelmetBlueprint","name":"Kullervo Prime Neuroptics Blueprint"}}]},
+                      {"uniqueName":"/Neo","name":"Neo A17 Intact","vaulted":true,
+                       "rewards":[{"item":{"uniqueName":"/Recipes/KullervoPrimeBlueprint","name":"Kullervo Prime Blueprint"}}]}
+                    ]
+                    """)
+            };
+            // An already populated catalog must work without the optional export repair.
+            CatalogLoader.RepairRelics(raw);
+            var partial = Catalog.Build(raw);
+            Equal(false, partial.Relics["Axi K14"].Vaulted);
+            Equal(true, partial.Items["/Kullervo"].Vaulted);
+            var drops = DropIndex.Build(new Dictionary<string, JsonNode>
+            {
+                ["missionRewards"] = Json("""
+                    {"missionRewards":{"Void":{"Mot":{"rewards":[{"itemName":"Neo A17 Relic (Radiant)","chance":5}]}}}}
+                    """)
+            }, 11);
+            var catalog = Catalog.Build(raw, drops);
+            var view = new GameView(catalog, null, null, new(), fixture.Market);
+            Equal("Neo A17 Relic (Radiant)", drops.RelicSources("Neo A17").Single().Item);
+            Equal(false, view.RelicRow(catalog.Relics["Neo A17"])["vaulted"]!.GetValue<bool>());
+            Equal(true, catalog.Relics["Axi K1"].Vaulted);
+            var part = catalog.Parts[catalog.Aliases["/Recipes/KullervoPrimeHelmetComponent"]];
+            Equal(false, part.Vaulted);
+            Equal("Axi K14", part.Relics.First().Relic);
+            Equal(false, view.Detail(part.Uid)!["vaulted"]!.GetValue<bool>());
+            Equal(false, view.Primes().Single()!["vaulted"]!.GetValue<bool>());
+            Equal(false, view.Mastery().Single(r => J.S(r, "uid") == "/Kullervo")!["vaulted"]!.GetValue<bool>());
+        }));
+        test("Vault status ignores stale, malformed, zero chance and unrelated reward listings", () =>
+        {
+            var raw = new Dictionary<string, JsonNode>
+            {
+                ["Relics"] = Json("""
+                    [{"uniqueName":"/R","name":"Lith A1 Intact","vaulted":true,
+                      "drops":[{"type":"Lith A14 Relic","chance":10,"location":"Earth"},{"type":"Lith A1 Relic","chance":0,"location":"Earth"}],
+                      "rewards":[{"item":{"uniqueName":"/P","name":"Test Prime Part"}}]}]
+                    """)
+            };
+            var tables = new Dictionary<string, JsonNode>
+            {
+                ["missionRewards"] = Json("""
+                    {"missionRewards":{"Earth":{"Test":{"rewards":[
+                      {"itemName":"Lith A14 Relic","chance":10},{"itemName":"Lith A1 Relic (Unknown)","chance":1},
+                      {"itemName":"Lith A1 Relic","chance":0},{"itemName":"Lith A1 Relic","chance":110},{"itemName":"Lith A1 Relic","chance":"NaN"}]}}}}
+                    """),
+                ["cetusBountyRewards"] = Json("""{"cetusBountyRewards":[{"bountyLevel":"5 - 10","rewards":[{"itemName":"Lith A1 Relic","chance":10}]}]}""")
+            };
+            var stale = DropIndex.Build(tables, 11, new HashSet<string> { "cetusBountyRewards" });
+            Equal(10d, stale.RelicSources("Lith A1").Single().Chance);
+            Equal(true, Catalog.Build(raw, stale).Parts["/P"].Vaulted);
+            Equal(false, Catalog.Build(raw, DropIndex.Build(tables, 11)).Parts["/P"].Vaulted);
+        });
+        test("Vault status retires old locations only when both feeds agree on all four eras and the set is vaulted", () =>
+        {
+            var raw = new Dictionary<string, JsonNode>
+            {
+                ["Warframes"] = Json("""
+                    [{"uniqueName":"/Lavos","name":"Lavos Prime","masterable":true,"isPrime":true,"vaulted":true,
+                      "components":[{"uniqueName":"/Recipes/LavosPrimeBlueprint"}]}]
+                    """),
+                ["Relics"] = Json("""
+                    [
+                      {"uniqueName":"/Old","name":"Axi P10 Intact","vaulted":false,"locations":[{"location":"Void/Mithra"}],
+                       "rewards":[{"item":{"uniqueName":"/Recipes/LavosPrimeBlueprint","name":"Lavos Prime Blueprint"}}]},
+                      {"uniqueName":"/New","name":"Axi K14 Intact","vaulted":true,
+                       "drops":[{"type":"Axi K14 Relic","location":"Void/Mithra","chance":2}]}
+                    ]
+                    """)
+            };
+            var tables = new Dictionary<string, JsonNode>
+            {
+                ["missionRewards"] = Json("""{"missionRewards":{"Void":{"Mithra":{"rewards":[{"itemName":"Axi K14 Relic","chance":2}]}}}}""")
+            };
+            Equal(false, Catalog.Build(raw).Relics["Axi P10"].Vaulted);
+            Equal(false, Catalog.Build(raw, DropIndex.Build(tables, 11)).Relics["Axi P10"].Vaulted);
+            var rotation = tables["missionRewards"]["missionRewards"]!["Void"]!["Mithra"]!["rewards"]!.AsArray();
+            foreach (var name in new[] { "Lith A14", "Meso S16", "Neo A17" })
+            {
+                var type = name + " Relic";
+                raw["Relics"].AsArray().Add(J.Node(new { uniqueName = "/" + name, name = name + " Intact",
+                    drops = new[] { new { type, location = "Void", chance = 2 } } }));
+                rotation.Add(J.Node(new { itemName = type, chance = 2 }));
+            }
+            var drops = DropIndex.Build(tables, 11);
+            var updated = Catalog.Build(raw, drops);
+            Equal(true, updated.Relics["Axi P10"].Vaulted);
+            Equal(true, updated.Parts["/Recipes/LavosPrimeBlueprint"].Vaulted);
+            rotation.Add(J.Node(new { itemName = "Axi T1 Relic", chance = 3 }));
+            Equal(false, Catalog.Build(raw, DropIndex.Build(tables, 11)).Relics["Axi P10"].Vaulted);
+            raw.Remove("Warframes");
+            Equal(false, Catalog.Build(raw, drops).Relics["Axi P10"].Vaulted);
+        });
         test("Relic export repair reconstructs rewards when WFCD omits them", () =>
         {
             var raw = new Dictionary<string, JsonNode>

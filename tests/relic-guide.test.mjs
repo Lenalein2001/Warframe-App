@@ -198,14 +198,14 @@ test("relic guide pairs sources with compatible nodes, expires missions, and mas
   let now = 100000;
   t.mock.method(Date, "now", () => now);
   const mission = { id: "one", node: "<Lua>", tier: "Omnia", mission: "Survival", eras: ["Lith","Meso","Neo","Axi"], expiry: 110 };
-  const row = { name: "Lith T1", era: "Lith", ev: {}, counts: {}, rewards: [], needsCount: 0, source: { location: "Void / Hepit", mode: "Capture", rotation: "A" } };
+  const row = { name: "Lith T1", era: "Lith", ev: {}, counts: {}, rewards: [], needsCount: 0, source: { item: "Lith T1 Relic (Radiant)", location: "Void / Hepit", mode: "Capture", rotation: "A" } };
   const data = { accountKey: "one", inventoryKnown: false, relics: [row, { ...row, era: "Requiem", name: "Requiem I" }], rotation: { available: true, fissures: [mission] } };
   const ticks = new Map();
   globalThis.fetch = async () => ({ ok: true, json: async () => data });
   const app = { state: { account: { key: "one" } }, every: (f, ms) => ticks.set(ms,f), refresh() {} };
   await relics.render(view, new URLSearchParams("fit=Omnia&scope=all"), app);
   const list = element("[data-list]");
-  assert.match(list.innerHTML, /Hepit \/ Capture \/ Rotation A/);
+  assert.match(list.innerHTML, /Hepit \/ Capture \/ Rotation A \/ Radiant/);
   assert.match(list.innerHTML, /&lt;Lua&gt; - Survival/);
   assert.doesNotMatch(list.innerHTML, /Requiem I/);
   assert.match(view.innerHTML, /Browsing the catalog/);

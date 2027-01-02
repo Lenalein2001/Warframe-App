@@ -39,5 +39,6 @@ export function openingLocations(rotation, era) {
 }
 
 export function sourceLabel(drop) {
-  return [drop.location?.replaceAll(" \u00b7 ", " / "), drop.mode, drop.rotation && "Rotation " + drop.rotation, drop.stage].filter(Boolean).join(" / ");
+  const refinement = drop.item?.match(/ Relic \((Intact|Exceptional|Flawless|Radiant)\)$/i)?.[1];
+  return [drop.location?.replaceAll(" \u00b7 ", " / "), drop.mode, drop.rotation && "Rotation " + drop.rotation, drop.stage, refinement].filter(Boolean).join(" / ");
 }

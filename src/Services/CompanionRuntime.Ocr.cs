@@ -603,7 +603,7 @@ public sealed partial class CompanionRuntime
             new { slot = 0, name = "Ash Prime Systems Blueprint", price = 25, ducats = 65, have = 0, needed = 1, perSet = 1 },
             new { slot = 1, name = "Citrine Prime Blueprint", price = 4, ducats = 100, have = 2, needed = 0, perSet = 1 },
             new { slot = 2, name = "Forma Blueprint", price = 0, ducats = 0, have = 3, needed = 0, perSet = 0 },
-            new { slot = 3, name = "Fang Prime Blade", price = 6, ducats = 45, have = 1, needed = 1, perSet = 2 }
+            new { slot = 3, name = "Dual Zoren Prime Handle", price = 6, ducats = 45, have = 1, needed = 1, perSet = 2 }
         } });
         result["highlight"] = J.S(config, "reward_highlight");
         result["items"]![0]!["goal"] = true;

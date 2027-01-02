@@ -30,6 +30,7 @@ public sealed class CatalogLoader(CachedJson cache)
     public async Task<Catalog> Load(bool force = false, CancellationToken cancellation = default)
     {
         var raw = new ConcurrentDictionary<string, JsonNode>(); var warnings = new ConcurrentBag<string>();
+        var staleDrops = new ConcurrentBag<string>();
         async Task FetchDrop(string table)
         {
             var label = table == "transientRewards" ? "event and rotation rewards" : Regex.Replace(table, "([a-z])([A-Z])", "$1 $2").ToLowerInvariant();
@@ -37,7 +38,11 @@ public sealed class CatalogLoader(CachedJson cache)
             {
                 var result = await DropTable(table, force, cancellation);
                 raw["drops_" + table] = result.Data;
-                if (result.Stale) warnings.Add($"Using saved drop data for {label}. Drop locations may be out of date.");
+                if (result.Stale)
+                {
+                    staleDrops.Add(table);
+                    warnings.Add($"Using saved drop data for {label}. Drop locations may be out of date.");
+                }
             }
             catch (IOException) when (!cancellation.IsCancellationRequested)
             { warnings.Add($"Drop locations for {label} are unavailable."); }
@@ -79,7 +84,8 @@ public sealed class CatalogLoader(CachedJson cache)
         { warnings.Add("Current DE recipe export unavailable; using the cached export-plus recipe data."); }
         if (raw.TryGetValue("ExportRecipes", out var recipes)) ordered["ExportRecipes"] = recipes;
         RepairRelics(raw);
-        var cat = Catalog.Build(ordered);
+        var dropData = DropTables.Where(n => n != "relics" && raw.ContainsKey("drops_" + n)).ToDictionary(n => n, n => raw["drops_" + n]);
+        var cat = Catalog.Build(ordered, DropIndex.Build(dropData, 11, staleDrops.ToHashSet()));
         cat.Dictionary = raw.GetValueOrDefault("dict.en"); cat.Regions = raw.GetValueOrDefault("ExportRegions"); cat.SyndicateExport = raw.GetValueOrDefault("ExportSyndicates");
         foreach (var (tag, node) in J.O(cat.Regions)) if (J.N(node, "masteryExp") > 0) cat.NodeXp[tag] = J.N(node, "masteryExp");
         cat.UpgradeExport = raw.GetValueOrDefault("ExportUpgrades");
@@ -104,8 +110,6 @@ public sealed class CatalogLoader(CachedJson cache)
             cat.Inventory.TryAdd(uid, new(built?.Name is { } name ? name + " Blueprint" : null, "Blueprints", built?.Icon, recipe.Result, null, null, false));
         }
         cat.LoadedAt = J.Now; Warnings = warnings.Order().ToList();
-        var dropData = DropTables.Where(n => n != "relics" && raw.ContainsKey("drops_" + n)).ToDictionary(n => n, n => raw["drops_" + n]);
-        cat.Drops = DropIndex.Build(dropData, 11);
         CompactMetadata(cat);
         return cat;
     }
@@ -145,16 +149,6 @@ public sealed class CatalogLoader(CachedJson cache)
         if (partial && !byUid.Keys.Any(exports.ContainsKey)) return;
         var dropNames = J.A(raw.GetValueOrDefault("drops_relics"), "relics").Where(r => J.S(r, "state") == "Intact")
             .GroupBy(r => (J.S(r, "tier") ?? "") + " " + J.S(r, "relicName")).ToDictionary(g => g.Key, g => g.First());
-        var dropping = new HashSet<string>();
-        void Walk(JsonNode? value)
-        {
-            if (J.S(value) is { } s && s.EndsWith(" Relic", StringComparison.Ordinal)) dropping.Add(s[..^6]);
-            else if (value is JsonObject o) foreach (var p in o) Walk(p.Value);
-            else if (value is JsonArray a) foreach (var p in a) Walk(p);
-        }
-        var bountyTables = DropTables.Skip(1).Take(8).ToArray();
-        var fullDrops = bountyTables.All(n => raw.ContainsKey("drops_" + n));
-        foreach (var n in bountyTables) Walk(raw.GetValueOrDefault("drops_" + n));
         foreach (var (uid, r) in exports)
         {
             if (partial && !byUid.ContainsKey(uid)) continue;
@@ -177,14 +171,13 @@ public sealed class CatalogLoader(CachedJson cache)
             var rows = rewards.Select(i => {
                 var id = J.S(i, "type")!.Replace("/StoreItems", "", StringComparison.Ordinal); var rarity = J.S(i, "rarity")!;
                 return new { item = new { uniqueName = id, name = names.GetValueOrDefault(id) ?? Catalog.CamelName(id) }, rarity = Clean(rarity), chance = RelicChance(refine, rarity) }; });
-            var vaulted = fullDrops && dropping.Count > 0 ? !dropping.Contains(name) : J.Get(r, "vaultedAt") != null;
             if (!byUid.TryGetValue(uid, out var entry))
             {
                 var image = relics.FirstOrDefault(x => J.S(x, "name")?.StartsWith(era + " ", StringComparison.Ordinal) == true)?["imageName"]?.DeepClone();
                 entry = new() { ["uniqueName"] = uid, ["name"] = name + " " + refine, ["imageName"] = image }; relics.Add(entry); byUid[uid] = entry;
             }
             entry["rewards"] = J.Array(rows);
-            if (!partial || entry["vaulted"] == null) entry["vaulted"] = vaulted;
+            entry["vaulted"] ??= J.Get(r, "vaultedAt") != null;
         }
     }
     public static double? RelicChance(string refinement, string rarity)
