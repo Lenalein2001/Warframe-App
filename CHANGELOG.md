@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.2.7](docs/releases/0.2.7.md)
+
+### Changed
+
+- Relic drop locations now show the refinement when a mission awards a refined relic.
+
+### Fixed
+
+- Kullervo Prime and other available Prime parts no longer show a Vaulted icon when current drop tables list their relics. This applies to the reward overlay, Prime sets, Mastery and item details.
+- Old drop locations no longer make retired relics look available. The companion checks both sources across all four relic eras before marking an old listing as vaulted.
+
 ## [0.2.6](docs/releases/0.2.6.md)
 
 ### Before you update
